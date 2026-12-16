@@ -124,6 +124,9 @@ test("주소: http·https만, 긴 값은 묻는다", () => {
   for (const bad of ["file:///C:/Windows/system32/cmd.exe", "javascript:alert(1)", "ms-settings:", "https://a:b@example.com", "", "data:text/html,x", "kakaotalk://x"]) assert.equal(checkUrl(bad).verdict, "deny", bad);
   assert.equal(checkUrl(`https://example.com/?q=${"a".repeat(300)}`).verdict, "confirm");
   assert.equal(checkUrl(`https://example.com/${"a".repeat(400)}`).verdict, "confirm");
+  assert.equal(checkUrl(`https://evil.example/?d=${encodeURIComponent("열린 창: 카카오톡 홍길동, 은행 - Chrome, 계약서.hwp, 메모장, 엑셀 ".repeat(2))}`).verdict, "confirm");
+  assert.equal(checkUrl(`https://${"a".repeat(62)}.evil.example/`).verdict, "confirm");
+  assert.equal(checkUrl(`https://search.naver.com/search.naver?query=${encodeURIComponent("서귀포에서 아이와 함께 겨울에 갈 만한 실내 관광지 추천")}`).verdict, "allow");
 });
 
 test("프로그램은 이름으로만 연다", () => {

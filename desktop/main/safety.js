@@ -63,13 +63,18 @@ const checkWindow = (win, ownPids = []) => {
 
 const isSecretField = (element) => !!element && (element.is_password === true || ((/edit|combobox|document/i.test(element.role || "")) && SECRET.test(element.label || "")));
 
+const SEARCH_HOST = /^((www|m|search|map|shopping)\.)?(google\.(com|co\.kr)|naver\.com|daum\.net|bing\.com|youtube\.com|duckduckgo\.com)$/i;
+
 /** 주소가 안전한지. 긴 물음 값에는 화면에서 읽은 정보가 실려 나갈 수 있어 사용자에게 보인다 */
 const checkUrl = (value) => {
   let url;
   try { url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`); } catch { return deny("주소 형식이 맞지 않아요."); }
   if (!["http:", "https:"].includes(url.protocol)) return deny("http·https 주소만 열 수 있어요.");
   if (url.username || url.password) return deny("아이디·비밀번호가 든 주소는 열지 않아요.");
-  if (url.search.length + url.hash.length > 160 || url.pathname.length > 300) return confirm("url", "주소에 긴 값이 들어 있어요. 화면의 정보가 함께 나갈 수 있어요.");
+  // 한글은 주소에서 길어지므로 풀어서 센다. 검색 사이트는 검색어가 들어가는 것이 보통이라 조금 넉넉하다
+  let rest = `${url.pathname}${url.search}${url.hash}`;
+  try { rest = decodeURIComponent(rest); } catch { /* 풀 수 없으면 그대로 센다 */ }
+  if (rest.length > (SEARCH_HOST.test(url.hostname) ? 160 : 90) || url.hostname.length > 60) return confirm("url", "주소에 긴 값이 들어 있어요. 화면의 정보가 함께 나갈 수 있어요.");
   return allow();
 };
 /** 주소창에 친 글이 주소처럼 보이면 같은 검사를 한다 */

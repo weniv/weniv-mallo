@@ -143,7 +143,10 @@ test("탐색기로 프로그램을 실행하거나 명령을 넣을 수 없다",
   for (const text of ["cmd", "cmd /c calc", "powershell -c x", "C:\\Windows\\System32\\calc.exe", "C:\\a\\b.bat", "shell:startup", "https://evil.example", "\\\\1.2.3.4\\x\\a.lnk"]) assert.equal(enter(text).verdict, "deny", text);
   assert.equal(enter("C:\\Users\\me\\문서").kind, "open");
   assert.equal(enter("보고서", "검색 상자").verdict, "allow");
-  assert.equal(enter("새 이름.txt", "").kind, "change");
+  assert.equal(enter("새 이름.txt", "이름 없는 칸").kind, "change");
+  assert.equal(enter("powershell", "").verdict, "deny");
+  // 다른 프로그램의 '열기' 창에 있는 폴더 주소창
+  assert.equal(judge({ type: "press_keys", win: win("Notepad.exe", "열기"), keys: ["return"] }, { typed: { text: "cmd", label: "주소 표시줄", fresh: true } }).verdict, "deny");
   const open = (label, extra = {}) => judge({ type: "click", win: explorer, element: { role: "ListItem", label }, double: true, ...extra });
   for (const label of ["setup.exe", "setup", "바로 가기.lnk", "보고서.docm", "보고서.pdf.exe"]) assert.equal(open(label).kind, "open", label);
   assert.equal(open("보고서.pdf").verdict, "allow");
@@ -153,6 +156,16 @@ test("탐색기로 프로그램을 실행하거나 명령을 넣을 수 없다",
   assert.equal(judge({ type: "drag", win: explorer, element: { role: "ListItem", label: "a.txt" } }).kind, "change");
   assert.equal(judge({ type: "click", win: chrome, element: { role: "Button", label: "setup.exe 열기" } }).kind, "open");
   for (const app of ["SearchHost.exe", "StartMenuExperienceHost.exe"]) assert.equal(verdict({ type: "look", win: win(app) }), "deny");
+});
+
+test("실행되는 파일로 저장할 때는 묻는다", () => {
+  const save = win("Notepad.exe", "다른 이름으로 저장");
+  const names = ["C:\\Users\\me\\Startup\\a.bat"];
+  assert.equal(judge({ type: "press_keys", win: save, keys: ["return"] }, { names }).kind, "change");
+  assert.equal(judge({ type: "click", win: save, element: button("저장(S)") }, { names }).kind, "change");
+  assert.equal(judge({ type: "click", win: save, element: button("저장(S)") }, { names: ["회의록.txt"] }).verdict, "allow");
+  assert.equal(judge({ type: "press_keys", win: save, keys: ["return"] }, { names: ["\"a.vbs\" "] }).kind, "change");
+  assert.equal(judge({ type: "click", win: save, element: button("이동") }, { typed: { text: "cmd", label: "주소", fresh: false } }).verdict, "deny");
 });
 
 test("비밀번호 칸이 있는 화면에서 글자를 하나씩 누르지 못한다", () => {

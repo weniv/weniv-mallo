@@ -210,6 +210,18 @@ test("기록에 창 제목과 누른 목록 줄의 글이 남지 않는다", asy
   assert.doesNotMatch(JSON.stringify(lines), /홍길동|병원|엄마/);
 });
 
+test("칸을 정하지 않고 탐색기 주소창에 넣은 명령도 실행하지 않는다", async () => {
+  const folder = { id: 1, app: "explorer.exe", title: "문서", elements: [{ role: "Edit", label: "주소 표시줄", value: "C:\\문서" }, { role: "Button", label: "새로 고침" }] };
+  const { hand, desk, asked } = setup([folder], { answer: true });
+  await desk.call("look", { window: 1 });
+  folder.elements[0].value = "powershell";
+  await desk.call("type_text", { window: 1, text: "powershell" });
+  const result = await desk.call("press_keys", { window: 1, keys: ["enter"] });
+  assert.match(result.text, /폴더 자리만/);
+  assert.equal(asked.length, 0);
+  assert.equal(hand.acts().length, 1);
+});
+
 test("멈추면 그 자리에서 끝난다", async () => {
   const stop = new AbortController();
   const { hand, desk } = setup([chat()], { answer: () => { stop.abort(); return true; } });

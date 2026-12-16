@@ -103,21 +103,29 @@ const checkUrl = (value, spent = 0) => {
 const looksLikeUrl = (text) => /^[a-z][a-z0-9+.-]*:/i.test(text.trim()) || /^[^\s]+\.[a-z]{2,}([/?#:]|$)/i.test(text.trim());
 
 /** 파일 탐색기의 Enter. 주소창은 명령을 그대로 실행하고, 목록에서는 고른 파일을 연다(프로그램이면 실행된다) */
+const FOLDER_BAR = /(주소\s*표시줄|address\s*bar|^(주소|address)$)/i;
+const checkFolderBar = (typed) => {
+  const text = String(typed.value || typed.text || "").trim();
+  const folder = /^([a-z]:|\\\\[^\\/]+)([\\/][^\\/:*?"<>|]+)*[\\/]?$/i.test(text) && !RUNS.test(text);
+  return folder ? confirm("open", `이 자리를 열어요: ${text}`) : deny("폴더 주소창은 명령을 실행할 수 있어서 폴더 자리만 넣을 수 있어요.");
+};
+/** 저장·열기 창의 이름 칸에 적힌, 누르면 실행되는 파일 이름 */
+const runnableName = (names = []) => names.find((name) => /\.(exe|msi|bat|cmd|ps1|psm1|vbs|vbe|jse?|wsf|wsh|hta|scr|pif|lnk|url|reg|jar|cpl|msc|inf|pyw?|ahk)["'.\s]*$/i.test(name || ""));
 const checkExplorerEnter = (typed) => {
-  const text = String(typed?.text || "").trim();
-  if (typed?.fresh && /(주소|address)/i.test(typed.label || "")) {
-    const folder = /^([a-z]:|\\\\[^\\/]+)([\\/][^\\/:*?"<>|]+)*[\\/]?$/i.test(text) && !RUNS.test(text);
-    return folder ? confirm("open", `이 자리를 열어요: ${text}`) : deny("탐색기 주소창은 명령을 실행할 수 있어서 폴더 자리만 넣을 수 있어요.");
-  }
+  if (typed?.text && FOLDER_BAR.test(typed.label || "")) return checkFolderBar(typed);
+  if (typed?.fresh && !typed.label) return deny("글이 어느 칸에 들어갔는지 알 수 없어요. 칸을 element로 정해서 다시 넣으세요.");
   if (typed?.fresh && /(검색|search)/i.test(typed.label || "")) return allow();
   return confirm(typed?.fresh ? "change" : "open", typed?.fresh ? "이름을 정하거나 고른 것을 열어요." : "고른 파일이나 폴더를 열어요. 프로그램이면 실행돼요.");
 };
 
 /** Enter를 눌러도 되는지. 채팅·입력 양식에서 Enter는 보내기다. 편집기에서는 줄바꿈이고, 검색 칸에서는 찾기다 */
-const checkEnter = ({ win, typed, tabbed, spent = 0 }) => {
+const checkEnter = ({ win, typed, tabbed, names, spent = 0 }) => {
   const exe = exeBase(win.app);
   // Tab으로 옮겨 간 자리는 '저장 안 함' 같은 단추일 수 있다 (엑셀의 Tab은 옆 칸으로 가는 것이라 괜찮다)
   if (tabbed && !/^(excel|hcell|scalc)$/.test(exe)) return confirm("send", "Tab으로 옮겨 간 단추를 눌러요. 무엇인지 확인해 주세요.");
+  // 메모장의 '열기' 창 같은 곳에도 명령을 실행하는 폴더 주소창이 있다
+  if (!BROWSERS.has(exe) && typed?.fresh && FOLDER_BAR.test(typed.label || "")) return checkFolderBar(typed);
+  if (!BROWSERS.has(exe) && exe !== "explorer" && runnableName(names)) return confirm("change", `실행되는 파일로 저장하거나 열 수 있어요: ${runnableName(names)}`);
   if (EDITORS.has(exe)) return allow();
   if (exe === "explorer") return checkExplorerEnter(typed);
   if (typed?.fresh && typed.label && SEARCH.test(typed.label)) {
@@ -133,7 +141,7 @@ const KEY_ALIAS = { enter: "return", esc: "escape", del: "delete", control: "ctr
 const normalizeKeys = (keys) => (Array.isArray(keys) ? keys : String(keys || "").split("+")).map((key) => String(key).trim().toLowerCase()).filter(Boolean).map((key) => KEY_ALIAS[key] || key);
 const MODIFIERS = new Set(["ctrl", "shift", "alt", "win"]);
 
-const checkKeys = ({ win, keys, typed, tabbed, hasPassword, spent }) => {
+const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, spent }) => {
   const list = normalizeKeys(keys);
   const main = list.filter((key) => !MODIFIERS.has(key));
   const mods = list.filter((key) => MODIFIERS.has(key));
@@ -143,7 +151,7 @@ const checkKeys = ({ win, keys, typed, tabbed, hasPassword, spent }) => {
   if (mods.includes("ctrl") && mods.includes("alt")) return deny("Ctrl+Alt 조합은 쓰지 않아요.");
   const exe = exeBase(win.app);
   if (IDE.test(exe) && (key === "return" || key === "space" || [...key].length === 1) && !mods.includes("ctrl")) return deny("코드 편집기에는 명령을 실행하는 터미널이 있어서 키를 누르지 않아요.");
-  if (key === "return" || key === "space") return checkEnter({ win, typed, tabbed, spent });
+  if (key === "return" || key === "space") return checkEnter({ win, typed, tabbed, names, spent });
   // 메뉴가 열려 있으면 글자 키가 메뉴를 고른다 (탐색기에서 d는 삭제)
   if (tabbed && !mods.includes("ctrl") && [...key].length === 1) return confirm("unknown", "열려 있는 메뉴에서 글자 키로 무언가를 골라요. 무엇인지 확인해 주세요.");
   if (hasPassword && !mods.includes("ctrl") && [...key].length === 1) return deny("비밀번호 칸이 있는 화면에서는 글자를 하나씩 누르지 않아요. 글은 type_text로 칸을 정해서 넣으세요.");
@@ -192,7 +200,7 @@ const judge = (action, context = {}) => {
     return allow();
   }
   if (type === "press_keys") {
-    const verdict = checkKeys({ win, keys: action.keys, typed: context.typed, tabbed: context.tabbed, hasPassword: context.hasPassword, spent: context.spent });
+    const verdict = checkKeys({ win, keys: action.keys, typed: context.typed, tabbed: context.tabbed, hasPassword: context.hasPassword, names: context.names, spent: context.spent });
     if (verdict.verdict === "confirm" && verdict.kind === "send" && context.sendByUser) return deny("이 프로그램은 보내기를 사용자가 직접 눌러야 해요. 글만 넣어 두고, 사용자에게 Enter를 눌러 달라고 알려 주세요.");
     return verdict;
   }
@@ -202,6 +210,9 @@ const judge = (action, context = {}) => {
     // 목록 줄·긴 링크는 글 제목일 뿐이라(예: "결제 안내" 메일) 이름만으로 막지 않는다
     const explorer = exeBase(win.app) === "explorer";
     const judged = !element || (PRESSABLE.has(role) ? role !== "hyperlink" || seen.length <= 24 : seen.length <= 24 && !/^(edit|document)$/.test(role) && !(explorer && /^(listitem|treeitem|dataitem)$/.test(role)));
+    const press = `${seen} ${action.label || ""}`;
+    if (!BROWSERS.has(exeBase(win.app)) && context.typed?.text && FOLDER_BAR.test(context.typed.label || "") && /(이동|go to|^go\b)/i.test(press)) return checkFolderBar(context.typed);
+    if (!BROWSERS.has(exeBase(win.app)) && /(저장|save|열기|open|확인|ok\b|예|yes)/i.test(press) && runnableName(context.names)) return confirm("change", `실행되는 파일로 저장하거나 열 수 있어요: ${runnableName(context.names)}`);
     if (PASTE.test(seen.trim()) || PASTE.test(String(action.label || "").trim())) return confirm("paste", "클립보드에 든 것을 붙여 넣어요.");
     const risk = (judged && riskOfLabel(seen)) || riskOfLabel(String(action.label || "").slice(0, 40));
     if (risk) {
@@ -241,4 +252,6 @@ const outgoing = (action, typed) => {
 /** 이름으로 보아 비밀 값이 든 칸 (비밀번호 표시가 없는 인증번호 칸 등) */
 const isSecretName = (label) => SECRET.test(label || "");
 
-module.exports = { judge, outgoing, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };
+const isFolderBar = (label) => FOLDER_BAR.test(label || "");
+
+module.exports = { judge, outgoing, isFolderBar, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };

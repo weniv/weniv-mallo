@@ -1,6 +1,6 @@
 // 책상: AI가 부르는 도구를 실제 행동으로 바꾸는 곳. 모든 행동은 safety.judge를 지나고, 필요하면 사용자에게 묻고,
 // 한 뒤에는 화면을 다시 읽어 무엇이 바뀌었는지 AI에게 돌려준다.
-const { judge, outgoing, checkWindow, normalizeKeys, isSecretField, exeBase } = require("./safety");
+const { judge, outgoing, isFolderBar, checkWindow, normalizeKeys, isSecretField, exeBase } = require("./safety");
 const { validate } = require("./tools");
 const { hintsFor } = require("./hints");
 const { cleanTree, changedLines, fit, clip, TREE_LIMIT } = require("./screen");
@@ -215,6 +215,7 @@ const createDesk = ({ hand, hints = [], ask, readClipboard = () => "", ownPids =
       ownPids: ownPids(),
       typed: note,
       spent,
+      names: win ? [...(snaps.get(win.id)?.elements.values() || [])].filter((element) => /^(edit|combobox)$/i.test(element.role || "")).map((element) => String(element.value || "")) : [],
       mayType: mayType.has(place),
       hasPassword: win ? !!snaps.get(win.id)?.hasPassword : false,
       sendByUser: win ? sendByUser(win) : false,
@@ -314,6 +315,18 @@ const createDesk = ({ hand, hints = [], ask, readClipboard = () => "", ownPids =
     return { win, known: new Set(windows.keys()) };
   };
 
+  /** 칸을 정하지 않고 넣은 글이 실제로 어느 칸에 들어갔는지 화면에서 찾는다. 다음 Enter가 무엇을 할지 정할 때 쓴다 */
+  const noteField = (win) => {
+    const note = typed.get(win.id);
+    const text = note?.text.trim();
+    if (!text) return;
+    const fields = [...(snaps.get(win.id)?.elements.values() || [])].filter((element) => /^(edit|combobox|document)$/i.test(element.role || "") && String(element.value || "").includes(text));
+    const field = fields.find((element) => isFolderBar(element.label)) || (note.label ? fields.find((element) => element.label === note.label) : fields[0]);
+    if (!field) return;
+    note.label = field.label || note.label || "이름 없는 칸";
+    note.value = String(field.value);
+  };
+
   const stale = (win) => {
     if (typed.get(win.id)) typed.get(win.id).fresh = false;
   };
@@ -377,7 +390,7 @@ const createDesk = ({ hand, hints = [], ask, readClipboard = () => "", ownPids =
       const store = /^shell:/i.test(found.launch_path || "");
       const launched = result.structuredContent || {};
       const opened = new Set((launched.windows || []).map((win) => win.window_id));
-      const mine = (win) => (exe && !store ? exeBase(win.app) === exeBase(exe) : opened.has(win.id) || (!known.has(win.id) && (!launched.pid || win.pid === launched.pid)));
+      const mine = (win) => (exe && !store ? exeBase(win.app) === exeBase(exe) : opened.has(win.id) || (exeBase(win.app) === "applicationframehost" && key(win.title) === key(found.name)) || (!known.has(win.id) && (!launched.pid || win.pid === launched.pid)));
       const limit = Date.now() + 15000;
       let list = [];
       let hits = [];
@@ -479,7 +492,9 @@ const createDesk = ({ hand, hints = [], ask, readClipboard = () => "", ownPids =
       const label = hit?.element.label || (old?.fresh ? old.label : "");
       typed.set(win.id, { text: !args.replace && old?.fresh && old.label === label ? old.text + text : text, label, fresh: true });
       log({ type: "type_text", app: win.app, length: text.length });
-      return { text: await report(win, `${done.where} 글을 넣었어요 (${text.length}자). 제대로 들어갔는지 아래에서 확인하세요.`, known) };
+      const said = await report(win, `${done.where} 글을 넣었어요 (${text.length}자). 제대로 들어갔는지 아래에서 확인하세요.`, known);
+      noteField(win);
+      return { text: said };
     },
 
     async press_keys(args) {
@@ -524,7 +539,8 @@ const createDesk = ({ hand, hints = [], ask, readClipboard = () => "", ownPids =
       const gate = await pass({ type: "drag", win, element: elementAt(win, args.from_x, args.from_y), label: args.label });
       if (!gate.ok) return gate;
       onStep("끌어 옮기는 중이에요");
-      const done = await deliver("drag", { ...base(win), from_x: args.from_x, from_y: args.from_y, to_x: args.to_x, to_y: args.to_y });
+      // 뒤에서 끌면 성공이라고 하고 아무 일도 없는 프로그램이 많다. 너무 빨라도 놓친다
+      const done = await deliver("drag", { ...base(win), from_x: args.from_x, from_y: args.from_y, to_x: args.to_x, to_y: args.to_y, duration_ms: 1200, steps: 60 }, { front: true });
       if (!done.ok) return { text: `끌지 못했어요: ${done.text}` };
       log({ type: "drag", app: win.app });
       return { text: await report(win, "끌어 옮겼어요.", known) };

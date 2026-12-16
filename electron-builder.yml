@@ -1,0 +1,53 @@
+# 설치 파일 만들기: npm run dist (먼저 npm run hand, npm run engines)
+appId: kr.weniv.wehand
+productName: wehand
+copyright: © 2026 WENIV Corp.
+directories:
+  output: release
+  buildResources: desktop/build
+files:
+  - package.json
+  - LICENSE
+  - THIRD-PARTY-NOTICES.txt
+  - desktop/**
+  - hints/**
+  - "!desktop/build/icon.svg"
+# Claude Desktop·Claude Code가 실행 파일을 Node 모드로 띄워 돌리는 파일은 app.asar 밖에 둔다
+asarUnpack:
+  - desktop/mcp/server.js
+npmRebuild: false
+# 자동 업데이트는 없다. 스스로 인터넷에 나가지 않는 앱이라 새 판은 사용자가 받는다
+publish: null
+compression: normal
+electronFuses:
+  # AI 앱 연결(MCP)이 Node 모드를 쓴다
+  runAsNode: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+win:
+  icon: desktop/build/icon.png
+  # 서명 값(azureSignOptions)은 출시하는 컴퓨터에서 명령으로 붙인다. 없으면 서명 없이 만들어진다.
+  # 음성 인식 엔진의 DLL도 서명해야 스마트 앱 컨트롤이 막지 않는다
+  signExts: [".dll"]
+  extraResources:
+    - from: resources/engines
+      to: engines
+    - from: resources/models
+      to: models
+      filter: ["*.bin"]
+    - from: resources/hand
+      to: hand
+      filter: ["*.exe"]
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: always
+  shortcutName: wehand
+  artifactName: wehand-${version}-windows-${arch}-setup.${ext}
+  # 자동 업데이트를 쓰지 않으므로 조각 정보를 만들지 않는다
+  differentialPackage: false

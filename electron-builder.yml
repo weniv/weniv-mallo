@@ -12,6 +12,11 @@ files:
   - desktop/**
   - hints/**
   - "!desktop/build/icon.svg"
+  # 돌아가는 데 쓰지 않는 것
+  - "!**/*.map"
+  - "!**/*.d.ts"
+  - "!**/*.d.mts"
+  - "!node_modules/@anthropic-ai/sdk/src/**"
 # Claude Desktop·Claude Code가 실행 파일을 Node 모드로 띄워 돌리는 파일은 app.asar 밖에 둔다
 asarUnpack:
   - desktop/mcp/server.js

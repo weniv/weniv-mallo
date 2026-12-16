@@ -1,4 +1,6 @@
 // 손이 읽어 온 화면 구조를 AI가 읽기 좋은 짧은 글로 바꾼다.
+const { isSecretName } = require("./safety");
+
 const TREE_LIMIT = 14000;
 const CONTAINER = /^(Group|Pane|Custom|Separator|Thumb|List|ListItem|DataItem|Image|Text|Table|Header)$/;
 const LINE = /^\s*- (?:\[(\d+)\] )?(\w+)(?: "(.*?)"(?= [[(→]|$))?(.*)$/;
@@ -22,6 +24,8 @@ const parseRow = (row) => {
   let text = row.replace(/ ?actions=\[[^\]]*\]/g, "").replace(/ ?\bid=[^\s\]]+/g, "").replace(/\[\s+/g, "[").replace(/ \[\]/g, "").trimEnd();
   if (/\bpassword\b/.test(text) && /- (\[\d+\] )?(Edit|ComboBox|Document)\b/.test(text)) text = text.replace(/value="[^"]*"/, 'value="(비밀번호 칸)"');
   const match = LINE.exec(text);
+  // 비밀번호 표시가 없어도 이름이 인증번호·카드 번호인 칸의 값은 지운다
+  if (/^(Edit|ComboBox)$/.test(match?.[2] || "") && isSecretName(match[3]) && !/\bpassword\b/.test(match[4])) text = text.replace(/value="[^"]*"/, 'value="(비밀 값)"');
   return { depth: /^\s*/.exec(row)[0].length, text: text.trim(), numbered: !!match?.[1], role: match?.[2] || "", name: match?.[3] || "", rest: match?.[4] || "" };
 };
 

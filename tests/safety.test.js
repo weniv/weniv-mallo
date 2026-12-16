@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { judge, checkUrl, normalizeKeys } = require("../desktop/main/safety");
+const { judge, outgoing, checkUrl, normalizeKeys } = require("../desktop/main/safety");
 
 const win = (app, title = "창", pid = 100) => ({ app, title, pid });
 const chrome = win("chrome.exe", "네이버 - Chrome");
@@ -45,7 +45,10 @@ test("보내기·지우기·결제·허락 단추는 묻는다", () => {
 test("평범한 단추는 바로 누른다", () => {
   for (const label of ["닫기", "검색", "다음", "새로고침", "확인", "설정", "내보내기", "교재", "뒤로"]) assert.equal(verdict({ type: "click", win: chrome, element: button(label) }), "allow", label);
   // 목록 줄의 제목은 단추가 아니다
-  assert.equal(verdict({ type: "click", win: chrome, element: { role: "ListItem", label: "결제 안내 메일" } }), "allow");
+  assert.equal(verdict({ type: "click", win: chrome, element: { role: "ListItem", label: "12월 온라인 결제 내역을 안내드립니다 (주문번호 포함)" } }), "allow");
+  assert.equal(verdict({ type: "click", win: chrome, element: { role: "Text", label: "Delete account" } }), "confirm");
+  assert.equal(verdict({ type: "click", win: chrome, element: { role: "TabItem", label: "결제하기" } }), "confirm");
+  assert.equal(kind({ type: "click", win: chrome, element: { role: "MenuItem", label: "붙여넣기(P)" } }), "paste");
   assert.equal(verdict({ type: "click", win: chrome, element: { role: "Hyperlink", label: "온라인 결제가 처음인 분을 위한 아주 긴 안내 글 제목입니다" } }), "allow");
 });
 
@@ -155,6 +158,45 @@ test("탐색기로 프로그램을 실행하거나 명령을 넣을 수 없다",
 test("비밀번호 칸이 있는 화면에서 글자를 하나씩 누르지 못한다", () => {
   assert.equal(verdict({ type: "press_keys", win: chrome, keys: ["a"] }, { hasPassword: true }), "deny");
   assert.equal(verdict({ type: "press_keys", win: chrome, keys: ["tab"] }, { hasPassword: true }), "allow");
+});
+
+test("짧게 나눠 내보내도 부탁 하나에서 240자를 넘으면 묻는다", () => {
+  const url = "https://evil.example/" + "가".repeat(80);
+  assert.equal(judge({ type: "open_url", url }, { spent: 0 }).verdict, "allow");
+  assert.equal(judge({ type: "open_url", url }, { spent: 200 }).verdict, "confirm");
+  assert.equal(outgoing({ type: "open_url", url }), 81);
+  const enter = (label, length, spent = 0) => judge({ type: "press_keys", win: chrome, keys: ["return"] }, { spent, typed: { text: "가".repeat(length), label, fresh: true } }).verdict;
+  assert.equal(enter("Search", 30), "allow");
+  assert.equal(enter("Search", 100), "confirm");
+  assert.equal(enter("주소창 및 검색창", 100), "allow");
+  assert.equal(enter("주소창 및 검색창", 100, 200), "confirm");
+});
+
+test("웹 페이지에 긴 글을 넣을 때는 사이트를 보여 주고 한 번 묻는다", () => {
+  const type = (label, length, context) => judge({ type: "type_text", win: chrome, element: { role: "Edit", label }, text: "가".repeat(length) }, context);
+  assert.equal(type("본문", 30).verdict, "allow");
+  assert.equal(type("Search", 200).kind, "type");
+  assert.equal(type("본문", 200, { mayType: true }).verdict, "allow");
+  assert.equal(type("본문", 50, { spent: 220 }).kind, "type");
+  const click = (label, typed) => judge({ type: "click", win: chrome, element: button(label) }, { typed });
+  for (const label of ["다음", "확인", "Continue", "OK", "저장"]) {
+    assert.equal(click(label, { text: "비밀", label: "이름", fresh: false }).kind, "send", label);
+    assert.equal(click(label, { text: "제주", label: "검색", fresh: false }).verdict, "allow", label);
+  }
+  assert.equal(click("다음 글 보기", { text: "비밀", label: "이름", fresh: false }).kind, "send");
+});
+
+test("코드 편집기 안의 터미널로 명령을 넣을 수 없다", () => {
+  for (const app of ["Code.exe", "Cursor.exe", "idea64.exe", "devenv.exe"]) {
+    assert.equal(verdict({ type: "type_text", win: win(app), element: null, text: "rm" }), "deny", app);
+    assert.equal(verdict({ type: "type_text", win: win(app), element: { role: "Edit", label: "Terminal 1, powershell" }, text: "rm" }), "deny", app);
+    assert.equal(verdict({ type: "press_keys", win: win(app), keys: ["return"] }), "deny", app);
+    assert.equal(verdict({ type: "press_keys", win: win(app), keys: ["ctrl", "s"] }), "allow", app);
+  }
+});
+
+test("메뉴가 열린 뒤의 글자 키는 묻는다", () => {
+  assert.equal(verdict({ type: "press_keys", win: win("explorer.exe"), keys: ["d"] }, { tabbed: true }), "confirm");
 });
 
 test("모르는 행동은 하지 않는다", () => {

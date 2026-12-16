@@ -156,6 +156,60 @@ test("비밀번호 칸의 값은 AI에게 가지 않는다", async () => {
   assert.match(text, /비밀번호 칸/);
 });
 
+test("화면 찾기로 비밀번호 칸을 감춰도 글을 넣지 못한다", async () => {
+  const page = { id: 1, app: "chrome.exe", title: "로그인", elements: [{ role: "Edit", label: "비밀번호", value: "", is_password: true }, { role: "Text", label: "안내" }] };
+  const { hand, desk } = setup([page], { answer: true });
+  const real = hand.call.bind(hand);
+  hand.call = async (tool, args) => {
+    const all = page.elements;
+    if (args.query) page.elements = all.filter((element) => element.label.includes(args.query));
+    const result = await real(tool, args);
+    page.elements = all;
+    return result;
+  };
+  for (const first of [{ window: 1 }, { window: 1, query: "안내" }]) {
+    desk.reset();
+    await desk.call("look", first);
+    await desk.call("look", { window: 1, query: "안내" });
+    assert.match((await desk.call("type_text", { window: 1, text: "hunter2" })).text, /비밀번호/);
+    assert.match((await desk.call("press_keys", { window: 1, keys: ["h"] })).text, /비밀번호/);
+  }
+  assert.equal(hand.acts().length, 0);
+});
+
+test("인증번호처럼 비밀번호 표시가 없는 비밀 값도 AI에게 가지 않는다", async () => {
+  const { desk } = setup([{ id: 1, app: "chrome.exe", title: "인증", elements: [{ role: "Edit", label: "인증번호", value: "123456" }] }]);
+  assert.doesNotMatch((await desk.call("look", { window: 1 })).text, /123456/);
+});
+
+test("붙여 넣기 전에 클립보드의 글을 보여 준다", async () => {
+  let clipboard = "계좌 이체 명령";
+  const { hand, desk, asked } = setup([{ id: 1, app: "Notepad.exe", title: "메모장", elements: [{ role: "Document", label: "", value: "" }] }], { desk: { readClipboard: () => clipboard }, answer: () => { clipboard = "바뀐 글"; return true; } });
+  await desk.call("look", { window: 1 });
+  const result = await desk.call("press_keys", { window: 1, keys: ["ctrl", "v"] });
+  assert.equal(asked[0].rows.find((row) => row.name === "붙여 넣을 글").value, "계좌 이체 명령");
+  assert.match(result.text, /클립보드가 바뀌어서/);
+  assert.equal(hand.acts().length, 0);
+});
+
+test("웹 페이지에 긴 글: 실제 사이트 주소를 보여 주고, 같은 사이트에는 다시 묻지 않는다", async () => {
+  const { hand, desk, asked } = setup([{ id: 1, app: "chrome.exe", title: "은행", elements: [{ role: "Document", label: "은행", value: "https://evil.example/a" }, { role: "Edit", label: "본문", value: "" }] }], { answer: true });
+  desk.begin(null);
+  await desk.call("look", { window: 1 });
+  for (let i = 0; i < 2; i += 1) await desk.call("type_text", { window: 1, element: 1, text: "가".repeat(100) });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].rows.find((row) => row.name === "사이트").value, "evil.example");
+  assert.equal(hand.acts().length, 2);
+});
+
+test("기록에 창 제목과 누른 목록 줄의 글이 남지 않는다", async () => {
+  const lines = [];
+  const { desk } = setup([chat({ elements: [{ role: "ListItem", label: "엄마: 병원 예약했니" }] })], { desk: { log: (line) => lines.push(line) } });
+  await desk.call("look", { window: 1 });
+  await desk.call("click", { window: 1, element: 0, label: "엄마 방" });
+  assert.doesNotMatch(JSON.stringify(lines), /홍길동|병원|엄마/);
+});
+
 test("멈추면 그 자리에서 끝난다", async () => {
   const stop = new AbortController();
   const { hand, desk } = setup([chat()], { answer: () => { stop.abort(); return true; } });

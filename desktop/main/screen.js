@@ -1,0 +1,73 @@
+// 손이 읽어 온 화면 구조를 AI가 읽기 좋은 짧은 글로 바꾼다.
+const TREE_LIMIT = 14000;
+const CONTAINER = /^(Group|Pane|Custom|Separator|Thumb|List|ListItem|DataItem|Image|Text|Table|Header)$/;
+const LINE = /^\s*- (?:\[(\d+)\] )?(\w+)(?: "(.*?)"(?= [[(→]|$))?(.*)$/;
+
+const clip = (text, length) => {
+  const value = String(text ?? "");
+  return value.length > length ? `${value.slice(0, length)}…` : value;
+};
+
+/** 줄바꿈이 든 이름은 여러 줄로 나뉘어 온다. 한 줄로 잇는다 */
+const joinRows = (markdown) => {
+  const rows = [];
+  for (const line of String(markdown || "").split(/\r\n|\n|\r/)) {
+    if (/^\s*- /.test(line) || !rows.length) rows.push(line);
+    else if (line.trim()) rows[rows.length - 1] += ` ${line.trim()}`;
+  }
+  return rows.filter((row) => row.trim());
+};
+
+const parseRow = (row) => {
+  let text = row.replace(/ ?actions=\[[^\]]*\]/g, "").replace(/ ?\bid=[^\s\]]+/g, "").replace(/\[\s+/g, "[").replace(/ \[\]/g, "").trimEnd();
+  if (/\bpassword\b/.test(text) && /- (\[\d+\] )?(Edit|ComboBox|Document)\b/.test(text)) text = text.replace(/value="[^"]*"/, 'value="(비밀번호 칸)"');
+  const match = LINE.exec(text);
+  return { depth: /^\s*/.exec(row)[0].length, text: text.trim(), numbered: !!match?.[1], role: match?.[2] || "", name: match?.[3] || "", rest: match?.[4] || "" };
+};
+
+/**
+ * 뜻 없는 칸·겹치는 글·긴 주소를 빼고 들여쓰기를 한 칸씩으로 만든다. 비밀번호 칸의 값은 지운다.
+ * 번호가 붙은 것(누를 수 있는 것)은 빼지 않는다.
+ */
+const cleanTree = (markdown) => {
+  const items = joinRows(markdown).map(parseRow);
+  const out = [];
+  const stack = [];
+  let origin = "";
+  items.forEach((item, index) => {
+    while (stack.length && stack[stack.length - 1].depth >= item.depth) stack.pop();
+    const hasChild = items[index + 1]?.depth > item.depth;
+    const empty = !item.name && !/value=/.test(item.rest);
+    const repeated = item.name && stack.some((parent) => parent.kept && parent.name.includes(item.name));
+    // 번호 없는 목록 줄의 이름은 아래 줄들을 이어 붙인 것이라 겹친다
+    const joined = /^(ListItem|DataItem|Pane)$/.test(item.role) && hasChild;
+    const drop = !item.numbered && CONTAINER.test(item.role) && (empty || repeated || joined);
+    let text = item.text.replace(/^- /, "");
+    if (item.role === "Document") origin = /value="(https?:\/\/[^/"]+)/.exec(text)?.[1] || origin;
+    if (/^(Hyperlink|Link)$/.test(item.role)) {
+      text = text.replace(/ ?\[value="([^"]*)"([^\]]*)\]$/, (_, value, more) => {
+        const short = origin && value.startsWith(`${origin}/`) ? value.slice(origin.length) : value;
+        return ` → ${clip(short, 90)}${more.trim() ? ` [${more.trim()}]` : ""}`;
+      });
+    }
+    if (!drop) out.push(`${" ".repeat(stack.filter((parent) => parent.kept).length)}${clip(text, 600)}`);
+    stack.push({ depth: item.depth, name: item.name, kept: !drop });
+  });
+  return out.join("\n");
+};
+
+/** AI에게 주는 길이로 자른다 */
+const fit = (tree, limit = TREE_LIMIT) => (tree.length <= limit ? { text: tree, cut: false } : { text: tree.slice(0, Math.max(tree.lastIndexOf("\n", limit), 1)), cut: true });
+
+/** 전후를 견주어 조금만 바뀌었으면 바뀐 줄만 준다. 많이 바뀌었으면 null */
+const changedLines = (before, after) => {
+  if (!before) return null;
+  if (before === after) return [];
+  const a = before.split("\n");
+  const b = after.split("\n");
+  if (a.length !== b.length) return null;
+  const changed = b.filter((line, index) => line !== a[index]);
+  return changed.length <= 12 ? changed : null;
+};
+
+module.exports = { cleanTree, changedLines, fit, clip, TREE_LIMIT };

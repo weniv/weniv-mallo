@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self' file:; img-src 'self' data:; media-src 'self' blob:; connect-src 'none'; form-action 'none'; base-uri 'none'" />
+    <title>wehand</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <img class="bar-logo" src="../build/icon.png" alt="" />
+      <h1 class="bar-title">wehand</h1>
+      <button class="icon-button" id="new-chat" type="button" aria-label="새 대화" title="새 대화"><svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" /></svg></button>
+      <button class="icon-button" id="open-settings" type="button" aria-label="설정" title="설정"><svg viewBox="0 0 20 20"><path d="M3 6h7M14 6h3M3 14h3M10 14h7" /><circle cx="12" cy="6" r="2" /><circle cx="8" cy="14" r="2" /></svg></button>
+      <button class="icon-button" id="hide" type="button" aria-label="숨기기" title="숨기기"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15" /></svg></button>
+    </header>
+
+    <main id="chat" class="page">
+      <section id="start" class="start" hidden>
+        <p class="slogan">사용하던 AI 그대로, 사용하던 AI 외에 외부데이터 전송 없이 사용하는 Agent</p>
+        <button class="chatgpt-button" data-action="chatgpt-connect" type="button"><img src="chatgpt.svg" alt="" />ChatGPT로 계속하기</button>
+        <p class="hint">쓰고 있는 ChatGPT 요금제(Go·Plus·Pro·Business)로 움직여요. 앱 요금은 없어요.</p>
+        <p class="hint error" data-text="chatgptError"></p>
+        <button class="text-button" id="use-claude" type="button">Claude로 쓰기</button>
+      </section>
+      <section id="empty" class="empty" hidden>
+        <h2>무엇을 해 드릴까요?</h2>
+        <p class="hint"><kbd data-text="hotkey"></kbd> 키를 누르고 말하거나, 아래에 적어 주세요.</p>
+        <ul class="examples">
+          <li><button type="button" data-example>메모장에 오늘 할 일 세 가지 적어 줘</button></li>
+          <li><button type="button" data-example>크롬에서 제주 날씨 찾아서 알려 줘</button></li>
+          <li><button type="button" data-example>카톡 나와의 채팅에 '회의 자료 챙기기'라고 보내 줘</button></li>
+        </ul>
+      </section>
+      <ol id="messages" class="messages" aria-live="polite"></ol>
+
+      <footer class="dock">
+        <section id="ask" class="ask" role="alertdialog" aria-labelledby="ask-title" hidden>
+          <h2 id="ask-title"></h2>
+          <p id="ask-reason" class="hint"></p>
+          <dl id="ask-rows"></dl>
+          <div class="ask-buttons">
+            <button class="button" id="ask-no" type="button">안 하기</button>
+            <button class="button primary" id="ask-yes" type="button"></button>
+          </div>
+        </section>
+        <div id="step" class="step" hidden>
+          <span class="step-dot" aria-hidden="true"></span>
+          <span id="step-text"></span>
+          <button class="button small" id="stop" type="button">멈추기</button>
+        </div>
+        <form id="composer" class="composer">
+          <textarea id="input" rows="1" maxlength="4000" placeholder="부탁할 일을 적으세요" aria-label="부탁할 일"></textarea>
+          <button class="icon-button mic" id="mic" type="button" aria-label="말하기" title="말하기">
+            <svg viewBox="0 0 20 20"><rect x="7.5" y="2.5" width="5" height="9" rx="2.5" /><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" /></svg>
+          </button>
+          <button class="icon-button send" id="send" type="submit" aria-label="부탁하기" title="부탁하기"><svg viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5" /></svg></button>
+        </form>
+        <div id="level" class="level" hidden><span></span></div>
+        <p id="plan" class="plan"></p>
+      </footer>
+    </main>
+
+    <main id="settings" class="page settings" hidden>
+      <button class="text-button back" id="close-settings" type="button">← 돌아가기</button>
+
+      <section>
+        <h2>AI</h2>
+        <div class="choice" role="radiogroup" aria-label="쓸 AI">
+          <button type="button" role="radio" data-ai="chatgpt">ChatGPT</button>
+          <button type="button" role="radio" data-ai="claude">Claude</button>
+        </div>
+        <div data-for="chatgpt">
+          <div data-when="chatgpt-off">
+            <p class="hint">쓰고 있는 ChatGPT 요금제로 움직여요. 브라우저에서 로그인하고, 비밀번호는 앱이 보지 않아요.</p>
+            <button class="chatgpt-button" data-action="chatgpt-connect" type="button"><img src="chatgpt.svg" alt="" />ChatGPT로 계속하기</button>
+          </div>
+          <div data-when="chatgpt-on">
+            <p class="row"><span data-text="chatgptEmail"></span><button class="button small" data-action="chatgpt-disconnect" type="button">연결 끊기</button></p>
+            <label class="row">모델<select id="chatgpt-model"></select></label>
+            <p class="row"><span>요금제 사용량</span><button class="text-button" data-link="usage" type="button">사용량 관리</button></p>
+          </div>
+          <p class="hint error" data-text="chatgptError"></p>
+        </div>
+        <div data-for="claude">
+          <p class="hint">Claude API 키로 움직이고, 쓴 만큼 Anthropic이 청구해요. Claude 구독으로 쓰려면 아래의 Claude 앱에 연결하세요.</p>
+          <form id="claude-form" class="row" data-when="claude-off">
+            <input id="claude-key" type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Claude API 키" />
+            <button class="button small primary" type="submit">넣기</button>
+          </form>
+          <div data-when="claude-on">
+            <p class="row"><span>API 키를 넣었어요</span><button class="button small" id="claude-remove" type="button">지우기</button></p>
+            <label class="row">모델<select id="claude-model"></select></label>
+          </div>
+          <p class="hint error" data-text="claudeError"></p>
+          <button class="text-button" data-link="claudeKey" type="button">API 키 만들기</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Claude 앱에서 쓰기</h2>
+        <p class="hint">Claude Desktop이나 Claude Code에 말하면 wehand가 움직여요. 쓰고 있는 Claude 구독 그대로예요.</p>
+        <p class="row"><span>Claude Desktop</span><button class="button small" data-claude-app="desktop" type="button"></button></p>
+        <p class="row"><span>Claude Code</span><button class="button small" data-claude-app="code" type="button"></button></p>
+        <p class="hint" data-text="appsMessage"></p>
+      </section>
+
+      <section>
+        <h2>말하기</h2>
+        <label class="row">단축키<select id="hotkey"></select></label>
+        <p class="hint error" id="hotkey-error" hidden>다른 프로그램이 이 단축키를 쓰고 있어요. 다른 것을 골라 주세요.</p>
+        <label class="row">마이크<select id="microphone"></select></label>
+        <label class="row">답을 소리 내어 읽기<input id="speak" type="checkbox" /></label>
+      </section>
+
+      <section>
+        <h2>앱</h2>
+        <label class="row">컴퓨터를 켤 때 함께 켜기<input id="auto-start" type="checkbox" /></label>
+        <p class="row"><span>프로그램마다 쓰는 법 더하기</span><button class="text-button" data-call="open-hints" type="button">폴더 열기</button></p>
+      </section>
+
+      <section>
+        <h2>내 데이터</h2>
+        <p class="hint">설정·열쇠·기록은 이 컴퓨터에만 있어요. 밖으로 나가는 곳은 고른 AI뿐이에요. 부탁한 말과, 그 일에 필요한 창의 글·그림이 AI로 가요.</p>
+        <details id="traffic">
+          <summary>켠 뒤로 밖에 보낸 곳 보기</summary>
+          <ol></ol>
+        </details>
+        <p class="row"><span>한 일 기록 (30일)</span><span><button class="text-button" data-call="open-logs" type="button">열기</button><button class="text-button" id="clear-logs" type="button">지우기</button></span></p>
+      </section>
+
+      <section>
+        <h2>정보</h2>
+        <p class="row"><span>wehand <span data-text="version"></span> · MIT</span><span><button class="text-button" data-link="source" type="button">소스</button><button class="text-button" data-link="store" type="button">새 판 보기</button></span></p>
+        <button class="button" data-call="quit" type="button">wehand 끝내기</button>
+      </section>
+    </main>
+
+    <dialog id="welcome" class="welcome">
+      <img src="chatgpt.svg" alt="" />
+      <h2>내 ChatGPT 요금제를 쓰고 있어요</h2>
+      <p>wehand에 부탁한 일은 ChatGPT 요금제의 사용량으로 움직여요. 사용량은 ChatGPT 설정에서 보고 바꿀 수 있어요.</p>
+      <button class="button primary" id="welcome-done" type="button">알겠어요</button>
+      <button class="text-button" data-link="usage" type="button">사용량 관리</button>
+    </dialog>
+
+    <script src="voice.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,81 @@
+// 이 컴퓨터에만 두는 것들: 설정(settings.json), 잠근 열쇠(secrets.bin), 한 일 기록(logs/).
+const fs = require("node:fs");
+const path = require("node:path");
+
+const writeFile = (file, data) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, data, { mode: 0o600 });
+  fs.renameSync(temp, file);
+};
+
+const DEFAULTS = { ai: "chatgpt", chatgptModel: "", claudeModel: "claude-opus-5-5", hotkey: "Control+Alt+H", speak: false, microphone: "", keepLogDays: 30, welcomed: false };
+
+const createSettings = (file) => {
+  let values = { ...DEFAULTS };
+  try {
+    const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+    for (const key of Object.keys(DEFAULTS)) if (typeof saved[key] === typeof DEFAULTS[key]) values[key] = saved[key];
+  } catch {
+    // 처음이거나 깨졌으면 기본값으로 시작한다
+  }
+  return {
+    all: () => ({ ...values }),
+    get: (key) => values[key],
+    set(changes) {
+      const next = { ...values };
+      for (const [key, value] of Object.entries(changes)) if (Object.hasOwn(DEFAULTS, key) && typeof value === typeof DEFAULTS[key]) next[key] = value;
+      values = next;
+      writeFile(file, JSON.stringify(values, null, 2));
+    },
+  };
+};
+
+/** 열쇠 보관함. safeStorage(Windows DPAPI: 이 Windows 계정으로만 열린다)로 잠근다. 잠글 수 없으면 파일에 쓰지 않고 켜 둔 동안만 쓴다 */
+const createSecrets = (file, safeStorage) => {
+  const canLock = () => safeStorage.isEncryptionAvailable();
+  let values = {};
+  try {
+    if (canLock()) values = JSON.parse(safeStorage.decryptString(fs.readFileSync(file)));
+  } catch {
+    values = {};
+  }
+  return {
+    get: (key) => values[key] ?? null,
+    set(key, value) {
+      if (value === null || value === undefined) delete values[key];
+      else values[key] = value;
+      if (canLock()) writeFile(file, safeStorage.encryptString(JSON.stringify(values)));
+    },
+  };
+};
+
+/** 한 일 기록. 넣은 글의 내용은 적지 않고 길이만 적는다 */
+const createLog = (folder, keepDays = () => 30) => {
+  const day = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  const clean = () => {
+    const limit = day(new Date(Date.now() - keepDays() * 86_400_000));
+    try {
+      for (const name of fs.readdirSync(folder)) if (/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name) && name.slice(0, 10) < limit) fs.rmSync(path.join(folder, name), { force: true });
+    } catch {
+      // 아직 기록이 없다
+    }
+  };
+  clean();
+  return {
+    folder,
+    add(entry) {
+      try {
+        fs.mkdirSync(folder, { recursive: true });
+        fs.appendFileSync(path.join(folder, `${day()}.jsonl`), `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`, { mode: 0o600 });
+      } catch {
+        // 기록을 못 남겨도 일은 계속한다
+      }
+    },
+    clear() {
+      fs.rmSync(folder, { recursive: true, force: true });
+    },
+  };
+};
+
+module.exports = { createSettings, createSecrets, createLog, DEFAULTS };

@@ -1,0 +1,15 @@
+// 화면과 앱 본체 사이의 좁은 문. 화면은 여기 적힌 부탁만 할 수 있다.
+const { contextBridge, ipcRenderer } = require("electron");
+
+const CALLS = [
+  "ready", "run", "stop", "answer", "hide", "quit", "copy", "open-link", "new-chat", "listen", "listening", "voice", "settings", "auto-start",
+  "chatgpt-connect", "chatgpt-cancel", "chatgpt-disconnect", "welcome-done", "claude-key", "claude-app", "refresh-apps", "traffic", "open-logs", "clear-logs", "open-hints",
+];
+const EVENTS = ["state", "listen-start", "listen-stop", "speak"];
+
+contextBridge.exposeInMainWorld("wehand", {
+  call: (name, ...args) => (CALLS.includes(name) ? ipcRenderer.invoke(name, ...args) : Promise.reject(new Error(name))),
+  on: (name, handler) => {
+    if (EVENTS.includes(name)) ipcRenderer.on(name, (event, value) => handler(value));
+  },
+});

@@ -1,0 +1,9 @@
+[package]
+name = "msvc_spectre_libs"
+version = "0.1.3"
+edition = "2021"
+license = "MIT"
+description = "빈 대체품: Visual Studio에 Spectre 완화 CRT가 없어도 빌드되게 한다 (Rust 표준 빌드도 이 CRT를 쓰지 않는다)"
+
+[features]
+error = []

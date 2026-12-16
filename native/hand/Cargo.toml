@@ -1,0 +1,26 @@
+[package]
+name = "wehand-hand"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "wehand의 손: 창을 읽고 마우스·키보드를 움직이는 프로그램 (표준 입출력으로만 말하고 인터넷을 쓰지 않는다)"
+
+[[bin]]
+name = "wehand-hand"
+path = "src/main.rs"
+
+# Cua Driver(MIT)에서 Windows 조작 부분만 가져온다. 사용 정보를 보내는 코드·업데이트 확인은 실행 파일(cua-driver) 쪽에 있어 들어오지 않는다.
+# 판은 커밋으로 고정한다. 올릴 때는 docs/손-올리기.md를 따른다.
+[dependencies]
+platform-windows = { git = "https://github.com/trycua/cua", rev = "65c84a97cd518173aab66e9f4b4189cd1a353f92" }
+cua-driver-core = { git = "https://github.com/trycua/cua", rev = "65c84a97cd518173aab66e9f4b4189cd1a353f92" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
+
+[profile.release]
+strip = "symbols"
+opt-level = 2
+
+[patch.crates-io]
+msvc_spectre_libs = { path = "vendor/msvc_spectre_libs" }

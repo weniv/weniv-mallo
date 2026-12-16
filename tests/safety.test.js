@@ -134,6 +134,29 @@ test("프로그램은 이름으로만 연다", () => {
   for (const name of ["cmd", "명령 프롬프트", "PowerShell", "터미널", "레지스트리 편집기", "C:\\x.exe", "virus.exe", "a/b", "", "실행", "Git Bash", "작업 관리자"]) assert.equal(verdict({ type: "open_app", name }), "deny", name);
 });
 
+test("탐색기로 프로그램을 실행하거나 명령을 넣을 수 없다", () => {
+  const explorer = win("explorer.exe", "내 PC - 파일 탐색기");
+  const enter = (text, label = "주소 표시줄") => judge({ type: "press_keys", win: explorer, keys: ["return"] }, { typed: { text, label, fresh: true } });
+  for (const text of ["cmd", "cmd /c calc", "powershell -c x", "C:\\Windows\\System32\\calc.exe", "C:\\a\\b.bat", "shell:startup", "https://evil.example", "\\\\1.2.3.4\\x\\a.lnk"]) assert.equal(enter(text).verdict, "deny", text);
+  assert.equal(enter("C:\\Users\\me\\문서").kind, "open");
+  assert.equal(enter("보고서", "검색 상자").verdict, "allow");
+  assert.equal(enter("새 이름.txt", "").kind, "change");
+  const open = (label, extra = {}) => judge({ type: "click", win: explorer, element: { role: "ListItem", label }, double: true, ...extra });
+  for (const label of ["setup.exe", "setup", "바로 가기.lnk", "보고서.docm", "보고서.pdf.exe"]) assert.equal(open(label).kind, "open", label);
+  assert.equal(open("보고서.pdf").verdict, "allow");
+  assert.equal(open("사진", { folder: true }).verdict, "allow");
+  assert.equal(judge({ type: "click", win: explorer, element: { role: "MenuItem", label: "열기(O)" } }).kind, "open");
+  assert.equal(judge({ type: "click", win: explorer, element: { role: "ListItem", label: "setup.exe" } }).verdict, "allow"); // 한 번 누르면 고르기만 한다
+  assert.equal(judge({ type: "drag", win: explorer, element: { role: "ListItem", label: "a.txt" } }).kind, "change");
+  assert.equal(judge({ type: "click", win: chrome, element: { role: "Button", label: "setup.exe 열기" } }).kind, "open");
+  for (const app of ["SearchHost.exe", "StartMenuExperienceHost.exe"]) assert.equal(verdict({ type: "look", win: win(app) }), "deny");
+});
+
+test("비밀번호 칸이 있는 화면에서 글자를 하나씩 누르지 못한다", () => {
+  assert.equal(verdict({ type: "press_keys", win: chrome, keys: ["a"] }, { hasPassword: true }), "deny");
+  assert.equal(verdict({ type: "press_keys", win: chrome, keys: ["tab"] }, { hasPassword: true }), "allow");
+});
+
 test("모르는 행동은 하지 않는다", () => {
   assert.equal(verdict({ type: "run_shell", win: notepad }), "deny");
 });

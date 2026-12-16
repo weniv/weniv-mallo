@@ -27,6 +27,19 @@ const composerText = (snap, button) => {
   return String(edits.pop()?.value || "").trim();
 };
 
+const stateOf = (snap) => `${fieldsOf(snap)}\n${selectedNames(snap).join("\n")}`;
+/** 새로 읽은 화면에서 같은 자리의 같은 요소: [번호, 요소] */
+const sameElement = (snap, wanted) => {
+  const near = (a, b) => Math.abs((a ?? 0) - (b ?? 0)) < 4;
+  return [...snap.elements.entries()].find(([, element]) => element.role === wanted.role && element.label === wanted.label && near(element.frame?.x, wanted.frame?.x) && near(element.frame?.y, wanted.frame?.y));
+};
+
+/** 탐색기의 자세히 보기에서 '유형' 칸이 폴더인 줄 */
+const isFolder = (snap, element) => !!element && [...snap.elements.values()].some((child) => child.parent_index === element.element_index && child.automation_id === "System.ItemTypeText" && /^(파일 폴더|file folder)$/i.test(child.value || ""));
+
+/** 화면에서 고른 것들의 이름 (탐색기에서 무엇을 지우거나 여는지 보여 준다) */
+const selectedNames = (snap) => [...(snap?.elements.values() || [])].filter((element) => element.selected === true && /^(listitem|treeitem|dataitem)$/i.test(element.role || "")).map((element) => element.label || "이름 없음");
+
 const createDesk = ({ hand, hints = [], ask, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, log = () => {}, settleMs = 450 }) => {
   const windows = new Map();
   const snaps = new Map();
@@ -145,6 +158,10 @@ const createDesk = ({ hand, hints = [], ask, ownPids = () => [], waitUntilFree =
       if (seen && seen.length < 4000) rows.push({ name: "보낼 글", value: seen });
       if (note && seen.replace(/\s+/g, "") !== note.replace(/\s+/g, "")) rows.push({ name: "AI가 넣은 글", value: note });
     } else if (win && typed.get(win.id)?.text) rows.push({ name: "넣어 둔 글", value: typed.get(win.id).text });
+    if (win && kind !== "send" && exeBase(win.app) === "explorer") {
+      const names = selectedNames(snaps.get(win.id));
+      if (names.length) rows.push({ name: "고른 것", value: `${names.slice(0, 12).join("\n")}${names.length > 12 ? `\n… 모두 ${names.length}개` : ""}` });
+    }
     if (action.keys) rows.push({ name: "누를 키", value: action.keys.join(" + ") });
     if (action.type === "click") rows.push({ name: "누를 곳", value: action.element?.label || action.label || "이름을 알 수 없는 곳" });
     return rows;
@@ -154,13 +171,10 @@ const createDesk = ({ hand, hints = [], ask, ownPids = () => [], waitUntilFree =
   const recheck = async (action, before) => {
     const now = await getWindow(action.win.id);
     if (!now || now.pid !== action.win.pid || !sameTitle(now.title, action.win.title)) return "묻는 사이에 창이 바뀌어서 하지 않았어요. 다시 살펴보세요.";
-    const { snap } = await snapshot(now, { query: snaps.get(now.id)?.query });
-    if (fieldsOf(snap) !== before) return `묻는 사이에 입력 칸의 글이 바뀌어서 하지 않았어요. 다시 살펴보세요.\n${snap.tree}`;
+    const { snap } = await snapshot(now);
+    if (stateOf(snap) !== before) return `묻는 사이에 입력 칸의 글이나 고른 것이 바뀌어서 하지 않았어요. 다시 살펴보세요.\n${snap.tree}`;
     if (action.element) {
-      const near = (a, b) => Math.abs((a ?? 0) - (b ?? 0)) < 4;
-      const same = [...snap.elements.entries()].find(
-        ([, element]) => element.role === action.element.role && element.label === action.element.label && near(element.frame?.x, action.element.frame?.x) && near(element.frame?.y, action.element.frame?.y),
-      );
+      const same = sameElement(snap, action.element);
       if (!same) return "묻는 사이에 화면이 바뀌어서 하지 않았어요. 다시 살펴보세요.";
       [action.elementIndex] = same;
     }
@@ -183,7 +197,16 @@ const createDesk = ({ hand, hints = [], ask, ownPids = () => [], waitUntilFree =
       return { ok: false, text: `하지 않았어요. ${verdict.reason}` };
     }
     if (verdict.kind === "send" && sends >= 5) return { ok: false, text: "하지 않았어요. 한 번에 여러 곳으로 보내는 일은 하지 않아요. 사용자에게 알리고 끝내세요." };
-    const before = win ? fieldsOf(snaps.get(win.id)) : "";
+    // 찾기로 거른 화면이면 전체를 다시 읽어, 고른 것과 입력 칸이 허용 창에 빠지지 않게 한다
+    if (win && snaps.get(win.id)?.query) {
+      const { snap } = await snapshot(win);
+      if (action.element) {
+        const same = sameElement(snap, action.element);
+        if (!same) return { ok: false, text: "화면이 바뀌었어요. look으로 다시 보세요." };
+        [action.elementIndex] = same;
+      }
+    }
+    const before = win ? stateOf(snaps.get(win.id)) : "";
     const answer = await ask({ kind: verdict.kind, reason: verdict.reason, rows: approvalRows(action, verdict.kind) });
     alive();
     log({ type: "ask", action: action.type, kind: verdict.kind, app: win?.app, answer: answer ? "허용" : "거절" });
@@ -367,7 +390,8 @@ const createDesk = ({ hand, hints = [], ask, ownPids = () => [], waitUntilFree =
         if (!hit) return { text: "그 번호가 없어요. look으로 다시 보세요." };
       } else if (!(Number.isFinite(args.x) && Number.isFinite(args.y))) return { text: "element 번호나 x·y가 있어야 해요." };
       else if (!snaps.get(win.id).scale) return { text: "x·y로 누르려면 먼저 look을 image: true로 부르세요." };
-      const action = { type: "click", win, element: hit ? hit.element : elementAt(win, args.x, args.y), label: args.label };
+      const action = { type: "click", win, element: hit ? hit.element : elementAt(win, args.x, args.y), label: args.label, double: !!args.double };
+      action.folder = isFolder(snaps.get(win.id), action.element);
       const gate = await pass(action);
       if (!gate.ok) return gate;
       const label = action.element?.label || args.label || "";

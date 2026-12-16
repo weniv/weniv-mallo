@@ -10,6 +10,8 @@ const ASK = {
   grant: ["허락하는 단추예요. 누를까요?", "누르기"],
   paste: ["붙여 넣을까요?", "붙여 넣기"],
   url: ["이 주소로 갈까요?", "가기"],
+  open: ["열어도 될까요?", "열기"],
+  change: ["이대로 바꿀까요?", "바꾸기"],
   unknown: ["눌러도 될까요?", "누르기"],
 };
 const HOTKEY_NAME = (value) => value.replace("Control", "Ctrl").replace(/\+/g, " + ").replace("Space", "스페이스");

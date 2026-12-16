@@ -84,6 +84,16 @@ test("묻는 사이에 창이나 글이 바뀌면 허용했어도 하지 않는�
   }
 });
 
+test("탐색기에서 지울 때 무엇을 지우는지 보여 주고, 그사이 고른 것이 바뀌면 하지 않는다", async () => {
+  const folder = { id: 1, app: "explorer.exe", title: "문서", elements: [{ role: "ListItem", label: "버릴것.txt", selected: true }, { role: "ListItem", label: "계약서.pdf", selected: false }, { role: "Button", label: "삭제" }] };
+  const { hand, desk, asked } = setup([folder], { answer: () => { folder.elements[1].selected = true; return true; } });
+  await desk.call("look", { window: 1 });
+  const result = await desk.call("click", { window: 1, element: 2, label: "삭제" });
+  assert.deepEqual(asked[0].rows.find((row) => row.name === "고른 것").value, "버릴것.txt");
+  assert.match(result.text, /고른 것이 바뀌어서/);
+  assert.equal(hand.acts().length, 0);
+});
+
 test("읽지 않은 수만 바뀐 제목은 같은 창이다", async () => {
   const room = chat({ title: "(1) 홍길동" });
   const { hand, desk } = setup([room], { answer: () => { room.title = "(2) 홍길동"; return true; } });

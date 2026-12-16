@@ -38,7 +38,12 @@ const sameElement = (snap, wanted) => {
 const isFolder = (snap, element) => !!element && [...snap.elements.values()].some((child) => child.parent_index === element.element_index && child.automation_id === "System.ItemTypeText" && /^(파일 폴더|file folder)$/i.test(child.value || ""));
 
 /** 화면에서 고른 것들의 이름 (탐색기에서 무엇을 지우거나 여는지 보여 준다) */
-const selectedNames = (snap) => [...(snap?.elements.values() || [])].filter((element) => element.selected === true && /^(listitem|treeitem|dataitem)$/i.test(element.role || "")).map((element) => element.label || "이름 없음");
+const selectedNames = (snap) => {
+  const chosen = (role) => [...(snap?.elements.values() || [])].filter((element) => element.selected === true && role.test(element.role || "")).map((element) => element.label || "이름 없음");
+  const files = chosen(/^(listitem|dataitem)$/i);
+  // 왼쪽 폴더 나무는 늘 하나가 골라져 있다. 목록에서 고른 것이 없을 때만 보여 준다
+  return files.length ? files : chosen(/^treeitem$/i);
+};
 
 const createDesk = ({ hand, hints = [], ask, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, log = () => {}, settleMs = 450 }) => {
   const windows = new Map();

@@ -1,7 +1,7 @@
 // 화면. 앱 본체가 보내 주는 state를 그대로 그리고, 누른 것을 본체에 알린다.
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
-const { call } = window.wehand;
+const { call } = window.mallo;
 
 const ASK = {
   send: ["보낼까요?", "보내기"],
@@ -197,10 +197,10 @@ const listen = async (deviceId) => {
     call("listening", false, problem);
   }
 };
-window.wehand.on("listen-start", listen);
-window.wehand.on("listen-stop", () => window.voice.stop());
-window.wehand.on("speak", (text) => window.voice.speak(text));
-window.wehand.on("state", (next) => {
+window.mallo.on("listen-start", listen);
+window.mallo.on("listen-stop", () => window.voice.stop());
+window.mallo.on("speak", (text) => window.voice.speak(text));
+window.mallo.on("state", (next) => {
   state = next;
   draw();
 });

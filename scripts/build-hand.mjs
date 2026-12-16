@@ -13,5 +13,5 @@ const jobs = Math.max(1, Math.floor(os.cpus().length / 2));
 execFileSync("cargo", ["build", "--release", "--locked", "-j", String(jobs)], { cwd: path.join(root, "native", "hand"), stdio: "inherit", env: { ...process.env, CARGO_TARGET_DIR: targetDir } });
 const out = path.join(root, "resources", "hand");
 fs.mkdirSync(out, { recursive: true });
-fs.copyFileSync(path.join(targetDir, "release", "wehand-hand.exe"), path.join(out, "wehand-hand.exe"));
-console.log(`손을 만들었어요: ${path.join(out, "wehand-hand.exe")}`);
+fs.copyFileSync(path.join(targetDir, "release", "mallo-hand.exe"), path.join(out, "mallo-hand.exe"));
+console.log(`손을 만들었어요: ${path.join(out, "mallo-hand.exe")}`);

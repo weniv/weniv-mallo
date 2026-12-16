@@ -1,5 +1,5 @@
 // Claude에게 묻기 (Anthropic 공식 SDK, 사용자가 넣은 API 키).
-// Claude 구독(claude.ai 로그인)은 다른 앱이 대신 받을 수 없어 쓰지 않는다. 구독자는 Claude Desktop·Claude Code에 wehand를 연결해 쓴다 (desktop/mcp).
+// Claude 구독(claude.ai 로그인)은 다른 앱이 대신 받을 수 없어 쓰지 않는다. 구독자는 Claude Desktop·Claude Code에 weniv mallo를 연결해 쓴다 (desktop/mcp).
 const Anthropic = require("@anthropic-ai/sdk").default;
 const { AIError } = require("./chatgpt");
 

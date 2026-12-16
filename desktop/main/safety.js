@@ -16,7 +16,7 @@ const BLOCKED_EXE = new Set([
   "regedit", "mmc", "taskmgr", "consent", "credentialuibroker", "logonui", "lockapp", "msconfig", "gpedit", "secpol", "diskpart", "wscript", "cscript", "mshta", "rundll32", "msiexec", "schtasks",
   "searchhost", "searchapp", "startmenuexperiencehost", "shellexperiencehost",
   "1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "enpass", "nordpass", "protonpass",
-  "wehand", "wehand-hand",
+  "weniv-mallo", "mallo-hand",
 ]);
 const BLOCKED_TITLE = /^(실행|run|windows 보안|windows security|사용자 계정 컨트롤|user account control)$/i;
 /** open_app으로 열지 않는 이름 (한글 이름 포함) */

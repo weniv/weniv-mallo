@@ -1,13 +1,13 @@
 [package]
-name = "wehand-hand"
+name = "mallo-hand"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "wehand의 손: 창을 읽고 마우스·키보드를 움직이는 프로그램 (표준 입출력으로만 말하고 인터넷을 쓰지 않는다)"
+description = "weniv mallo의 손: 창을 읽고 마우스·키보드를 움직이는 프로그램 (표준 입출력으로만 말하고 인터넷을 쓰지 않는다)"
 
 [[bin]]
-name = "wehand-hand"
+name = "mallo-hand"
 path = "src/main.rs"
 
 # Cua Driver(MIT)에서 Windows 조작 부분만 가져온다. 사용 정보를 보내는 코드·업데이트 확인은 실행 파일(cua-driver) 쪽에 있어 들어오지 않는다.

@@ -1,4 +1,4 @@
-// AI 앱 통로: Claude Desktop·Claude Code가 띄운 MCP 서버(desktop/mcp/server.js)가 켜져 있는 wehand에 부탁을 보내는 곳.
+// AI 앱 통로: Claude Desktop·Claude Code가 띄운 MCP 서버(desktop/mcp/server.js)가 켜져 있는 weniv mallo에 부탁을 보내는 곳.
 // 컴퓨터 안의 이름 있는 통로만 쓴다(인터넷 포트를 열지 않는다). 통로 이름과 열쇠는 켤 때마다 새로 만들어 사용자 데이터 폴더의 ai-session.json에 적는다.
 // 한 줄에 JSON 하나: { id, token, method, params } → { id, result } 또는 { id, error }
 const crypto = require("node:crypto");
@@ -12,7 +12,7 @@ const LINE_LIMIT = 1024 * 1024;
 const startBridge = ({ userDataDir, version, handlers, onError = () => {} }) => {
   const token = crypto.randomBytes(32).toString("hex");
   const name = crypto.randomBytes(16).toString("hex");
-  const pipe = process.platform === "win32" ? `\\\\.\\pipe\\wehand-${name}` : path.join(userDataDir, "ai.sock");
+  const pipe = process.platform === "win32" ? `\\\\.\\pipe\\weniv-mallo-${name}` : path.join(userDataDir, "ai.sock");
   const sessionFile = path.join(userDataDir, "ai-session.json");
   if (process.platform !== "win32") fs.rmSync(pipe, { force: true });
 

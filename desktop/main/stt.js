@@ -68,7 +68,7 @@ const createStt = ({ engineDir, modelDir, workDir, spawnImpl = spawn }) => {
 
   /** @param {Buffer} pcm 16kHz 한 줄기 16비트 */
   const transcribe = async (pcm) => {
-    if (!ready()) throw new SttError("음성 인식 파일이 없어요. wehand를 다시 설치해 주세요.", "MISSING");
+    if (!ready()) throw new SttError("음성 인식 파일이 없어요. weniv mallo를 다시 설치해 주세요.", "MISSING");
     if (pcm.length < 16000 * 2 * 0.3) return "";
     // 12초 안쪽의 말은 CPU로 할 때 계산을 절반만 한다 (모델은 늘 30초 몫을 계산한다)
     const short = pcm.length < 16000 * 2 * 12;

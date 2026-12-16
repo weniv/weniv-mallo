@@ -1,4 +1,4 @@
-// wehand의 손. 표준 입력에서 한 줄에 JSON 하나({id, tool, args})를 받아 실행하고, 표준 출력에 한 줄로 답한다.
+// weniv mallo의 손. 표준 입력에서 한 줄에 JSON 하나({id, tool, args})를 받아 실행하고, 표준 출력에 한 줄로 답한다.
 // 네트워크를 쓰지 않는다. 안전 검사는 앱(desktop/main/safety.cjs)이 하고, 이 프로그램은 앱만 띄운다.
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};

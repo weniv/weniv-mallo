@@ -7,7 +7,7 @@ const CALLS = [
 ];
 const EVENTS = ["state", "listen-start", "listen-stop", "speak"];
 
-contextBridge.exposeInMainWorld("wehand", {
+contextBridge.exposeInMainWorld("mallo", {
   call: (name, ...args) => (CALLS.includes(name) ? ipcRenderer.invoke(name, ...args) : Promise.reject(new Error(name))),
   on: (name, handler) => {
     if (EVENTS.includes(name)) ipcRenderer.on(name, (event, value) => handler(value));

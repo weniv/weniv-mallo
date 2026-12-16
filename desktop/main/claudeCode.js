@@ -1,10 +1,10 @@
-// Claude Code(터미널)에 wehand를 넣고 뺀다. 설정 파일을 직접 고치지 않고 Claude Code 자신의 명령(claude mcp …)을 부른다.
+// Claude Code(터미널)에 weniv mallo를 넣고 뺀다. 설정 파일을 직접 고치지 않고 Claude Code 자신의 명령(claude mcp …)을 부른다.
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFile } = require("node:child_process");
 
-const SERVER = "wehand";
+const SERVER = "weniv-mallo";
 
 /** claude 실행 파일. .cmd·.ps1은 셸을 거쳐야 해서 쓰지 않는다 */
 const findClaude = (env = process.env) => {

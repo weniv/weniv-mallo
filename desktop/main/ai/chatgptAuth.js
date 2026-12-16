@@ -12,7 +12,7 @@ const RESOURCE = "https://api.openai.com/v1";
 const PLAN_SCOPE = "chatgpt.tokens.use.direct";
 const SCOPES = `openid profile email offline_access resource.invoke ${PLAN_SCOPE}`;
 const NEW_CLIENT = "dynamic_agent_client";
-const APP_NAME = "wehand";
+const APP_NAME = "weniv mallo";
 const SIGN_IN_TIMEOUT = 5 * 60_000;
 
 class AuthError extends Error {
@@ -47,7 +47,7 @@ const verifyIdToken = (token, { keys, clientId, nonce, now = Date.now() }) => {
   return claims;
 };
 
-const page = (title, body) => `<!doctype html><html lang="ko"><meta charset="utf-8"><title>wehand</title><style>body{font-family:Pretendard,"Malgun Gothic",sans-serif;display:grid;place-items:center;height:90vh;margin:0;color:#121314}div{text-align:center}p{color:#6c7074}</style><div><h2>${title}</h2><p>${body}</p></div></html>`;
+const page = (title, body) => `<!doctype html><html lang="ko"><meta charset="utf-8"><title>weniv mallo</title><style>body{font-family:Pretendard,"Malgun Gothic",sans-serif;display:grid;place-items:center;height:90vh;margin:0;color:#121314}div{text-align:center}p{color:#6c7074}</style><div><h2>${title}</h2><p>${body}</p></div></html>`;
 
 /**
  * @param {{ fetch: Function, secrets: { get, set }, openBrowser: (url: string) => void, now?: () => number }} options
@@ -132,7 +132,7 @@ const createChatGPTAuth = ({ fetch, secrets, openBrowser, now = Date.now }) => {
         if (request.method !== "GET" || url.pathname !== "/auth/callback") return reply(404, "없는 주소예요", "");
         const given = Buffer.from(url.searchParams.get("state") || "");
         const wanted = Buffer.from(state);
-        if (given.length !== wanted.length || !crypto.timingSafeEqual(given, wanted)) return reply(400, "로그인 요청과 답이 달라요", "wehand에서 다시 눌러 주세요.");
+        if (given.length !== wanted.length || !crypto.timingSafeEqual(given, wanted)) return reply(400, "로그인 요청과 답이 달라요", "weniv mallo에서 다시 눌러 주세요.");
         // 주소창과 방문 기록에 로그인 코드가 남지 않게 깨끗한 주소로 넘긴다
         const finishPage = (...content) => {
           shown = content;
@@ -153,10 +153,10 @@ const createChatGPTAuth = ({ fetch, secrets, openBrowser, now = Date.now }) => {
           secrets.set("chatgptClient", issued);
           secrets.set("chatgpt", next);
           const planEnabled = next.scopes.includes(PLAN_SCOPE);
-          finishPage(200, planEnabled ? "연결했어요" : "로그인했지만 ChatGPT 요금제 사용은 꺼져 있어요", "이 창을 닫고 wehand로 돌아가세요.");
+          finishPage(200, planEnabled ? "연결했어요" : "로그인했지만 ChatGPT 요금제 사용은 꺼져 있어요", "이 창을 닫고 weniv mallo로 돌아가세요.");
           done(null, { email: next.email, planEnabled });
         } catch (error) {
-          finishPage(400, "연결하지 못했어요", "wehand로 돌아가 다시 시도해 주세요.");
+          finishPage(400, "연결하지 못했어요", "weniv mallo로 돌아가 다시 시도해 주세요.");
           done(error);
         }
         return undefined;

@@ -1,8 +1,8 @@
-// wehand MCP 서버: Claude Desktop·Claude Code에서 "카톡에 적어 줘"처럼 부탁하면 wehand의 손을 빌려 준다 (Model Context Protocol, 표준 입출력).
+// weniv mallo MCP 서버: Claude Desktop·Claude Code에서 "카톡에 적어 줘"처럼 부탁하면 weniv mallo의 손을 빌려 준다 (Model Context Protocol, 표준 입출력).
 //
-// AI 앱이 wehand 실행 파일을 Node 모드(ELECTRON_RUN_AS_NODE=1)로 이 파일과 함께 띄운다. 따로 Node를 설치하지 않아도 된다.
-//   wehand.exe <이 파일> --user-data <앱 사용자 데이터 폴더> [--app <개발 실행의 앱 폴더>]
-// 행동은 모두 켜져 있는 wehand(꺼져 있으면 켠다)가 한다. 안전 검사와 허용 창도 앱에서와 똑같이 지난다.
+// AI 앱이 weniv mallo 실행 파일을 Node 모드(ELECTRON_RUN_AS_NODE=1)로 이 파일과 함께 띄운다. 따로 Node를 설치하지 않아도 된다.
+//   weniv-mallo.exe <이 파일> --user-data <앱 사용자 데이터 폴더> [--app <개발 실행의 앱 폴더>]
+// 행동은 모두 켜져 있는 weniv mallo(꺼져 있으면 켠다)가 한다. 안전 검사와 허용 창도 앱에서와 똑같이 지난다.
 // 표준 출력에는 프로토콜 메시지(한 줄에 JSON 하나)만 쓴다.
 const fs = require("node:fs");
 const net = require("node:net");
@@ -16,9 +16,9 @@ const { TOOLS, RULES, validate } = require(path.join(APP_ROOT, "desktop/main/too
 const { version } = require(path.join(APP_ROOT, "package.json"));
 
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const INSTRUCTIONS = `wehand는 사용자의 Windows 컴퓨터에서 대신 손을 움직여 준다. 카카오톡·디스코드·브라우저·메모장 등 열려 있는 어떤 프로그램이든 보고, 누르고, 글을 넣는다.
+const INSTRUCTIONS = `weniv mallo는 사용자의 Windows 컴퓨터에서 대신 손을 움직여 준다. 카카오톡·디스코드·브라우저·메모장 등 열려 있는 어떤 프로그램이든 보고, 누르고, 글을 넣는다.
 ${RULES}
-- 허용 창은 사용자의 화면 오른쪽 아래 wehand에 뜬다. 답이 늦으면 거절로 본다.`;
+- 허용 창은 사용자의 화면 오른쪽 아래 weniv mallo에 뜬다. 답이 늦으면 거절로 본다.`;
 
 const option = (name) => {
   const index = process.argv.indexOf(name);
@@ -49,8 +49,8 @@ const ask = (session, method, params) =>
       if (error) finish(reject, Object.assign(new Error(error.message), { code: error.code }));
       else finish(resolve, result);
     });
-    socket.on("error", () => finish(reject, Object.assign(new Error("wehand가 켜져 있지 않아요."), { code: "OFFLINE" })));
-    socket.on("close", () => finish(reject, Object.assign(new Error("wehand가 꺼졌어요."), { code: "CLOSED" })));
+    socket.on("error", () => finish(reject, Object.assign(new Error("weniv mallo가 켜져 있지 않아요."), { code: "OFFLINE" })));
+    socket.on("close", () => finish(reject, Object.assign(new Error("weniv mallo가 꺼졌어요."), { code: "CLOSED" })));
   });
 
 const createClient = ({ userDataDir, launch }) => {
@@ -70,15 +70,15 @@ const createClient = ({ userDataDir, launch }) => {
       const next = readSession();
       if (next && (await ask(next, "ping", {}).then(() => true, () => false))) return next;
     }
-    throw new Error("wehand를 켜지 못했어요. wehand를 직접 켠 뒤 다시 부탁해 주세요.");
+    throw new Error("weniv mallo를 켜지 못했어요. weniv mallo를 직접 켠 뒤 다시 부탁해 주세요.");
   };
   return async (tool, args) => ask(await connect(), "tool", { tool, args });
 };
 
 const launchApp = (userDataDir) => {
-  if (!process.versions.electron) throw new Error("wehand를 먼저 켜 주세요.");
+  if (!process.versions.electron) throw new Error("weniv mallo를 먼저 켜 주세요.");
   // 이 연결과 같은 폴더를 쓰는 앱을 켠다
-  const env = { ...process.env, WEHAND_USER_DATA: userDataDir };
+  const env = { ...process.env, MALLO_USER_DATA: userDataDir };
   delete env.ELECTRON_RUN_AS_NODE;
   const appDir = option("--app");
   const child = spawn(process.execPath, [...(appDir ? [appDir] : []), "--hidden"], { detached: true, stdio: "ignore", env });
@@ -91,7 +91,7 @@ const createServer = ({ callTool, write }) => {
     initialize: ({ protocolVersion } = {}) => ({
       protocolVersion: PROTOCOL_VERSIONS.includes(protocolVersion) ? protocolVersion : PROTOCOL_VERSIONS[0],
       capabilities: { tools: {} },
-      serverInfo: { name: "wehand", title: "wehand", version },
+      serverInfo: { name: "weniv-mallo", title: "weniv mallo", version },
       instructions: INSTRUCTIONS,
     }),
     ping: () => ({}),
@@ -140,7 +140,7 @@ const createServer = ({ callTool, write }) => {
 const main = () => {
   const userDataDir = option("--user-data");
   if (!userDataDir) {
-    process.stderr.write("[wehand-mcp] --user-data <폴더>가 필요해요.\n");
+    process.stderr.write("[weniv-mallo-mcp] --user-data <폴더>가 필요해요.\n");
     process.exit(2);
   }
   console.log = (...items) => process.stderr.write(`${items.join(" ")}\n`);

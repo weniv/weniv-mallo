@@ -51,7 +51,7 @@ test("ChatGPT 로그인: 처음에는 새 앱으로 등록하고, 받은 앱 번
   assert.deepEqual(await run.auth.signIn(), { email: "me@example.com", planEnabled: true });
   const query = run.asked().searchParams;
   assert.equal(query.get("client_id"), "dynamic_agent_client");
-  assert.equal(query.get("agent_name_hint"), "wehand");
+  assert.equal(query.get("agent_name_hint"), "weniv mallo");
   assert.equal(query.get("code_challenge_method"), "S256");
   assert.match(query.get("redirect_uri"), /^http:\/\/127\.0\.0\.1:\d+\/auth\/callback$/);
   const [, exchange] = run.sent[0];
@@ -202,7 +202,7 @@ test("Claude: 거절·잘린 답·틀린 열쇠를 쉬운 말로 알린다", asy
 
 // ── 이 컴퓨터에 두는 것 ──
 test("열쇠는 잠가서만 파일에 쓴다. 잠글 수 없으면 쓰지 않는다", () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "wehand-"));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mallo-"));
   const file = path.join(folder, "secrets.bin");
   const lock = (can) => ({ isEncryptionAvailable: () => can, encryptString: (text) => Buffer.from(text).map((byte) => byte ^ 90), decryptString: (data) => Buffer.from(data).map((byte) => byte ^ 90).toString() });
   createSecrets(file, lock(false)).set("claudeKey", "sk-secret");
@@ -214,7 +214,7 @@ test("열쇠는 잠가서만 파일에 쓴다. 잠글 수 없으면 쓰지 않�
 });
 
 test("설정은 아는 것만 받고, 기록은 오래되면 지운다", () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "wehand-"));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mallo-"));
   const settings = createSettings(path.join(folder, "settings.json"));
   settings.set({ speak: true, hack: 1, hotkey: 5 });
   const again = createSettings(path.join(folder, "settings.json")).all();

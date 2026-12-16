@@ -1,6 +1,7 @@
 # 설치 파일 만들기: npm run dist (먼저 npm run hand, npm run engines)
-appId: kr.weniv.wehand
-productName: wehand
+appId: kr.weniv.mallo
+productName: weniv mallo
+executableName: weniv-mallo
 copyright: © 2026 WENIV Corp.
 directories:
   output: release
@@ -52,7 +53,7 @@ nsis:
   oneClick: true
   perMachine: false
   createDesktopShortcut: always
-  shortcutName: wehand
-  artifactName: wehand-${version}-windows-${arch}-setup.${ext}
+  shortcutName: weniv mallo
+  artifactName: weniv-mallo-${version}-windows-${arch}-setup.${ext}
   # 자동 업데이트를 쓰지 않으므로 조각 정보를 만들지 않는다
   differentialPackage: false

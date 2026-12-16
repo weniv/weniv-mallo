@@ -11,7 +11,7 @@ const verdict = (action, context) => judge(action, context).verdict;
 const kind = (action, context) => judge(action, context).kind;
 
 test("명령 창·시스템 도구·비밀번호 관리자·이 앱은 보지도 만지지도 않는다", () => {
-  for (const app of ["cmd.exe", "powershell.exe", "pwsh.exe", "WindowsTerminal.exe", "regedit.exe", "Taskmgr.exe", "mmc.exe", "1Password.exe", "KeePassXC.exe", "wehand.exe", "bash.exe", "mintty.exe", "rundll32.exe"]) {
+  for (const app of ["cmd.exe", "powershell.exe", "pwsh.exe", "WindowsTerminal.exe", "regedit.exe", "Taskmgr.exe", "mmc.exe", "1Password.exe", "KeePassXC.exe", "weniv-mallo.exe", "bash.exe", "mintty.exe", "rundll32.exe"]) {
     for (const type of ["look", "scroll", "click", "type_text", "press_keys", "drag"]) {
       assert.equal(verdict({ type, win: win(app), text: "a", keys: ["a"], element: button("확인") }), "deny", `${app} ${type}`);
     }

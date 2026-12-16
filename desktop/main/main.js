@@ -1,4 +1,4 @@
-// wehand: 말로 부탁하면 사용자의 AI가 생각하고, 이 컴퓨터의 손(마우스·키보드)이 움직인다.
+// weniv mallo: 말로 부탁하면 사용자의 AI가 생각하고, 이 컴퓨터의 손(마우스·키보드)이 움직인다.
 //
 //   말 → 귀(stt, 이 컴퓨터) → AI(사용자의 ChatGPT·Claude) → 안전 검사(safety) → 손(native/hand) → 화면 다시 읽기
 //
@@ -8,7 +8,7 @@ const fs = require("node:fs");
 const { app, BrowserWindow, Menu, Tray, clipboard, globalShortcut, ipcMain, nativeImage, safeStorage, screen, session, shell } = require("electron");
 
 // 시험할 때 실제 설정을 건드리지 않게 다른 폴더를 쓴다
-if (process.env.WEHAND_USER_DATA) app.setPath("userData", process.env.WEHAND_USER_DATA);
+if (process.env.MALLO_USER_DATA) app.setPath("userData", process.env.MALLO_USER_DATA);
 // 화면을 그리는 Chromium이 스스로 하는 통신도 끈다
 for (const name of ["disable-background-networking", "disable-component-update", "disable-domain-reliability", "no-pings"]) app.commandLine.appendSwitch(name);
 app.commandLine.appendSwitch("disable-features", "OptimizationHints,MediaRouter,DnsOverHttps,AutofillServerCommunication,CertificateTransparencyComponentUpdater");
@@ -32,7 +32,7 @@ const RESOURCES = app.isPackaged ? process.resourcesPath : path.join(ROOT, "reso
 const USER_DATA = app.getPath("userData");
 const LINKS = {
   usage: USAGE_URL,
-  source: "https://github.com/weniv/wehand",
+  source: "https://github.com/weniv/weniv-mallo",
   store: "https://weniversity.co.kr/store/",
   claudeKey: "https://platform.claude.com/settings/keys",
   claudeCode: "https://claude.com/claude-code",
@@ -54,13 +54,13 @@ function start() {
 
   // ── 귀·손 ──
   const stt = createStt({ engineDir: path.join(RESOURCES, "engines"), modelDir: path.join(RESOURCES, "models"), workDir: path.join(USER_DATA, "voice") });
-  const hand = createHand({ file: path.join(RESOURCES, "hand", "wehand-hand.exe") });
+  const hand = createHand({ file: path.join(RESOURCES, "hand", "mallo-hand.exe") });
 
   // ── AI ──
   const chatgptAuth = createChatGPTAuth({ fetch: net.createFetch("chatgpt"), secrets, openBrowser: (url) => shell.openExternal(url) });
   const chatgpt = createChatGPT({ fetch: net.createFetch("chatgpt"), auth: chatgptAuth });
   const claude = createClaude({ fetch: net.createFetch("claude"), getKey: () => secrets.get("claudeKey") });
-  const claudeDesktop = createClaudeConfig({ serverName: "wehand" });
+  const claudeDesktop = createClaudeConfig({ serverName: "weniv-mallo" });
   const connectionEntry = () =>
     serverEntry({
       execPath: process.execPath,
@@ -260,7 +260,7 @@ function start() {
     handlers: {
       ping: async () => ({ version: app.getVersion() }),
       tool: async ({ tool, args }) => {
-        if (state.busy) return { text: "wehand가 다른 부탁을 하고 있어요. 끝난 뒤 다시 하세요.", error: true };
+        if (state.busy) return { text: "weniv mallo가 다른 부탁을 하고 있어요. 끝난 뒤 다시 하세요.", error: true };
         if (Date.now() < guest.blockedUntil) return { text: "사용자가 멈췄어요. 더 하지 말고, 멈췄다고 말한 뒤 끝내세요.", error: true };
         state.busy = true;
         stopper = new AbortController();
@@ -313,7 +313,7 @@ function start() {
       fullscreenable: false,
       skipTaskbar: false,
       alwaysOnTop: true,
-      title: "wehand",
+      title: "weniv mallo",
       icon: path.join(ROOT, "desktop/build/icon.png"),
       backgroundColor: "#ffffff",
       webPreferences: { preload: path.join(__dirname, "../preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, webviewTag: false, backgroundThrottling: false },
@@ -340,7 +340,7 @@ function start() {
     if (state.busy || state.hearing) return;
     state.sttReady = stt.ready();
     if (!state.sttReady) {
-      say("error", "음성 인식 파일이 없어요. wehand를 다시 설치해 주세요. 글로 부탁하는 것은 지금도 돼요.");
+      say("error", "음성 인식 파일이 없어요. weniv mallo를 다시 설치해 주세요. 글로 부탁하는 것은 지금도 돼요.");
       showPanel();
       return;
     }
@@ -461,7 +461,7 @@ function start() {
     const { revoked } = await chatgptAuth.signOut();
     agent.newConversation();
     state.chatgpt.models = [];
-    state.chatgpt.error = revoked ? "" : "이 컴퓨터에서는 지웠지만 ChatGPT에는 알리지 못했어요. ChatGPT 설정의 보안에서 wehand 연결을 끊어 주세요.";
+    state.chatgpt.error = revoked ? "" : "이 컴퓨터에서는 지웠지만 ChatGPT에는 알리지 못했어요. ChatGPT 설정의 보안에서 weniv mallo 연결을 끊어 주세요.";
     refreshAccounts();
     push();
   });
@@ -544,7 +544,7 @@ function start() {
   app.on("window-all-closed", () => {});
 
   fs.rmSync(path.join(USER_DATA, "voice"), { recursive: true, force: true });
-  app.setAppUserModelId("kr.weniv.wehand");
+  app.setAppUserModelId("kr.weniv.mallo");
   Menu.setApplicationMenu(null);
   state.autoStart = app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin;
   refreshAccounts();
@@ -552,7 +552,7 @@ function start() {
   applyHotkey();
   createPanel();
   tray = new Tray(nativeImage.createFromPath(path.join(ROOT, "desktop/build/icon.png")).resize({ width: 16, height: 16 }));
-  tray.setToolTip("wehand");
+  tray.setToolTip("weniv mallo");
   tray.on("click", () => showPanel());
   setTrayMenu();
   if (!process.argv.includes("--hidden")) panel.once("ready-to-show", () => showPanel());

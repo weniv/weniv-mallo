@@ -2,7 +2,7 @@
 // 공식 설명: https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference
 const BASE = "https://api.openai.com/v1";
 const USAGE_URL = "https://chatgpt.com/settings/usage";
-const NAMESPACE = "wehand"; // "computer"는 OpenAI가 미리 정해 둔 이름이라 쓸 수 없다
+const NAMESPACE = "mallo"; // "computer"는 OpenAI가 미리 정해 둔 이름이라 쓸 수 없다
 
 class AIError extends Error {
   constructor(message, code = "AI", extra = {}) {

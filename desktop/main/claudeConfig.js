@@ -1,4 +1,4 @@
-// Claude Desktop의 설정 파일에 wehand를 넣고 뺀다. 위니브 앱(wenote)들과 같은 코드에서 Claude 몫만 가져왔다.
+// Claude Desktop의 설정 파일에 weniv mallo를 넣고 뺀다. 위니브 앱(wenote)들과 같은 코드에서 Claude 몫만 가져왔다.
 // 다른 프로그램의 설정은 그대로 두고, 고치기 전에 사본을 남긴다.
 const fs = require("node:fs");
 const os = require("node:os");

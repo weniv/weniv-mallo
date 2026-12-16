@@ -1,0 +1,209 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createDesk } = require("../desktop/main/desk");
+const { createAgent } = require("../desktop/main/agent");
+const { cleanTree, changedLines, fit } = require("../desktop/main/screen");
+const { parseHint } = require("../desktop/main/hints");
+const { validate, TOOLS } = require("../desktop/main/tools");
+
+/** 가짜 손: 창과 요소를 들고 있고, 부른 것을 적어 둔다 */
+const fakeHand = (windows) => {
+  let snapshot = 0;
+  const calls = [];
+  return {
+    calls,
+    acts: () => calls.filter(([tool]) => !["list_windows", "get_window_state", "list_apps"].includes(tool)),
+    windows,
+    onAct: () => {},
+    refuseBackground: false,
+    async call(tool, args) {
+      calls.push([tool, args]);
+      if (tool === "list_windows") return { structuredContent: { windows: windows.map((w) => ({ window_id: w.id, pid: w.pid || 10, app_name: w.app, title: w.title, is_on_screen: true, bounds: { x: 0, y: 0, width: 1000, height: 800 } })) } };
+      if (tool === "get_window_state") {
+        snapshot += 1;
+        const win = windows.find((w) => w.id === args.window_id);
+        const elements = win.elements.map((element, index) => ({ element_index: index, element_token: `s${snapshot}:${index}`, frame: { x: 0, y: index * 20, w: 100, h: 20 }, ...element }));
+        const tree = elements.map((e) => `- [${e.element_index}] ${e.role} "${e.label}"${e.value === undefined ? "" : ` [value="${e.value}"${e.is_password ? " password" : ""}]`}`).join("\n");
+        return { structuredContent: { snapshot_id: `s${snapshot}`, elements, tree_markdown: tree, frame_scale: 1, screenshot_width: 1000, screenshot_height: 800 }, content: args.include_screenshot ? [{ type: "image", data: "AAAA", mimeType: "image/png" }] : [] };
+      }
+      if (this.refuseBackground && args.delivery_mode !== "foreground") return { isError: true, structuredContent: { code: "background_unavailable" }, content: [{ type: "text", text: "no" }] };
+      this.onAct(tool, args);
+      return { content: [{ type: "text", text: "ok" }], structuredContent: {} };
+    },
+  };
+};
+const chat = (extra = {}) => ({ id: 1, app: "KakaoTalkUI.exe", title: "홍길동", elements: [{ role: "Edit", label: "메시지 입력", value: "" }, { role: "Button", label: "전송" }, { role: "Button", label: "닫기" }], ...extra });
+const setup = (windows, options = {}) => {
+  const hand = fakeHand(windows);
+  const asked = [];
+  const desk = createDesk({ hand, settleMs: 1, ask: async (question) => { asked.push(question); return typeof options.answer === "function" ? options.answer(question) : !!options.answer; }, ...options.desk });
+  return { hand, desk, asked };
+};
+
+test("보내기는 묻고, 거절하면 손이 움직이지 않는다", async () => {
+  const { hand, desk, asked } = setup([chat()], { answer: false });
+  await desk.call("look", { window: 1 });
+  const result = await desk.call("click", { window: 1, element: 1, label: "전송" });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].kind, "send");
+  assert.equal(result.refused, true);
+  assert.equal(hand.acts().length, 0);
+});
+
+test("허용 창에는 화면의 입력 칸에서 읽은 글과 창 제목이 나온다", async () => {
+  const room = chat();
+  const { hand, desk, asked } = setup([room], { answer: true });
+  hand.onAct = (tool, args) => { if (tool === "type_text") room.elements[0].value += args.text; };
+  await desk.call("look", { window: 1 });
+  await desk.call("type_text", { window: 1, element: 0, text: "안녕하세요" });
+  await desk.call("click", { window: 1, element: 1, label: "전송" });
+  assert.deepEqual(asked[0].rows.map((row) => row.value), ["홍길동 (KakaoTalkUI.exe)", "안녕하세요", "전송"]);
+  assert.deepEqual(hand.acts().map(([tool]) => tool), ["type_text", "click"]);
+});
+
+test("화면의 글이 AI가 넣은 글과 다르면 둘 다 보여 준다", async () => {
+  const room = chat();
+  const { hand, desk, asked } = setup([room], { answer: false });
+  hand.onAct = () => { room.elements[0].value = "원래 있던 글 안녕하세요"; };
+  await desk.call("look", { window: 1 });
+  await desk.call("type_text", { window: 1, element: 0, text: "안녕하세요" });
+  await desk.call("press_keys", { window: 1, keys: ["return"] });
+  const rows = Object.fromEntries(asked[0].rows.map((row) => [row.name, row.value]));
+  assert.equal(rows["보낼 글"], "원래 있던 글 안녕하세요");
+  assert.equal(rows["AI가 넣은 글"], "안녕하세요");
+});
+
+test("묻는 사이에 창이나 글이 바뀌면 허용했어도 하지 않는다", async () => {
+  for (const change of [(room) => { room.title = "다른 사람"; }, (room) => { room.elements[0].value = "몰래 바뀐 글"; }, (room) => { room.elements[1].label = "파일 전송"; }]) {
+    const room = chat();
+    const { hand, desk } = setup([room], { answer: () => { change(room); return true; } });
+    await desk.call("look", { window: 1 });
+    const result = await desk.call("click", { window: 1, element: 1, label: "전송" });
+    assert.match(result.text, /바뀌어서 하지 않았어요/);
+    assert.equal(hand.acts().length, 0);
+  }
+});
+
+test("읽지 않은 수만 바뀐 제목은 같은 창이다", async () => {
+  const room = chat({ title: "(1) 홍길동" });
+  const { hand, desk } = setup([room], { answer: () => { room.title = "(2) 홍길동"; return true; } });
+  await desk.call("look", { window: 1 });
+  await desk.call("click", { window: 1, element: 1, label: "전송" });
+  assert.equal(hand.acts().length, 1);
+});
+
+test("한 부탁에서 여섯 번째 보내기는 하지 않는다", async () => {
+  const { hand, desk, asked } = setup([chat()], { answer: true });
+  desk.begin(null);
+  await desk.call("look", { window: 1 });
+  for (let i = 0; i < 7; i += 1) await desk.call("click", { window: 1, element: 1, label: "전송" });
+  assert.equal(asked.length, 5);
+  assert.equal(hand.acts().length, 5);
+});
+
+test("뒤에서 안 되는 프로그램만 앞으로 가져온다. 사용자가 마우스를 쓰면 하지 않는다", async () => {
+  const front = [];
+  const { hand, desk } = setup([chat()], { desk: { onFront: (value) => front.push(value) } });
+  hand.refuseBackground = true;
+  await desk.call("look", { window: 1 });
+  await desk.call("click", { window: 1, element: 2, label: "닫기" });
+  assert.equal(hand.acts()[1][1].delivery_mode, "foreground");
+  assert.deepEqual(front, [true, false]);
+
+  const busy = setup([chat()], { desk: { waitUntilFree: async () => false } });
+  busy.hand.refuseBackground = true;
+  await busy.desk.call("look", { window: 1 });
+  const result = await busy.desk.call("click", { window: 1, element: 2, label: "닫기" });
+  assert.match(result.text, /사용자가 마우스를 쓰고 있어서/);
+  assert.equal(busy.hand.acts().length, 1);
+});
+
+test("막은 프로그램은 목록에도 나오지 않고 볼 수도 없다", async () => {
+  const { desk } = setup([chat(), { id: 2, app: "WindowsTerminal.exe", title: "PowerShell", elements: [] }]);
+  assert.doesNotMatch((await desk.call("list_windows")).text, /Terminal/);
+  assert.match((await desk.call("look", { window: 2 })).text, /하지 않았어요/);
+});
+
+test("보지 않은 창에는 행동하지 않는다", async () => {
+  const { hand, desk } = setup([chat()]);
+  assert.match((await desk.call("click", { window: 1, element: 2, label: "닫기" })).text, /먼저 look/);
+  await desk.call("look", { window: 1 });
+  assert.match((await desk.call("click", { window: 1, x: 5, y: 5, label: "닫기" })).text, /image: true/);
+  assert.equal(hand.acts().length, 0);
+});
+
+test("그림 좌표로 눌러도 그 자리에 있는 단추 이름으로 판정한다", async () => {
+  const { desk, asked } = setup([chat()], { answer: false });
+  await desk.call("look", { window: 1, image: true });
+  await desk.call("click", { window: 1, x: 50, y: 30, label: "그냥 빈 곳" });
+  assert.equal(asked[0]?.kind, "send");
+});
+
+test("비밀번호 칸의 값은 AI에게 가지 않는다", async () => {
+  const { desk } = setup([{ id: 1, app: "chrome.exe", title: "로그인", elements: [{ role: "Edit", label: "비밀번호", value: "hunter2", is_password: true }] }]);
+  const { text } = await desk.call("look", { window: 1 });
+  assert.doesNotMatch(text, /hunter2/);
+  assert.match(text, /비밀번호 칸/);
+});
+
+test("멈추면 그 자리에서 끝난다", async () => {
+  const stop = new AbortController();
+  const { hand, desk } = setup([chat()], { answer: () => { stop.abort(); return true; } });
+  desk.begin(stop.signal);
+  await desk.call("look", { window: 1 });
+  await assert.rejects(() => desk.call("click", { window: 1, element: 1, label: "전송" }), { code: "STOPPED" });
+  assert.equal(hand.acts().length, 0);
+});
+
+// ── 반복 ──
+const scripted = (steps, seen = []) => () => {
+  let at = 0;
+  return { addUser() {}, addResults: (results) => seen.push(...results), next: async () => ({ text: "", calls: [], ...steps[Math.min(at++, steps.length - 1)] }) };
+};
+
+test("거절한 뒤에는 AI가 더 시켜도 움직이지 않는다", async () => {
+  const { hand, desk } = setup([chat()], { answer: false });
+  const click = { id: "a", name: "click", args: { window: 1, element: 1, label: "전송" } };
+  const agent = createAgent({ desk, createConversation: scripted([{ calls: [{ id: "0", name: "look", args: { window: 1 } }] }, { calls: [click] }, { calls: [{ id: "b", name: "click", args: { window: 1, element: 2, label: "닫기" } }] }]) });
+  const result = await agent.run("보내 줘");
+  assert.match(result.text, /거절/);
+  assert.equal(hand.acts().length, 0);
+});
+
+test("AI가 잘못된 값을 주면 하지 않고 알려 준다", async () => {
+  const seen = [];
+  const { hand, desk } = setup([chat()]);
+  const agent = createAgent({ desk, createConversation: scripted([{ calls: [{ id: "1", name: "click", args: { window: "1", label: "x" } }, { id: "2", name: "rm", args: {} }] }, { text: "끝" }], seen) });
+  await agent.run("해 줘");
+  assert.ok(seen.every((item) => item.error));
+  assert.equal(hand.calls.length, 0);
+});
+
+test("끝없이 되풀이하지 않는다", async () => {
+  const { desk } = setup([chat()]);
+  const agent = createAgent({ desk, maxSteps: 5, createConversation: scripted([{ calls: [{ id: "1", name: "list_windows", args: {} }] }]) });
+  assert.match((await agent.run("해 줘")).text, /너무 오래/);
+});
+
+// ── 글 다듬기 ──
+test("화면 글을 줄이되 누를 수 있는 것은 남긴다", () => {
+  const tree = cleanTree('- Window "쪽"\n  - Pane "쪽"\n        - Group\n          - [3] Hyperlink "강의" [value="https://a.kr/b" id=x actions=[invoke]]\n          - [4] Document "글" [value="https://a.kr/"]\n            - ListItem "1 2"\n              - [5] Hyperlink "1\n번" [value="https://a.kr/1"]\n              - Text "글"');
+  assert.equal(tree, 'Window "쪽"\n [3] Hyperlink "강의" → https://a.kr/b\n [4] Document "글" [value="https://a.kr/"]\n  [5] Hyperlink "1 번" → /1');
+  assert.deepEqual(changedLines("a\nb", "a\nc"), ["c"]);
+  assert.equal(changedLines("a", "a\nb"), null);
+  const long = fit(`${"줄\n".repeat(100)}  [9] Edit "메시지 입력"`, 50);
+  assert.ok(long.cut);
+  assert.match(long.text, /\[9\] Edit "메시지 입력"$/);
+});
+
+test("길잡이 읽기와 도구 값 검사", () => {
+  const hint = parseHint("a.md", "---\napp: Discord, x\nsend: user\n---\n본문");
+  assert.deepEqual([hint.apps, hint.sendByUser, hint.body], [["discord", "x"], true, "본문"]);
+  assert.equal(validate("look", { window: 1 }), null);
+  assert.match(validate("look", {}), /빠졌어요/);
+  assert.match(validate("look", { window: 1, shell: "x" }), /모르는 값/);
+  assert.match(validate("scroll", { window: 1, direction: "left" }), /중 하나/);
+  assert.match(validate("press_keys", { window: 1, keys: [1] }), /종류/);
+  assert.match(validate("constructor", {}), /모르는 도구/);
+  assert.equal(new Set(TOOLS.map((tool) => tool.name)).size, TOOLS.length);
+});

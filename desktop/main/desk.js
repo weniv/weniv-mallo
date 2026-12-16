@@ -6,7 +6,7 @@ const { cleanTree, changedLines, fit, clip, TREE_LIMIT } = require("./screen");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const textOf = (result) => (result?.content || []).filter((item) => item.type === "text").map((item) => item.text).join("\n");
-const SYSTEM_WINDOWS = /^(textinputhost|applicationframehost|searchhost|startmenuexperiencehost|shellexperiencehost)$/;
+const SYSTEM_WINDOWS = /^(textinputhost|searchhost|startmenuexperiencehost|shellexperiencehost)$/;
 const MORE = "아래가 더 있어요. scroll로 넘기거나 look의 query로 찾으세요.";
 const stopped = () => Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
 
@@ -84,8 +84,8 @@ const createDesk = ({ hand, hints = [], ask, ownPids = () => [], waitUntilFree =
         ...base(win),
         tree_format: "both",
         include_screenshot: image,
-        max_elements: more ? 1200 : 300,
-        timeout_ms: more ? 6000 : 3000,
+        max_elements: more ? 4000 : 1500,
+        timeout_ms: more ? 8000 : 4000,
         max_image_dimension: 1400,
         ...(query ? { query } : {}),
       },
@@ -135,7 +135,7 @@ const createDesk = ({ hand, hints = [], ask, ownPids = () => [], waitUntilFree =
   const approvalRows = (action, kind) => {
     const { win } = action;
     const rows = [];
-    if (win) rows.push({ name: "창", value: `${clip(win.title, 80)} (${win.app})` });
+    if (win) rows.push({ name: kind === "send" ? "보낼 곳" : "창", value: `${clip(win.title, 80)} (${win.app})` });
     if (action.url) rows.push({ name: "주소", value: action.url });
     if (action.text !== undefined) rows.push({ name: "넣을 글", value: action.text });
     else if (win && kind === "send") {
@@ -271,7 +271,15 @@ const createDesk = ({ hand, hints = [], ask, ownPids = () => [], waitUntilFree =
       const { win, error } = await target(args, { needSnap: false });
       if (error) return { text: error };
       onStep(`${clip(win.title, 40)} 창을 읽고 있어요`);
-      const { snap, image } = await snapshot(win, { image: !!args.image && !win.minimized, query: args.query, more: !!args.more });
+      const options = { image: !!args.image && !win.minimized, query: args.query, more: !!args.more };
+      const first = !snaps.has(win.id);
+      let { snap, image } = await snapshot(win, options);
+      // 디스코드·슬랙처럼 웹으로 만든 프로그램은 누가 화면 글을 읽으려 할 때에야 글을 준비한다. 처음 본 창이 비어 있으면 잠깐 뒤 다시 읽는다
+      if (first && !win.minimized && !args.query && snap.elements.size < 25) {
+        await sleep(1500);
+        alive();
+        ({ snap, image } = await snapshot(win, options));
+      }
       const guides = hintsFor(hints, win).filter((hint) => !hinted.has(hint.name));
       guides.forEach((hint) => hinted.add(hint.name));
       const shown = fit(snap.tree, args.more ? TREE_LIMIT * 3 : TREE_LIMIT);
@@ -307,7 +315,11 @@ const createDesk = ({ hand, hints = [], ask, ownPids = () => [], waitUntilFree =
       const result = await hand.call("launch_app", found.launch_path ? { launch_path: found.launch_path } : { name: found.name }, 30000);
       if (result.isError) return { text: `열지 못했어요: ${clip(textOf(result), 300)}` };
       // 연 프로그램의 창이 뜰 때까지 기다린다. 다른 프로그램이 그사이 연 창과 섞이지 않게 실행 파일 이름으로 고른다
-      const mine = (win) => (exe ? exeBase(win.app) === exeBase(exe) : !known.has(win.id));
+      // 스토어 앱(계산기 등)은 창 주인의 실행 파일 이름이 다르다. 그때는 손이 알려 준 창 번호로 고른다
+      const store = /^shell:/i.test(found.launch_path || "");
+      const launched = result.structuredContent || {};
+      const opened = new Set((launched.windows || []).map((win) => win.window_id));
+      const mine = (win) => (exe && !store ? exeBase(win.app) === exeBase(exe) : opened.has(win.id) || (!known.has(win.id) && (!launched.pid || win.pid === launched.pid)));
       const limit = Date.now() + 15000;
       let list = [];
       let hits = [];

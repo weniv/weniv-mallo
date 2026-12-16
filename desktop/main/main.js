@@ -241,7 +241,7 @@ function start() {
         say("error", error.message, error.manageUrl ? { link: "usage", linkText: "사용량 관리" } : {});
         if (error.code === "SIGNED_OUT") refreshAccounts();
       }
-      log.add({ type: "failed", code: error.code || "ERROR" });
+      log.add(stopper.signal.aborted ? { type: "stopped" } : { type: "failed", code: error.code || "ERROR" });
     } finally {
       reply = null;
       stopper = null;

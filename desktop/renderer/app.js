@@ -74,7 +74,7 @@ const drawAsk = () => {
       term.textContent = name;
       const detail = document.createElement("dd");
       detail.textContent = value;
-      detail.className = /글|주소/.test(name) ? "strong" : "";
+      detail.className = /글|주소|보낼 곳/.test(name) ? "strong" : "";
       return [term, detail];
     }),
   );

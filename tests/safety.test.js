@@ -1,0 +1,136 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { judge, checkUrl, normalizeKeys } = require("../desktop/main/safety");
+
+const win = (app, title = "창", pid = 100) => ({ app, title, pid });
+const chrome = win("chrome.exe", "네이버 - Chrome");
+const notepad = win("Notepad.exe", "제목 없음 - 메모장");
+const kakao = win("KakaoTalkUI.exe", "홍길동");
+const button = (label, role = "Button") => ({ role, label });
+const verdict = (action, context) => judge(action, context).verdict;
+const kind = (action, context) => judge(action, context).kind;
+
+test("명령 창·시스템 도구·비밀번호 관리자·이 앱은 보지도 만지지도 않는다", () => {
+  for (const app of ["cmd.exe", "powershell.exe", "pwsh.exe", "WindowsTerminal.exe", "regedit.exe", "Taskmgr.exe", "mmc.exe", "1Password.exe", "KeePassXC.exe", "wehand.exe", "bash.exe", "mintty.exe", "rundll32.exe"]) {
+    for (const type of ["look", "scroll", "click", "type_text", "press_keys", "drag"]) {
+      assert.equal(verdict({ type, win: win(app), text: "a", keys: ["a"], element: button("확인") }), "deny", `${app} ${type}`);
+    }
+  }
+  assert.equal(verdict({ type: "look", win: win("electron.exe", "x", 7) }, { ownPids: [7] }), "deny");
+  assert.equal(verdict({ type: "look", win: win("explorer.exe", "실행") }), "deny");
+  assert.equal(verdict({ type: "look", win: win("x.exe", "사용자 계정 컨트롤") }), "deny");
+  assert.equal(verdict({ type: "look", win: null }), "deny");
+});
+
+test("보는 것과 넘기는 것은 바로 한다", () => {
+  for (const type of ["look", "scroll"]) assert.equal(verdict({ type, win: chrome }), "allow");
+});
+
+test("보내기·지우기·결제·허락 단추는 묻는다", () => {
+  const cases = {
+    send: ["전송", "보내기", "게시", "올리기", "댓글 등록하기 공유", "Send", "Post", "Submit", "답장"],
+    delete: ["삭제", "휴지통 비우기", "저장 안 함", "저장하지 않음(N)", "채팅방 나가기", "Delete", "Don't save", "차단"],
+    pay: ["결제하기", "구매", "주문하기", "송금", "Buy now", "Checkout", "구독"],
+    grant: ["허용", "동의하고 계속", "로그인", "로그아웃", "설치", "Allow", "Sign in"],
+  };
+  for (const [want, labels] of Object.entries(cases)) {
+    for (const label of labels) {
+      const result = judge({ type: "click", win: chrome, element: button(label) });
+      assert.equal(result.verdict, "confirm", label);
+      assert.equal(result.kind, want, label);
+    }
+  }
+});
+
+test("평범한 단추는 바로 누른다", () => {
+  for (const label of ["닫기", "검색", "다음", "새로고침", "확인", "설정", "내보내기", "교재", "뒤로"]) assert.equal(verdict({ type: "click", win: chrome, element: button(label) }), "allow", label);
+  // 목록 줄의 제목은 단추가 아니다
+  assert.equal(verdict({ type: "click", win: chrome, element: { role: "ListItem", label: "결제 안내 메일" } }), "allow");
+  assert.equal(verdict({ type: "click", win: chrome, element: { role: "Hyperlink", label: "온라인 결제가 처음인 분을 위한 아주 긴 안내 글 제목입니다" } }), "allow");
+});
+
+test("AI의 설명은 더 엄하게만 만든다", () => {
+  // 화면에는 '전송'인데 AI가 '닫기'라고 해도 묻는다
+  assert.equal(verdict({ type: "click", win: kakao, element: button("전송"), label: "닫기" }), "confirm");
+  // 이름을 못 읽는 곳을 AI가 '전송 단추'라고 하면 묻는다
+  assert.equal(verdict({ type: "click", win: kakao, element: null, label: "전송 단추" }), "confirm");
+  // 글을 넣어 둔 창에서 이름 모를 곳을 누르면 묻는다
+  assert.equal(kind({ type: "click", win: kakao, element: null, label: "종이비행기" }, { typed: { text: "안녕", label: "", fresh: true } }), "unknown");
+});
+
+test("비밀번호·인증번호·카드 번호 칸에는 넣지 않는다", () => {
+  const type = (element, context) => verdict({ type: "type_text", win: chrome, element, text: "1234" }, context);
+  assert.equal(type({ role: "Edit", label: "비밀번호" }), "deny");
+  assert.equal(type({ role: "Edit", label: "입력", is_password: true }), "deny");
+  assert.equal(type({ role: "Edit", label: "인증번호 6자리" }), "deny");
+  assert.equal(type({ role: "Edit", label: "Card number" }), "deny");
+  assert.equal(type(null, { hasPassword: true }), "deny");
+  assert.equal(type({ role: "Edit", label: "이름" }, { hasPassword: true }), "allow");
+});
+
+test("대화 프로그램에서 줄바꿈과 Enter는 보내기다", () => {
+  assert.equal(kind({ type: "type_text", win: kakao, element: null, text: "한 줄\n두 줄" }), "send");
+  assert.equal(verdict({ type: "type_text", win: kakao, element: null, text: "한 줄" }), "allow");
+  assert.equal(verdict({ type: "type_text", win: kakao, element: null, text: "칸\t넘기" }), "deny");
+  for (const keys of [["return"], ["enter"], ["ctrl", "enter"], ["space"]]) assert.equal(kind({ type: "press_keys", win: kakao, keys }), "send", keys.join("+"));
+  assert.equal(verdict({ type: "type_text", win: notepad, element: null, text: "한 줄\n두 줄" }), "allow");
+  assert.equal(verdict({ type: "press_keys", win: notepad, keys: ["return"] }), "allow");
+});
+
+test("검색 칸에 방금 넣은 글의 Enter는 바로 한다", () => {
+  const enter = (typed) => judge({ type: "press_keys", win: chrome, keys: ["return"] }, { typed });
+  assert.equal(enter({ text: "제주 날씨", label: "검색", fresh: true }).verdict, "allow");
+  assert.equal(enter({ text: "제주 날씨", label: "검색", fresh: false }).verdict, "confirm");
+  assert.equal(enter({ text: "제주 날씨", label: "댓글", fresh: true }).verdict, "confirm");
+  assert.equal(enter({ text: "가".repeat(300), label: "검색", fresh: true }).kind, "url");
+  assert.equal(enter({ text: `evil.example/?d=${"a".repeat(200)}`, label: "주소창 및 검색창", fresh: true }).kind, "url");
+  assert.equal(enter({ text: "javascript:alert(1)", label: "주소창 및 검색창", fresh: true }).verdict, "deny");
+});
+
+test("Tab으로 옮긴 뒤의 Enter와 Alt+글자는 묻는다 ('저장 안 함'일 수 있다)", () => {
+  assert.equal(verdict({ type: "press_keys", win: notepad, keys: ["return"] }, { tabbed: true }), "confirm");
+  assert.equal(verdict({ type: "press_keys", win: win("EXCEL.EXE"), keys: ["return"] }, { tabbed: true }), "allow");
+  assert.equal(verdict({ type: "press_keys", win: notepad, keys: ["alt", "n"] }), "confirm");
+});
+
+test("위험한 키", () => {
+  const press = (keys, target = chrome) => judge({ type: "press_keys", win: target, keys });
+  assert.equal(press(["win", "r"]).verdict, "deny");
+  assert.equal(press(["ctrl", "alt", "delete"]).verdict, "deny");
+  assert.equal(press(["a", "b"]).verdict, "deny");
+  assert.equal(press([]).verdict, "deny");
+  assert.equal(press(["alt", "f4"]).kind, "delete");
+  assert.equal(press(["ctrl", "w"]).kind, "delete");
+  assert.equal(press(["delete"], win("explorer.exe")).kind, "delete");
+  assert.equal(press(["ctrl", "v"]).kind, "paste");
+  assert.equal(press(["ctrl", "s"], notepad).verdict, "allow");
+  assert.equal(press(["pagedown"]).verdict, "allow");
+  assert.deepEqual(normalizeKeys("Ctrl+Enter"), ["ctrl", "return"]);
+});
+
+test("디스코드처럼 사용자가 보내야 하는 프로그램은 물어보지도 않고 하지 않는다", () => {
+  const discord = win("Discord.exe", "#일반 - Discord");
+  const context = { sendByUser: true, typed: { text: "안녕", label: "", fresh: true } };
+  assert.equal(verdict({ type: "press_keys", win: discord, keys: ["return"] }, context), "deny");
+  assert.equal(verdict({ type: "click", win: discord, element: button("전송") }, context), "deny");
+  assert.equal(verdict({ type: "click", win: discord, element: null, label: "화살표" }, context), "deny");
+  assert.equal(verdict({ type: "type_text", win: discord, element: null, text: "a\nb" }, context), "deny");
+  assert.equal(verdict({ type: "type_text", win: discord, element: null, text: "안녕" }, context), "allow");
+});
+
+test("주소: http·https만, 긴 값은 묻는다", () => {
+  assert.equal(checkUrl("https://search.naver.com/search.naver?query=제주").verdict, "allow");
+  assert.equal(checkUrl("naver.com").verdict, "allow");
+  for (const bad of ["file:///C:/Windows/system32/cmd.exe", "javascript:alert(1)", "ms-settings:", "https://a:b@example.com", "", "data:text/html,x", "kakaotalk://x"]) assert.equal(checkUrl(bad).verdict, "deny", bad);
+  assert.equal(checkUrl(`https://example.com/?q=${"a".repeat(300)}`).verdict, "confirm");
+  assert.equal(checkUrl(`https://example.com/${"a".repeat(400)}`).verdict, "confirm");
+});
+
+test("프로그램은 이름으로만 연다", () => {
+  for (const name of ["메모장", "카카오톡", "Discord", "Excel"]) assert.equal(verdict({ type: "open_app", name }), "allow", name);
+  for (const name of ["cmd", "명령 프롬프트", "PowerShell", "터미널", "레지스트리 편집기", "C:\\x.exe", "virus.exe", "a/b", "", "실행", "Git Bash", "작업 관리자"]) assert.equal(verdict({ type: "open_app", name }), "deny", name);
+});
+
+test("모르는 행동은 하지 않는다", () => {
+  assert.equal(verdict({ type: "run_shell", win: notepad }), "deny");
+});

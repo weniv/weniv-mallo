@@ -6,7 +6,7 @@
 //   deny     하지 않는다 (까닭을 AI에게 돌려준다)
 //
 // AI가 하는 설명은 믿지 않는다. 화면에서 직접 읽은 값(창의 프로그램 이름, 단추 이름, 입력 칸의 종류)으로 판정하고,
-// AI의 설명은 더 엄하게 만드는 데만 쓴다. 이 파일은 다른 것에 기대지 않는 순수 함수라 tests/safety.test.mjs로 전부 시험한다.
+// AI의 설명은 더 엄하게 만드는 데만 쓴다. 이 파일은 다른 것에 기대지 않는 순수 함수라 tests/safety.test.js로 전부 시험한다.
 
 const exeBase = (name) => String(name || "").toLowerCase().replace(/\.exe$/, "").trim();
 

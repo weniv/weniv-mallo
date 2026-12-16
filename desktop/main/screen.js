@@ -56,8 +56,13 @@ const cleanTree = (markdown) => {
   return out.join("\n");
 };
 
-/** AI에게 주는 길이로 자른다 */
-const fit = (tree, limit = TREE_LIMIT) => (tree.length <= limit ? { text: tree, cut: false } : { text: tree.slice(0, Math.max(tree.lastIndexOf("\n", limit), 1)), cut: true });
+/** AI에게 주는 길이로 자른다. 잘린 아래쪽에 있는 입력 칸은 따로 적어 준다 (대화 프로그램의 입력 칸은 맨 아래에 있다) */
+const fit = (tree, limit = TREE_LIMIT) => {
+  if (tree.length <= limit) return { text: tree, cut: false };
+  const at = Math.max(tree.lastIndexOf("\n", limit), 1);
+  const inputs = tree.slice(at).split("\n").map((line) => line.trim()).filter((line) => /^\[\d+\] (Edit|ComboBox)\b/.test(line)).slice(-8);
+  return { text: `${tree.slice(0, at)}${inputs.length ? `\n… (줄임)\n${inputs.map((line) => clip(line, 200)).join("\n")}` : ""}`, cut: true };
+};
 
 /** 전후를 견주어 조금만 바뀌었으면 바뀐 줄만 준다. 많이 바뀌었으면 null */
 const changedLines = (before, after) => {

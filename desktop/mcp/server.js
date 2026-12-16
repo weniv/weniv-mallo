@@ -75,9 +75,10 @@ const createClient = ({ userDataDir, launch }) => {
   return async (tool, args) => ask(await connect(), "tool", { tool, args });
 };
 
-const launchApp = () => {
+const launchApp = (userDataDir) => {
   if (!process.versions.electron) throw new Error("wehand를 먼저 켜 주세요.");
-  const env = { ...process.env };
+  // 이 연결과 같은 폴더를 쓰는 앱을 켠다
+  const env = { ...process.env, WEHAND_USER_DATA: userDataDir };
   delete env.ELECTRON_RUN_AS_NODE;
   const appDir = option("--app");
   const child = spawn(process.execPath, [...(appDir ? [appDir] : []), "--hidden"], { detached: true, stdio: "ignore", env });
@@ -145,7 +146,7 @@ const main = () => {
   console.log = (...items) => process.stderr.write(`${items.join(" ")}\n`);
   process.stdout.on("error", () => process.exit(0));
   const write = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
-  const handle = createServer({ callTool: createClient({ userDataDir: path.resolve(userDataDir), launch: launchApp }), write });
+  const handle = createServer({ callTool: createClient({ userDataDir: path.resolve(userDataDir), launch: () => launchApp(path.resolve(userDataDir)) }), write });
   // 손은 하나다: 온 차례대로 처리한다
   let pending = Promise.resolve();
   const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });

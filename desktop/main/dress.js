@@ -49,6 +49,7 @@ const plan = (blocks) => {
   });
   const lines = sections[0].body.filter(({ text }) => text && text !== "(빈 문단)");
   const summary = /요약/.test(sections[0].title) && lines.length && lines.length <= 6 && lines.every(({ table, text }) => !table && text.length < 200) ? sections.shift() : null;
+  if (sections.length > ROMAN.length) return null;
   const numbers = [];
   for (const { body } of sections) {
     for (const { rows } of body) {

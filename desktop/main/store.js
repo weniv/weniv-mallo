@@ -11,11 +11,15 @@ const writeFile = (file, data) => {
 
 const DEFAULTS = { ai: "chatgpt", chatgptModel: "", claudeModel: "claude-opus-5-5", localModel: "", localUrl: "", skillsOff: "", hotkey: "Control+Alt+H", speak: false, microphone: "", keepLogDays: 30, welcomed: false, phone: false, phoneAwake: true, clear: 15, cursors: true, spot: "", remember: true, told: false, tidied: 0, jobsAuto: true, jobsMine: "", jobsPicked: "" };
 
+/** 정해진 말만 받는 설정. 손으로 고쳤거나 다른 판이 적은 값은 기본값으로 둔다 */
+const ONE_OF = { ai: ["chatgpt", "claude", "local"] };
+const fits = (key, value) => typeof value === typeof DEFAULTS[key] && (!ONE_OF[key] || ONE_OF[key].includes(value));
+
 const createSettings = (file) => {
   let values = { ...DEFAULTS };
   try {
     const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-    for (const key of Object.keys(DEFAULTS)) if (typeof saved[key] === typeof DEFAULTS[key]) values[key] = saved[key];
+    for (const key of Object.keys(DEFAULTS)) if (fits(key, saved[key])) values[key] = saved[key];
   } catch {
     // 처음이거나 깨졌으면 기본값으로 시작한다
   }
@@ -24,7 +28,7 @@ const createSettings = (file) => {
     get: (key) => values[key],
     set(changes) {
       const next = { ...values };
-      for (const [key, value] of Object.entries(changes)) if (Object.hasOwn(DEFAULTS, key) && typeof value === typeof DEFAULTS[key]) next[key] = value;
+      for (const [key, value] of Object.entries(changes)) if (Object.hasOwn(DEFAULTS, key) && fits(key, value)) next[key] = value;
       values = next;
       writeFile(file, JSON.stringify(values, null, 2));
     },

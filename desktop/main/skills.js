@@ -144,7 +144,7 @@ const createSkills = ({ folder }) => {
     homeOf,
     nameOf,
     list,
-    /** 사용자가 고른 파일을 넣는다. 압축 파일에 스킬이 여럿이면 모두 넣는다. 넣은 이름들을 돌려준다 */
+    /** 사용자가 고른 파일을 넣는다. 압축 파일에 스킬이 여럿이면 모두 넣고, 넣은 이름들(added)과 넣지 못한 까닭(problems)을 돌려준다 */
     add(file) {
       if (/\.(zip|skill)$/i.test(file)) {
         if (fs.statSync(file).size > MAX_BYTES) throw new Error("스킬이 너무 커요 (30MB까지).");
@@ -152,15 +152,25 @@ const createSkills = ({ folder }) => {
         const roots = files.filter(({ name }) => /(^|\/)skill\.md$/i.test(name)).map(({ name }) => name.slice(0, -"SKILL.md".length));
         const tops = roots.filter((root) => !roots.some((other) => other !== root && root.startsWith(other)));
         if (!tops.length) throw new Error("압축 파일 안에 SKILL.md가 없어요.");
-        return tops.map((root) => put(files.filter(({ name }) => name.startsWith(root)).map(({ name, data }) => ({ name: name.slice(root.length), data }))));
+        const added = [];
+        const problems = [];
+        for (const root of tops) {
+          try {
+            added.push(put(files.filter(({ name }) => name.startsWith(root)).map(({ name, data }) => ({ name: name.slice(root.length), data }))));
+          } catch (error) {
+            problems.push(error.message);
+          }
+        }
+        if (!added.length) throw new Error(problems.join(" "));
+        return { added, problems };
       }
       if (!/\.md$/i.test(file)) throw new Error("SKILL.md, .skill, .zip 파일을 골라 주세요.");
       if (fs.statSync(file).size > MAX_TEXT) throw new Error("글이 너무 길어요 (1MB까지).");
       const skill = parseSkill(fs.readFileSync(file, "utf8"));
       const home = path.dirname(file);
       // 스킬 폴더 안의 SKILL.md를 골랐으면 폴더를 통째로 넣는다
-      if (skill && path.basename(file).toLowerCase() === "skill.md" && nameOf(path.basename(home)) === skill.name) return [put(readFolder(home))];
-      return [put([{ name: "SKILL.md", data: fs.readFileSync(file) }])];
+      if (skill && path.basename(file).toLowerCase() === "skill.md" && nameOf(path.basename(home)) === skill.name) return { added: [put(readFolder(home))], problems: [] };
+      return { added: [put([{ name: "SKILL.md", data: fs.readFileSync(file) }])], problems: [] };
     },
     /** 대화로 만든 스킬 */
     save({ name, description, text }) {

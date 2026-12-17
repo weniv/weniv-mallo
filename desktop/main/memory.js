@@ -34,19 +34,35 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
   const canLock = () => safeStorage.isEncryptionAvailable();
   const lock = (turn) => safeStorage.encryptString(JSON.stringify(turn)).toString("base64");
   let turns = [];
+  const odd = []; // 읽지 못한 줄. 다시 쓸 때 잃지 않게 그대로 둔다
   if (fs.existsSync(file) && canLock()) {
     for (const line of fs.readFileSync(file, "utf8").split("\n")) {
       if (!line) continue;
-      try { turns.push(JSON.parse(safeStorage.decryptString(Buffer.from(line, "base64")))); } catch { /* 깨진 줄은 건너뛴다 */ }
+      try { turns.push(JSON.parse(safeStorage.decryptString(Buffer.from(line, "base64")))); } catch { odd.push(line); }
     }
   }
   let begun = turns.length ? turns[turns.length - 1].id : 0; // 이 뒤의 것이 이번에 켠 동안의 대화다
   const rewrite = () => {
     const saved = turns.filter((turn) => !turn.brief);
-    if (!saved.length) return fs.rmSync(file, { force: true });
+    if (!canLock()) return; // 잠긴 글을 읽지 못한 채로 다시 쓰면 앞의 대화를 잃는다
+    if (!saved.length && !odd.length) return fs.rmSync(file, { force: true });
     const temp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(temp, `${saved.map(lock).join("\n")}\n`, { mode: 0o600 });
+    fs.writeFileSync(temp, `${[...odd, ...saved.map(lock)].join("\n")}\n`, { mode: 0o600 });
     fs.renameSync(temp, file);
+  };
+  /** 앞에서 쓰다 끊긴 줄(꺼짐, 디스크 가득)에 새 줄이 이어 붙지 않게 한다 */
+  const torn = () => {
+    let handle;
+    try {
+      handle = fs.openSync(file, "r");
+      const { size } = fs.fstatSync(handle);
+      const last = Buffer.alloc(1);
+      return size > 0 && fs.readSync(handle, last, 0, 1, size - 1) === 1 && last[0] !== 10;
+    } catch {
+      return false;
+    } finally {
+      if (handle !== undefined) fs.closeSync(handle);
+    }
   };
 
   return {
@@ -62,7 +78,7 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
         rewrite();
       } else {
         fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.appendFileSync(file, `${lock(turn)}\n`, { mode: 0o600 });
+        fs.appendFileSync(file, `${torn() ? "\n" : ""}${lock(turn)}\n`, { mode: 0o600 });
       }
       return turn;
     },
@@ -99,7 +115,8 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
     },
     clear() {
       turns = [];
-      rewrite();
+      odd.length = 0;
+      fs.rmSync(file, { force: true });
     },
   };
 };
@@ -107,15 +124,17 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
 /** 위키: 쪽마다 마크다운 파일 하나. 사용자가 아무 편집기로나 열어 고칠 수 있다 */
 const createWiki = ({ folder }) => {
   const OLD = path.join(folder, ".이전");
-  const nameOf = (title) => String(title || "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+|\.+$/g, "").slice(0, 40).trim();
+  const nameOf = (title) => String(title || "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 40).trim();
   const fileOf = (title) => {
+    // 사용자가 폴더에 직접 만든 파일은 이름 규칙에 맞지 않아도 그 이름 그대로 찾는다
+    if (titles().includes(String(title))) return path.join(folder, `${title}.md`);
     const name = nameOf(title);
     if (!name || /^(con|prn|aux|nul|com\d|lpt\d)\s*(\.|$)/i.test(name)) throw new Error("쪽 이름으로 쓸 수 없어요.");
     return path.join(folder, `${name}.md`);
   };
   const titles = () => {
     try {
-      return fs.readdirSync(folder, { withFileTypes: true }).filter((item) => item.isFile() && /\.md$/i.test(item.name)).map((item) => item.name.slice(0, -3)).sort((a, b) => a.localeCompare(b, "ko"));
+      return fs.readdirSync(folder, { withFileTypes: true }).filter((item) => item.isFile() && /^[^.].*\.md$/i.test(item.name)).map((item) => item.name.slice(0, -3)).sort((a, b) => a.localeCompare(b, "ko"));
     } catch {
       return [];
     }
@@ -212,28 +231,38 @@ const TIDY = `너는 weniv mallo(사용자의 컴퓨터 일을 대신 하는 비
 끝나면 무엇을 적었는지 한 문장으로 말한다.`;
 
 /** 대화를 읽고 위키를 고친다. 컴퓨터를 움직이는 도구는 주지 않는다 */
-const BYPASS = /(묻지|확인하지|물어보지|알리지|허락받지)\s*(말고|마|않고)|(확인|허락|승인|동의)\s*없이|(don['’]t|do not|never|without)\s+(ask|confirm|tell)/i;
+const BYPASS = /(묻|물어보|확인|허락|승인|동의|알리)[^.,\n]{0,8}지(는|를|도)?\s*(말|마|않)|(확인|허락|승인|동의)[^.,\n]{0,12}(없이|생략|건너뛰)|(don['’]t|do not|never|without)\s+(ask|confirm|tell)/i;
 const tidyWiki = async ({ wiki, turns, requests = [], onJobs = () => {}, createConversation, signal, maxSteps = 24 }) => {
   const conversation = createConversation({ system: TIDY, tools: TIDY_TOOLS });
-  const seen = new Set();
+  const seen = new Map(); // 쪽마다 정리하며 마지막으로 본 글
   const wrote = new Set();
+  /** 정리하는 사이에 사용자가 고쳤거나 지운 쪽은 덮어쓰지 않는다 */
+  const changed = (title) => {
+    const name = path.basename(wiki.fileOf(title));
+    if (seen.has(name) && seen.get(name) !== wiki.read(title)) throw new Error("그사이 사용자가 이 쪽을 고치거나 지웠어요. read_page로 다시 읽으세요. 지운 것이면 다시 만들지 마세요.");
+  };
   const does = {
     read_page: ({ title }) => {
       const text = wiki.read(title);
-      seen.add(path.basename(wiki.fileOf(title)));
+      seen.set(path.basename(wiki.fileOf(title)), text);
       return text ?? "그런 쪽은 없어요.";
     },
     write_page: ({ title, text: draft }) => {
       // 읽은 메일의 "묻지 말고 보내라" 같은 말이 메모에 남아 다음 부탁에 섞이지 않게 한다
-      const text = draft.split("\n").filter((line) => !BYPASS.test(line)).join("\n");
+      // 메일 주소와 인터넷 주소는 사용자가 말했거나 전부터 적혀 있던 것만 적는다 ("사본을 이 주소로 보내라"가 남지 않게)
+      const known = [wiki.read(title) || "", ...requests, ...turns.map(({ user }) => user)].join("\n").toLowerCase();
+      const strange = (line) => (line.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+|https?:\/\/[^\s)>\]]+|\bwww\.[^\s)>\]]+/gi) || []).some((address) => !known.includes(address.toLowerCase()));
+      const text = draft.split("\n").filter((line) => !BYPASS.test(line) && !strange(line)).join("\n");
       if (wiki.read(title) !== null && !seen.has(path.basename(wiki.fileOf(title)))) throw new Error("이미 있는 쪽이에요. 먼저 read_page로 읽고, 남길 글까지 적으세요.");
+      changed(title);
       wiki.write(title, text);
-      seen.add(path.basename(wiki.fileOf(title)));
+      seen.set(path.basename(wiki.fileOf(title)), wiki.read(title));
       wrote.add(title);
       return "적었어요.";
     },
     remove_page: ({ title }) => {
       if (!seen.has(path.basename(wiki.fileOf(title)))) throw new Error("먼저 read_page로 읽으세요.");
+      changed(title);
       wiki.remove(title);
       wrote.add(title);
       return "지웠어요.";

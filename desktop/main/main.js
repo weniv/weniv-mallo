@@ -770,7 +770,12 @@ function start() {
   const on = (channel, handler) => ipcMain.handle(channel, guarded(handler));
 
   on("ready", () => state);
-  on("run", (text) => void run(text));
+  // 막 다른 부탁(휴대폰)이 시작됐으면 거짓을 돌려줘 적은 글을 화면이 되돌려 놓는다
+  on("run", (text) => {
+    const free = !state.busy;
+    void run(text);
+    return free;
+  });
   on("stop", stop);
   on("answer", (id, allowed) => answerAsk?.(id, allowed === true));
   on("hide", () => panel.hide());
@@ -984,6 +989,7 @@ function start() {
       state.busy = false;
       refreshApps();
       setStep("");
+      nextFromPhone();
     }
   });
   on("find-local", findLocal);
@@ -1002,6 +1008,7 @@ function start() {
   // 지난 대화와 위키
   on("past", (options = {}) => past.list({ query: String(options.query || "").slice(0, 100), before: Number(options.before) || Infinity }));
   on("past-remove", (id) => {
+    tidying?.abort(); // 읽고 있던 대화를 지웠을 수 있다
     past.remove(Number(id));
     refreshMemory();
   });
@@ -1016,6 +1023,7 @@ function start() {
   on("wiki-open", (title) => shell.openPath(title ? wiki.fileOf(String(title)) : (fs.mkdirSync(wiki.folder, { recursive: true }), wiki.folder)));
   // 사용자가 직접 고쳤을 수 있는 글이라 휴지통으로 보낸다
   on("wiki-remove", async (title) => {
+    tidying?.abort();
     try {
       await shell.trashItem(wiki.fileOf(String(title)));
       wiki.forget(String(title));
@@ -1034,15 +1042,17 @@ function start() {
     const { filePaths, canceled } = await dialog.showOpenDialog(panel, { title: "스킬 넣기", buttonLabel: "넣기", properties: ["openFile", "multiSelections"], filters: [{ name: "스킬 (SKILL.md, .skill, .zip)", extensions: ["md", "skill", "zip"] }] });
     if (canceled) return;
     const added = [];
-    let problem = "";
+    const problems = [];
     for (const file of filePaths) {
       try {
-        added.push(...skillBox.add(file));
+        const result = skillBox.add(file);
+        added.push(...result.added);
+        problems.push(...result.problems);
       } catch (error) {
-        problem = error.message;
+        problems.push(error.message);
       }
     }
-    refreshSkills([added.length ? `넣었어요: ${added.join(", ")}` : "", problem].filter(Boolean).join(" "));
+    refreshSkills([added.length ? `넣었어요: ${added.join(", ")}.` : "", ...problems].filter(Boolean).join(" "));
   });
   on("skill-turn", (name, value) => {
     const off = skillsOff().filter((item) => item !== name);
@@ -1055,6 +1065,11 @@ function start() {
   on("skill-remove", async (name) => {
     let problem = "";
     if (skillBox.list().some((item) => item.name === name)) await shell.trashItem(skillBox.homeOf(name)).catch(() => { problem = "지우지 못했어요. 폴더 열기를 눌러 직접 지워 주세요."; });
+    // 같은 이름으로 다시 넣으면 켜진 채로 시작한다
+    if (!problem && skillsOff().includes(name)) {
+      settings.set({ skillsOff: skillsOff().filter((item) => item !== name).join("\n") });
+      state.settings = settings.all();
+    }
     refreshSkills(problem);
   });
   on("wiki-tidy", () => tidy({ force: true }));

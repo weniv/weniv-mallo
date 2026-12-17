@@ -26,7 +26,7 @@ const APPS = {
   wesheet: { what: "엑셀(xlsx)·CSV 표", folder: "wenote-sheet", live: ["clear_range", "delete_rows", "delete_columns", "delete_sheet", "edit_object"], saves: ["save_workbook"] },
   wepdf: { what: "PDF 합치기·나누기·고치기", folder: "wenote-pdf", live: [], saves: [] },
   wecut: { what: "영상 컷 편집·자막", folder: "wenote-video", live: ["cut", "remove_silence", "remove_stills", "delete_subtitles", "remove_overlays"], saves: ["save_project"] },
-  wenote: { what: "마크다운 노트", folder: "wenote", live: [], saves: ["write_note"], links: true },
+  wenote: { what: "마크다운 노트", folder: "wenote", live: [], saves: ["write_note", "edit_note"], links: true },
   wepick: { what: "화면 캡처와 표시", folder: "wepick", native: true, live: [], saves: [], sees: ["capture", "get_capture"] },
   weplay: { what: "동영상 재생", folder: "weplay", native: true, live: [], saves: [] },
   wezoom: { what: "화면 확대·그리기", folder: "wezoom", native: true, live: ["clear", "end"], saves: [], sees: ["snapshot"] },
@@ -72,16 +72,22 @@ const judgeApp = (name, tool, args = {}, { exists = fs.existsSync, made = () => 
   const texts = strings(args);
   // 다른 컴퓨터의 자리(\\서버)나 인터넷 주소를 파일 자리로 주면 이 컴퓨터 밖으로 나간다
   for (const [key, value] of texts) if (PATH_NAME.test(key) && (/^\s*([\\/]{2}|[a-z][a-z0-9+.-]+:)/i.test(value) && !/^tab:\d+$/i.test(value.trim()))) return { verdict: "deny", reason: `이 컴퓨터 안의 파일만 쓸 수 있어요: ${clip(value, 80)}` };
+  // mallo 자신의 기억·스킬·설정은 다른 앱으로도 고치지 않는다
+  for (const [key, value] of texts) if (PATH_NAME.test(key) && /[\\/]appdata[\\/]roaming[\\/]weniv-mallo/i.test(path.win32.normalize(value))) return { verdict: "deny", reason: "weniv mallo의 설정 폴더는 AI가 고치지 않아요." };
   // 문서에 든 그림 주소는 열기만 해도 요청이 나간다
   if (app.links) {
     for (const [, value] of texts) {
+      if (/(\]\(|\]:|\b(src|href)\s*=)\s*[<"']*\s*(file:|[\\/]{2})/i.test(value)) return { verdict: "deny", reason: "글에 다른 컴퓨터의 자리(\\\\서버, //주소)나 file: 주소를 넣지 않아요." };
       for (const [address] of value.matchAll(/https?:\/\/[^\s"'<>)\]]+/gi)) if (checkUrl(address).verdict !== "allow") return { verdict: "confirm", kind: "change", reason: "글에 긴 인터넷 주소가 들어 있어요. 화면의 정보가 함께 나갈 수 있어요.", rows: [{ name: "주소", value: clip(address, 400) }] };
     }
   }
   if (app.sees?.includes(tool.name)) return { verdict: "confirm", kind: "see", reason: "그림이 쓰고 있는 AI로 가요. 보이면 안 되는 것이 없는지 확인해 주세요." };
   const target = args.path || args.project || "";
   if (app.saves.includes(tool.name)) {
-    if (args.save_as || made(target)) return { verdict: "allow" };
+    // 다른 이름으로 저장은 새 파일일 때만 그냥 한다. 도구에 없는 값을 붙이거나 같은 자리를 주면 덮어쓰기다
+    const nameOf = (value) => path.win32.basename(String(value || "")).toLowerCase();
+    if (args.save_as && tool.inputSchema?.properties?.save_as && nameOf(args.save_as) !== nameOf(target) && !(path.win32.isAbsolute(String(args.save_as)) && exists(args.save_as))) return { verdict: "allow" };
+    if (made(target) && !args.save_as) return { verdict: "allow" };
     // 새 파일을 만드는 것은 묻지 않는다
     if (name === "wenote" && path.isAbsolute(String(target)) && !exists(target)) return { verdict: "allow" };
     return { verdict: "confirm", kind: "save", reason: "원래 파일에 덮어써요. 저장한 뒤에는 앞의 내용으로 되돌리기 어려워요." };

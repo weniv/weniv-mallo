@@ -26,6 +26,30 @@ const PRESS_ROLE = /^(button|splitbutton|hyperlink|link)$/i;
 /** 고른 파일을 보내겠느냐고 프로그램이 다시 묻는 작은 창의 단추 (카카오톡 '1개 전송') */
 const SEND_ONE = /^(1\s*개\s*)?(전송|보내기|send)$/i;
 
+/** 웹 페이지 안에 든 요소인지 */
+const inPage = (elements, element) => {
+  for (let at = element, depth = 0; at && depth < 400; depth += 1) {
+    if (at.role === "Document") return true;
+    if (Number.isInteger(at.parent_index) && !elements.has(at.parent_index)) return true; // 어디에 든 것인지 모르면 페이지로 본다
+    at = elements.get(at.parent_index);
+  }
+  return false;
+};
+/** 브라우저가 다른 프로그램을 열겠느냐고 묻는 창 */
+const isLeaving = (snap) => [...(snap?.elements.values() || [])].some((element) => /^(text|window|pane|dialog)$/i.test(element.role || "") && (element.label || "").length < 400 && /(애플리케이션|앱|프로그램)(을|를)?\s*열려고|wants to open this application/i.test(element.label || ""));
+/** 묻는 창에 보일 글. 글의 순서를 뒤집어 보이게 하는 문자를 빼고, 아주 길면 앞뒤와 길이를 보인다 */
+const shown = (text) => {
+  const plain = String(text).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "");
+  return plain.length > 4000 ? `${plain.slice(0, 3000)}\n… (가운데 줄임, 모두 ${plain.length.toLocaleString("ko")}자) …\n${plain.slice(-600)}` : plain;
+};
+/** 읽기 쉽게 한글을 푼 주소. 풀어서 줄바꿈 같은 것이 나오면 풀지 않는다 */
+const addressOf = (url) => {
+  try {
+    const easy = decodeURI(url);
+    return /[\u0000-\u001f\u007f-\u00a0\u200b-\u200f\u2028-\u202e\u2060-\u2069\u3000\ufeff]/.test(easy) ? url : easy;
+  } catch { return url; }
+};
+
 /** 읽지 않은 수 같은 앞머리는 빼고 견준다 */
 const sameTitle = (a, b) => a.replace(/^[(*\d)+\s]+/, "") === b.replace(/^[(*\d)+\s]+/, "");
 
@@ -318,6 +342,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       ? visibleTab(elements, win.title)
       : { page: [...elements.values()].find((element) => element.role === "Document" && /^https?:/i.test(element.value || "")), sure: false, hidden: new Set() };
     for (const index of tab.hidden) elements.delete(index);
+    // 웹 페이지가 제 입력 칸에 '주소창'이라는 이름을 붙여 검사를 피하지 못하게 한다. 진짜 주소창은 페이지 밖에 있다
+    if (BROWSERS.has(exeBase(win.app))) for (const element of elements.values()) if (isOmnibox(element.label) && inPage(elements, element)) element.label = "웹 페이지의 입력 칸";
     const tree = cleanTree(state.tree_markdown, tab.hidden);
     const snap = {
       page: tab.page,
@@ -404,13 +430,13 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     if (site) rows.push({ name: "사이트", value: site });
     const people = win && kind === "send" ? recipients(win, snaps.get(win.id)) : null;
     if (people) rows.push({ name: "받는 사람", value: people.join(", ") || "화면에서 읽지 못했어요. 그 창에서 확인하세요." });
-    if (action.url) rows.push({ name: "주소", value: action.url });
+    if (action.url) rows.push({ name: "주소", value: addressOf(action.url) });
     if (action.text !== undefined) rows.push({ name: "넣을 글", value: action.text });
     else if (win && kind === "send") {
       // AI의 말이 아니라 화면의 입력 칸에서 직접 읽은 글을 보여 준다. 읽을 수 없는 칸이면 넣은 글을 보여 준다
       const seen = composerText(snaps.get(win.id), action.element);
       const note = typed.get(win.id)?.text;
-      if (seen && seen.length < 4000) rows.push({ name: "보낼 글", value: seen });
+      if (seen) rows.push({ name: "보낼 글", value: seen });
       if (note && seen.replace(/\s+/g, "") !== note.replace(/\s+/g, "")) rows.push({ name: "AI가 넣은 글", value: note });
     } else if (win && typed.get(win.id)?.text) rows.push({ name: "넣어 둔 글", value: typed.get(win.id).text });
     if (win && kind !== "send" && exeBase(win.app) === "explorer") {
@@ -424,7 +450,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       rows.push({ name: "누를 곳", value: action.element?.label || "이름을 읽을 수 없는 곳" });
       if (!action.element?.label && action.label) rows.push({ name: "AI의 설명", value: clip(action.label, 80) });
     }
-    return rows;
+    return rows.map(({ name, value }) => ({ name, value: shown(value) }));
   };
 
   /** 묻는 사이에 창·입력 칸·누를 곳이 그대로인지 다시 읽어 확인한다. 달라졌으면 그 까닭을 돌려준다 */
@@ -487,6 +513,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       hasPassword: win ? !!snaps.get(win.id)?.hasPassword : false,
       sendByUser: win ? sendByUser(win) : false,
       tabbed: win ? tabbed.has(win.id) : false,
+      inField: win ? placed === win.id : false,
+      leaving: win ? isLeaving(snaps.get(win.id)) : false,
     });
     if (verdict.verdict === "allow") {
       if (!mayType.has(place)) spent += outgoing(action, note);
@@ -813,6 +841,9 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
         if (whole.length !== 1) return { text: "주소가 줄여져 있어서 열지 않았어요. 주소 대신 그 링크를 화면에서 누르세요." };
         [value] = whole;
       }
+      // 묻는 창에 보이는 주소와 실제로 여는 주소가 늘 같게 한다 (new URL은 줄바꿈과 탭을 말없이 지운다)
+      if (/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(value)) return { ok: false, text: "하지 않았어요. 주소에 보이지 않는 글자가 들어 있어요. 화면의 링크를 직접 누르세요." };
+      try { value = new URL(value).href; } catch { /* 아래 검사에서 알린다 */ }
       const gate = await pass({ type: "open_url", url: value });
       if (!gate.ok) return gate;
       const url = new URL(value);

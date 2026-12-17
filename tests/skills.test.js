@@ -55,7 +55,7 @@ test("스킬의 이름과 설명을 읽는다 (여러 줄 설명, 따옴표, 윈
 
 test("압축 파일·폴더·글 파일에서 스킬을 넣는다", () => {
   const skills = createSkills({ folder: path.join(folder(), "skills") });
-  assert.deepEqual(skills.add(save("a.skill", zip([["monthly-report/SKILL.md", SKILL], ["monthly-report/references/모양.md", "옅은 회색", true], ["monthly-report/run.exe", "MZ"], ["monthly-report/scripts/make.py", "print(1)"]]))), ["monthly-report"]);
+  assert.deepEqual(skills.add(save("a.skill", zip([["monthly-report/SKILL.md", SKILL], ["monthly-report/references/모양.md", "옅은 회색", true], ["monthly-report/run.exe", "MZ"], ["monthly-report/scripts/make.py", "print(1)"]]))).added, ["monthly-report"]);
   assert.match(skills.read("monthly-report"), /1\. 표로 정리[\s\S]*references\/모양\.md/);
   assert.equal(skills.read("monthly-report", "references/모양.md"), "옅은 회색");
   assert.ok(!fs.existsSync(path.join(skills.homeOf("monthly-report"), "run.exe")), "실행 파일을 넣었다");
@@ -73,7 +73,11 @@ test("압축 파일·폴더·글 파일에서 스킬을 넣는다", () => {
   assert.deepEqual(fs.readdirSync(skills.homeOf("alone")), ["SKILL.md"]);
   assert.deepEqual(skills.list().map((skill) => skill.name), ["alone", "monthly-report", "quote"]);
   // 여러 스킬이 든 압축 파일
-  assert.deepEqual(skills.add(save("many.zip", zip([["x/one/SKILL.md", "---\nname: one\ndescription: 1\n---\n글"], ["x/two/SKILL.md", "---\nname: two\ndescription: 2\n---\n글"]]))), ["one", "two"]);
+  assert.deepEqual(skills.add(save("many.zip", zip([["x/one/SKILL.md", "---\nname: one\ndescription: 1\n---\n글"], ["x/two/SKILL.md", "---\nname: two\ndescription: 2\n---\n글"]]))).added, ["one", "two"]);
+  // 하나가 이미 있어도 나머지는 넣고, 넣지 못한 것을 알린다
+  const mixed = skills.add(save("mixed.zip", zip([["x/zero/SKILL.md", "---\nname: zero\ndescription: 0\n---\n글"], ["x/one/SKILL.md", "---\nname: one\ndescription: 1\n---\n글"], ["x/three/SKILL.md", "---\nname: three\ndescription: 3\n---\n글"]])));
+  assert.deepEqual(mixed.added.sort(), ["three", "zero"]);
+  assert.match(mixed.problems.join(), /'one' 스킬이 이미 있어요/);
   assert.match(skillIndex(skills.list()), /- monthly-report: 월말 결과보고서를 만든다\./);
 });
 

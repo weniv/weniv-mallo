@@ -444,7 +444,11 @@ const send = () => {
   input.value = "";
   grow();
   window.voice.hush();
-  call("run", text);
+  void call("run", text).then((took) => {
+    if (took !== false || input.value) return;
+    input.value = text;
+    grow();
+  });
 };
 const listen = async (deviceId) => {
   window.voice.hush();

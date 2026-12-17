@@ -59,6 +59,8 @@ const SEARCH = /(검색|찾기|주소창|주소\s*표시|필터)|\b(search|find|
 
 /** 열면 실행되는 파일 */
 const RUNS = /\.(exe|msi|msix|msixbundle|appx|appxbundle|appinstaller|bat|cmd|com|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|scr|pif|lnk|url|reg|jar|cpl|msc|inf|py|pyw|appref-ms|ahk|settingcontent-ms|iso|img|vhdx?)(?=$|[\s"'),])/i;
+/** 저장할 때 조심할 이름에는 더 있다: 다른 프로그램이 불러 쓰는 것, 매크로가 도는 것 */
+const RUNS_NAME = /\.(exe|msi|msix|msixbundle|appx|appxbundle|appinstaller|bat|cmd|com|ps1|psm1|psd1|vbs|vbe|jse?|wsf|wsh|wsc|sct|hta|scr|pif|lnk|url|website|reg|jar|cpl|msc|inf|pyw?|appref-ms|application|gadget|ahk|settingcontent-ms|library-ms|search-ms|scf|jnlp|ps1xml|dll|ocx|sys|chm|xll|xlam|xla|ppam|wll|iso|img|vhdx?|theme|themepack|rdp)["'.\s]*$/i;
 /** 열어도 되는 문서·그림 (매크로가 든 문서는 뺀다) */
 const DOCUMENT = /\.(txt|md|pdf|docx|xlsx|pptx|hwp|hwpx|csv|png|jpe?g|gif|webp|bmp|mp4|mov|mkv|mp3|wav|m4a)$/i;
 /** 열쇠·비밀번호가 든 파일. 화면의 글에 속아 보내지 않게 아예 막는다 */
@@ -193,8 +195,10 @@ const checkFolderBar = (typed) => {
   const folder = /^([a-z]:|\\\\[^\\/]+)([\\/][^\\/:*?"<>|]+)*[\\/]?$/i.test(text) && !RUNS.test(text);
   return folder ? confirm("open", `이 자리를 열어요: ${text}`) : deny("폴더 주소창은 명령을 실행할 수 있어서 폴더 자리만 넣을 수 있어요.");
 };
+/** 파일 탐색기 메뉴에서 묻지 않아도 되는 것 (이름 바꾸기는 새 이름을 정할 때 묻는다) */
+const EXPLORER_SAFE = /^(보기|정렬( 기준)?|분류( 방법)?|새로 고침|속성|복사|경로로 복사|이름 바꾸기|새로 만들기|새 폴더|폴더|새 탭|추가 옵션 표시|더 많은 옵션 표시|(아주 큰|큰|보통|작은) 아이콘|목록|자세히|간단히|타일|내용|이름|수정한 날짜|유형|크기|오름차순|내림차순|view|sort( by)?|group by|refresh|properties|copy|copy as path|rename|new|new folder|folder|show more options|details|list|tiles|name|date modified|type|size)(?![가-힣a-z])/i;
 /** 저장·열기 창의 이름 칸에 적힌, 누르면 실행되는 파일 이름 */
-const runnableName = (names = []) => names.find((name) => /\.(exe|msi|bat|cmd|ps1|psm1|vbs|vbe|jse?|wsf|wsh|hta|scr|pif|lnk|url|reg|jar|cpl|msc|inf|pyw?|ahk)["'.\s]*$/i.test(name || ""));
+const runnableName = (names = []) => names.find((name) => RUNS_NAME.test(name || ""));
 const checkExplorerEnter = (typed) => {
   if (typed?.text && FOLDER_BAR.test(typed.label || "")) return checkFolderBar(typed);
   if (typed?.fresh && !typed.label) return deny("글이 어느 칸에 들어갔는지 알 수 없어요. 칸을 element로 정해서 다시 넣으세요.");
@@ -238,7 +242,7 @@ const KEY_ALIAS = { enter: "return", esc: "escape", del: "delete", control: "ctr
 const normalizeKeys = (keys) => (Array.isArray(keys) ? keys : String(keys || "").split("+")).map((key) => String(key).trim().toLowerCase()).filter(Boolean).map((key) => KEY_ALIAS[key] || key);
 const MODIFIERS = new Set(["ctrl", "shift", "alt", "win"]);
 
-const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, replacing, seen, spent }) => {
+const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, replacing, seen, spent, inField }) => {
   const list = normalizeKeys(keys);
   const main = list.filter((key) => !MODIFIERS.has(key));
   const mods = list.filter((key) => MODIFIERS.has(key));
@@ -254,6 +258,8 @@ const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, replac
   if (tabbed && !mods.includes("ctrl") && [...key].length === 1) return confirm("unknown", "열려 있는 메뉴에서 글자 키로 무언가를 골라요. 무엇인지 확인해 주세요.");
   if (hasPassword && !mods.includes("ctrl") && [...key].length === 1) return deny("비밀번호 칸이 있는 화면에서는 글자를 하나씩 누르지 않아요. 글은 type_text로 칸을 정해서 넣으세요.");
   if (key === "delete" && (exe === "explorer" || mods.includes("shift"))) return confirm("delete", "파일을 지우는 키예요.");
+  // 글을 쓰던 칸에서는 글자를 지우는 키지만, 목록에서는 고른 메일·파일을 지운다
+  if (key === "delete" && (files || !EDITORS.has(exe)) && !typed?.fresh && !inField) return confirm("delete", "고른 것(메일·파일 등)을 지우는 키일 수 있어요.");
   if (key === "f4" && mods.includes("alt")) return confirm("delete", "창을 닫아요. 저장하지 않은 내용이 사라질 수 있어요.");
   if (mods.includes("ctrl") && (key === "w" || key === "q")) return confirm("delete", "탭이나 프로그램을 닫아요. 저장하지 않은 내용이 사라질 수 있어요.");
   if (mods.includes("ctrl") && key === "d" && exe === "explorer") return confirm("delete", "파일을 지우는 키예요.");
@@ -300,7 +306,7 @@ const judge = (action, context = {}) => {
     return allow();
   }
   if (type === "press_keys") {
-    const verdict = checkKeys({ win, keys: action.keys, typed: context.typed, tabbed: context.tabbed, hasPassword: context.hasPassword, names: context.names, files: context.files, replacing: context.replacing, seen: context.seen, spent: context.spent });
+    const verdict = checkKeys({ win, keys: action.keys, typed: context.typed, tabbed: context.tabbed, hasPassword: context.hasPassword, names: context.names, files: context.files, replacing: context.replacing, seen: context.seen, spent: context.spent, inField: context.inField });
     if (verdict.verdict === "confirm" && verdict.kind === "send" && context.sendByUser) return deny("이 프로그램은 보내기를 사용자가 직접 눌러야 해요. 글만 넣어 두고, 사용자에게 Enter를 눌러 달라고 알려 주세요.");
     return verdict;
   }
@@ -333,9 +339,14 @@ const judge = (action, context = {}) => {
     const name = `${seen} ${element?.value || ""} ${action.label || ""}`;
     if (explorer) {
       if (type === "drag") return confirm("change", "파일을 옮길 수 있어요.");
+      // 이름 칸에 적은 글은 다른 곳을 누르기만 해도 새 이름이 된다
+      if (context.typed?.fresh && context.typed.text && !FOLDER_BAR.test(context.typed.label || "") && !/(검색|search)/i.test(context.typed.label || "")) return confirm("change", `적은 이름으로 바뀌어요: ${context.typed.text.slice(0, 80)}`);
+      // 오른쪽 단추 메뉴에는 설치한 프로그램들이 넣은 것(PowerShell로 실행, 압축 풀기 등)도 있다. 보기만 하는 것 말고는 묻는다
+      if (role === "menuitem" && !EXPLORER_SAFE.test(seen.trim())) return confirm("open", `파일에 무언가를 해요: ${seen || action.label || "이름을 모르는 메뉴"}.`);
       const opening = action.double || OPEN.test(seen.trim()) || OPEN.test(String(action.label || "").trim());
       if (opening && !action.folder && !(action.double && DOCUMENT.test(seen.trim()))) return confirm("open", `파일이나 폴더를 열어요. 프로그램이면 실행돼요${seen ? `: ${seen}` : ""}.`);
     } else if (RUNS.test(name)) return confirm("open", `프로그램 파일로 보여요: ${seen || action.label}.`);
+    if (context.leaving && /(열기|open|예|yes|확인|ok\b)/i.test(press)) return confirm("open", `웹 페이지가 이 컴퓨터의 다른 프로그램을 열려고 해요: ${seen || action.label}.`);
     const wrote = context.typed?.text && !isFind(context.typed.label);
     if (BROWSERS.has(exeBase(win.app)) && wrote && (SUBMIT.test(seen.trim()) || SUBMIT.test(String(action.label || "").trim()))) return confirm("send", `글을 넣은 페이지의 단추라 그 글이 보내질 수 있어요: ${seen || action.label}.`);
     // 이름을 읽을 수 없는 곳은 무엇인지 모른다. 글을 넣어 둔 창이면 보내기 단추일 수 있다

@@ -42,6 +42,24 @@ const writable = (snap) =>
 /** 화면의 글 쓰는 칸이 모두 비었는지. 읽지 못한 칸이 있으면 모르는 것으로 친다 */
 const isBlank = (snap) => !!snap && writable(snap).every((element) => element.value === "");
 const MAIL_SITE = /^(mail\.(google|naver|daum|kakao|worksmobile|yahoo)\.(com|net)|outlook\.(live|office|office365)\.com)$/i;
+const MAIL_APP = /^(outlook|olk|hxoutlook|thunderbird)$/;
+const TO_FIELD = /^(받는\s*사람|받는\s*이|수신|참조|숨은\s*참조|to\b|cc\b|bcc\b|recipients?)/i;
+const ADDRESS = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
+/**
+ * 메일을 보내는 화면이면 화면에서 읽은 받는 사람들. 메일 화면이 아니면 null
+ * 지메일은 칸을 펼치면 받는 사람이 목록 항목이고, 접으면 제목 칸이 있는 쓰기 창에 글로만 보인다
+ */
+const recipients = (win, snap) => {
+  const all = [...(snap?.elements.values() || [])];
+  const is = (element, roles) => roles.test(element.role || "");
+  const fields = all.filter((element) => is(element, /^(edit|combobox)$/i) && TO_FIELD.test((element.label || "").trim()));
+  if (!fields.length && !MAIL_SITE.test(siteOf(snap)) && !MAIL_APP.test(exeBase(win.app))) return null;
+  const typedIn = fields.map((element) => String(element.value || "").trim()).filter(Boolean);
+  const chips = all.filter((element) => is(element, /^listitem$/i) && (element.label || "").length < 120 && ADDRESS.test(element.label)).map((element) => element.label.trim());
+  const writing = all.some((element) => is(element, /^edit$/i) && /^(제목|subject)/i.test((element.label || "").trim()));
+  const shown = writing && !typedIn.length && !chips.length ? all.filter((element) => is(element, /^text$/i) && (element.label || "").length < 200 && ADDRESS.test(element.label)).map((element) => element.label.trim()) : [];
+  return [...new Set([...typedIn, ...chips, ...shown])].slice(0, 20);
+};
 /** 답장 단추를 그냥 눌러도 되는 화면. 칸이 하나도 안 보이는 웹 페이지는 메일 사이트일 때만 믿는다 */
 const canReply = (win, snap) => isBlank(snap) && (writable(snap).length > 0 || !BROWSERS.has(exeBase(win.app)) || MAIL_SITE.test(siteOf(snap)));
 /** 같은 이름의 파일을 덮어쓸지 묻는 창이 떠 있는지 */
@@ -73,6 +91,8 @@ const OUTSIDE = "그 자리는 이 창의 바깥이에요. look을 image: true�
 
 /** "보내지 마", "보내지는 말고" */
 const NOT_SENDING = /(보내|전송하|발송하)지\s*(는|도|만)?\s*(마|말|않(?!은|았|는))/;
+/** "읽음 표시 안 나게", "읽지 말고 목록만" */
+const UNREAD = /읽음\s*(표시|처리|확인)?(가|이|은|는|를)?\s*(안|않|없|말|나지|뜨지|되지)|(읽|열)지\s*(는|도)?\s*(말고|마|않고)|몰래/;
 /** 첫 창이 대화방 목록인 프로그램 */
 const CHATS = /^(kakaotalk|kakaotalkui|line|telegram)$/;
 const rowName = (element) => String(element.label || "").split(",")[0].trim();
@@ -326,6 +346,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     if (win) rows.push({ name: kind === "send" ? "보낼 곳" : "창", value: placeOf(win) });
     const site = win && siteOf(snaps.get(win.id));
     if (site) rows.push({ name: "사이트", value: site });
+    const people = win && kind === "send" ? recipients(win, snaps.get(win.id)) : null;
+    if (people) rows.push({ name: "받는 사람", value: people.join(", ") || "화면에서 읽지 못했어요. 그 창에서 확인하세요." });
     if (action.url) rows.push({ name: "주소", value: action.url });
     if (action.text !== undefined) rows.push({ name: "넣을 글", value: action.text });
     else if (win && kind === "send") {
@@ -744,6 +766,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       const action = { type: "click", win, element: hit ? hit.element : elementAt(win, args.x, args.y), label: args.label, double: !!args.double };
       action.folder = isFolder(snaps.get(win.id), action.element);
       const label = action.element?.label || args.label || "";
+      const list = action.element && CHATS.test(exeBase(win.app)) && /^(listitem|dataitem|treeitem)$/i.test(action.element.role || "");
+      if (list && args.double && UNREAD.test(wish)) return { ok: false, text: "하지 않았어요. 사용자가 읽음 표시가 나지 않게 해 달라고 했어요. 대화방을 열면 상대에게 읽음으로 바뀌어요. 목록 줄에 보이는 글만으로 답하고 끝내세요." };
       const twins = wish && action.element && CHATS.test(exeBase(win.app)) && /^(listitem|dataitem|treeitem)$/i.test(action.element.role || "") ? namesakes(snaps.get(win.id), rowName(action.element), wish) : [];
       if (twins.length) {
         twins.forEach((name) => alike.set(name, twins));
@@ -790,6 +814,12 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
         const empty = fields.filter((element) => element.value === "" && !/검색|찾기|search|find/i.test(element.label || ""));
         if (fields.length > 1 && empty.length === 1 && fields.every((element) => element.value !== undefined)) hit = pick(win, empty[0].element_index);
         else if (fields.length > 1) return { text: `넣을 칸이 여럿이에요. element에 칸 번호를 넣어 다시 부르세요 (예: "element": ${empty[0]?.element_index ?? fields[0].element_index}):\n${fields.slice(0, 12).map((element) => `[${element.element_index}] ${element.label || "이름 없는 칸"}`).join("\n")}` };
+      }
+      // 지우고 넣기는 어느 칸인지 알아야 한다. 모르고 넣으면 앞의 글 뒤에 이어 붙는다
+      if (!hit && args.replace) {
+        const [only, ...rest] = writable(snaps.get(win.id));
+        if (!only || rest.length) return { text: "지우고 넣을 칸을 알 수 없어요. element에 칸 번호를 넣어 다시 부르세요. 칸이 보이지 않으면 replace 없이 넣으세요." };
+        hit = pick(win, only.element_index);
       }
       const action = { type: "type_text", win, element: hit?.element || null, text };
       const gate = await pass(action);

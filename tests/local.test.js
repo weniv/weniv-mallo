@@ -120,3 +120,22 @@ test("조각으로 온 생각 글을 감추고, 글로 적힌 값을 고친다",
   assert.equal(shown, "답이 3 < 4예요");
   assert.deepEqual(straighten({ window: "a" }, TOOLS[0]), { window: "a" });
 });
+
+test("모델이 도구의 값을 쓰다 만 오류는 한 번 더 시키고, 다른 오류는 그대로 알린다", async (t) => {
+  let times = 0;
+  let broken = "llama-server returned invalid tool call arguments for \"press_keys\": unexpected end of JSON input";
+  const { home } = await serve(t, (path) => {
+    if (path === "/api/tags") return { models: [{ name: "qwen:4b" }] };
+    if (path === "/api/show") return { capabilities: ["completion", "tools"], model_info: { "qwen.context_length": 32768 } };
+    if (path !== "/api/chat") return undefined;
+    times += 1;
+    return times === 1 ? { status: 500, json: { error: broken } } : times === 2 ? lines({ message: { content: "했어요" } }, { done: true, done_reason: "stop" }) : { status: 500, json: { error: broken } };
+  });
+  const local = createLocal({ fetch: createLocalFetch(), places: [home] });
+  const [{ id: model }] = await local.listModels();
+  assert.equal((await local.createConversation({ system: "", tools: TOOLS, model }).next()).text, "했어요");
+  assert.equal(times, 2);
+  broken = "something else";
+  await assert.rejects(() => local.createConversation({ system: "", tools: TOOLS, model }).next(), /답하지 못했어요/);
+  assert.equal(times, 3);
+});

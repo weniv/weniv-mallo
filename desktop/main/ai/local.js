@@ -209,10 +209,16 @@ const createLocal = ({ fetch, places = PLACES }) => {
       crowded: () => Math.max(tokens, guess()) > context - ROOM - ANSWER,
       async next({ signal, onText, plain } = {}) {
         if (!chosen) await pick(signal);
-        const out = hideThinking(onText);
+        let out = hideThinking(onText);
         let result;
+        const run = () => (chosen.kind === "ollama" ? viaOllama : viaOpenAI)({ signal, plain, out });
         try {
-          result = await (chosen.kind === "ollama" ? viaOllama : viaOpenAI)({ signal, plain, out });
+          result = await run().catch((error) => {
+            // 모델이 도구의 값을 쓰다 만 것이면 프로그램이 오류를 낸다. 한 번 더 시키면 대개 된다
+            if (signal?.aborted || error.code !== "LOCAL" || !/tool.?call|JSON/i.test(error.message) || out.text()) throw error;
+            out = hideThinking(onText);
+            return run();
+          });
         } catch (error) {
           if (signal?.aborted) throw Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
           throw error instanceof AIError ? error : new AIError("이 컴퓨터의 AI가 답하다 멈췄어요. 다시 해 주세요.", "LOCAL");

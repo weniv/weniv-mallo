@@ -18,6 +18,8 @@ const GO = "열기·찾기·읽기는 허락을 묻지 않고 바로 한다. 주
 
 /** 하겠다고 말만 하고 도구를 부르지 않은 채 끝낸 답. 사용자에게 무엇을 달라는 말은 아니다 */
 const PROMISE = /(확인|검색|찾아|살펴|읽어|열어|정리|작성|시작|시도|진행|저장|이어서|계속|보내|적어|만들어|넣어|써|눌러|추가)[^.?!\n]{0,10}(드릴게요|볼게요|할게요|드리겠습니다|보겠습니다|하겠습니다)[.!~\s]*$|잠시만 기다려/;
+/** 아무것도 하지 않고 "추천해 드릴게요"처럼 끝낸 답 */
+const WILL = /(드릴|할|볼|둘)게요[.!~\s]*$|겠습니다[.!~\s]*$/;
 const WAITS = /시면|면 (다시|바로|그)|다음부터|앞으로|원하|필요하/;
 const DO = "하겠다는 말만 하고 끝내지 않는다. 남은 일이 있으면 지금 도구로 이어서 하고, 다 했으면 한 일과 결과만 말한다.";
 
@@ -29,7 +31,7 @@ const TO_WHOM = /[가-힣](한테|에게|께)\s+(?!온|왔|받|보낸)/;
 /** 무엇을 해 달라는 부탁. 묻는 말이면 아니다 */
 const ORDER = /(줘|줘요|주세요|주라|해|해라|놔|둬|봐|하고|하자)[.!~\s]*$/;
 const ASKING = /\?|어디|언제|누구|왜|얼마|뭐|무엇|몇|알려|말해|설명|번역|요약/;
-const isOrder = (request) => (TO_WHOM.test(request) || ORDER.test(request)) && !ASKING.test(request);
+const isOrder = (request) => (TO_WHOM.test(request) || request.split(/(?<=[.!?~])\s+/).some((line) => ORDER.test(line))) && !ASKING.test(request);
 /** 밖으로 보내 달라는 부탁. "답장해야 하는 메일 정리해 줘"는 아니다 */
 const TO_SEND = /보내 ?(줘|주(?!신|시던)|놔|둬|고)|전송해|발송해|답장 ?(을 |좀 )?(해 ?(줘|주)|보내|남겨)|남겨 ?(줘|주|놔|둬)/;
 const SENT = /보냈(어|습|다|고|네)|보내 ?(드렸|뒀|두었)|(전송|발송|답장)(했|해 ?(드렸|뒀|두었))|(제안|전달|말)했(어|습)|전했(어|습)|알렸(어|습)|남겼(어|습|다)|남겨 ?(드렸|뒀|두었)/;
@@ -58,11 +60,11 @@ const createCoach = (request) => {
    */
   return ({ text, steps, calls, acts, wrote, left }) => {
     const short = text.length < 160;
-    if (!calls && !again && short && CANNOT.test(text) && !TALK.test(request) && !SECRET.test(request + text)) return retry(CAN);
+    if (!calls && again < 2 && (short || isOrder(request)) && text.length < 500 && CANNOT.test(text) && !TALK.test(request) && !SECRET.test(request + text)) return retry(CAN);
     if (again < 2) {
       const end = last(text);
       if (steps <= 3 && short && MAY_I.test(end) && !WHICH.test(text) && !MORE.test(end)) return retry(GO);
-      if (PROMISE.test(end) && !WAITS.test(end)) return retry(DO);
+      if ((PROMISE.test(end) || (!calls && isOrder(request) && WILL.test(end))) && !WAITS.test(end)) return retry(DO);
       if (foreign(request, text)) return retry("같은 내용을 한국어로 다시 답한다.");
     }
     if (!isOrder(request)) return null;

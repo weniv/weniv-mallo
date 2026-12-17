@@ -647,3 +647,46 @@ test("답장 단추는 메일 사이트에서만 묻지 않고 누른다", async
     assert.equal(asked.length, times, url);
   }
 });
+
+test("칸을 정하지 않은 '지우고 넣기'는 하나뿐인 칸을 바꾸고, 여럿이면 되묻는다", async () => {
+  const room = written();
+  const { desk, hand } = setup([room], { answer: true });
+  await desk.call("look", { window: 1 });
+  await desk.call("type_text", { window: 1, text: "새 글", replace: true });
+  assert.equal(hand.acts()[0][0], "set_value");
+  assert.equal(hand.acts()[0][1].value, "새 글");
+  const form = setup([{ id: 1, app: "app.exe", title: "양식", elements: [{ role: "Edit", label: "이름", value: "a" }, { role: "Edit", label: "메모", value: "b" }] }], { answer: true });
+  await form.desk.call("look", { window: 1 });
+  assert.match((await form.desk.call("type_text", { window: 1, text: "새 글", replace: true })).text, /칸 번호/);
+  assert.equal(form.hand.acts().length, 0);
+});
+
+test("읽음 표시가 나지 않게 해 달라고 하면 대화방을 열지 않는다", async () => {
+  for (const [wish, opened] of [["카톡 안 읽은 사람 누구야? 읽음 표시 안 나게 해 줘", 0], ["카톡 읽지 말고 목록만 봐 줘", 0], ["가족방에 뭐 왔는지 읽어 줘", 1], ["안 읽은 카톡 정리해 줘", 1]]) {
+    const { desk, hand } = setup([{ id: 1, app: "KakaoTalk.exe", title: "카카오톡", elements: [{ role: "ListItem", label: "가족방, 저녁 뭐 먹을까" }] }], { answer: true });
+    desk.begin(null, wish);
+    await desk.call("look", { window: 1 });
+    await desk.call("click", { window: 1, element: 0, label: "가족방", double: true });
+    assert.equal(hand.acts().length, opened, wish);
+  }
+});
+
+test("메일을 보내기 전 물음에 화면에서 읽은 받는 사람이 나온다", async () => {
+  const mail = (...more) => ({ id: 1, app: "chrome.exe", title: "편지쓰기 - Gmail - Chrome", elements: [{ role: "Document", label: "편지쓰기", value: "https://mail.google.com/mail/" }, { role: "Button", label: "보내기 (Ctrl-Enter)" }, ...more, { role: "Edit", label: "메일 본문", value: "안녕하세요" }] });
+  const subject = { role: "Edit", label: "제목", value: "견적" };
+  for (const [screen, shown] of [
+    [mail(subject, { role: "ComboBox", label: "수신자", value: "" }, { role: "ListItem", label: "kim@haneul.example" }, { role: "ListItem", label: "이소장 (lee@hanbit.example)" }), "kim@haneul.example, 이소장 (lee@hanbit.example)"],
+    [mail(subject, { role: "Text", label: "kim@haneul.example" }), "kim@haneul.example"],
+    [mail({ role: "Edit", label: "받는사람", value: "박서연" }, subject), "박서연"],
+    [mail({ role: "Text", label: "보낸 사람 park@bada.example" }), "화면에서 읽지 못했어요. 그 창에서 확인하세요."],
+  ]) {
+    const { desk, asked } = setup([screen], { answer: false });
+    await desk.call("look", { window: 1 });
+    await desk.call("click", { window: 1, element: 1, label: "보내기" });
+    assert.equal(asked[0].rows.find((row) => row.name === "받는 사람").value, shown);
+  }
+  const { desk, asked } = setup([written()], { answer: false });
+  await desk.call("look", { window: 1 });
+  await desk.call("click", { window: 1, element: 1, label: "전송" });
+  assert.ok(!asked[0].rows.some((row) => row.name === "받는 사람"));
+});

@@ -109,7 +109,7 @@ const drawAsk = () => {
       term.textContent = name;
       const detail = document.createElement("dd");
       detail.textContent = value;
-      detail.className = /글|주소|보낼 곳|^사이트$/.test(name) ? "strong" : "";
+      detail.className = /글|주소|보낼 곳|받는 사람|^사이트$/.test(name) ? "strong" : "";
       return [term, detail];
     }),
   );

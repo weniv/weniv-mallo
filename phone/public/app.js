@@ -332,7 +332,7 @@ const drawAsk = (ask) => {
   $("#ask-rows").replaceChildren(
     ...ask.rows.flatMap(({ name, value }) => {
       const term = Object.assign(document.createElement("dt"), { textContent: name });
-      const detail = Object.assign(document.createElement("dd"), { textContent: value, className: /글|주소|보낼 곳|^사이트$/.test(name) ? "strong" : "" });
+      const detail = Object.assign(document.createElement("dd"), { textContent: value, className: /글|주소|보낼 곳|받는 사람|^사이트$/.test(name) ? "strong" : "" });
       return [term, detail];
     }),
   );

@@ -83,7 +83,7 @@ test("묻는 사이에 대화방이나 파일이 바뀌면 보내지 않는다",
 
 test("한 부탁에서 여섯 번째 파일은 묻지도 않는다", onWindows, async () => {
   const { send, asked } = setup();
-  for (let i = 0; i < 5; i += 1) await send(report);
+  for (let i = 0; i < 5; i += 1) { const file = path.join(folder, `보고${i}.hwpx`); fs.writeFileSync(file, "글"); await send(file); }
   assert.match((await send(report)).text, /여러 곳으로/);
   assert.equal(asked.length, 5);
 });
@@ -192,4 +192,19 @@ test("클립보드에 있던 글·서식·그림을 돌려놓고, 되돌릴 수 
   const files = fake({ "text/uri-list": "x" });
   await (await keepClipboard(files, Item))();
   assert.deepEqual(files.held, []);
+});
+
+test("같은 파일을 두 번 붙이거나, 카카오톡에 붙인 뒤 빈 전송을 누르지 않는다", onWindows, async () => {
+  const { desk, send, asked, calls } = setup({ buttons: ["전송"] });
+  assert.match((await send(report)).text, /이미 보내졌어요/);
+  assert.match((await desk.call("click", { window: 1, element: 1, label: "전송" })).text, /붙일 때 이미 보내졌고/);
+  assert.match((await desk.call("click", { window: 1, element: 1, label: "전송" })).text, /붙일 때 이미 보내졌고/);
+  const count = calls.length;
+  assert.match((await send(report)).text, /이미 붙였어요/);
+  assert.deepEqual([asked.length, calls.length], [1, count]);
+  await send(report);
+  assert.match(asked[1].reason, /이미 한 번 붙인 파일/);
+  desk.begin(null, "보고서 한 번 더 보내 줘");
+  await send(report);
+  assert.equal(asked.length, 3, "다음 부탁에서는 다시 보낼 수 있다");
 });

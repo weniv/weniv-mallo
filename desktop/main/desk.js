@@ -104,10 +104,10 @@ const isQuestion = (wish) => /\?\s*$|(뭐|무엇|뭔|누구|언제|어디|어때
 const TO_PERSON = /([가-힣A-Za-z0-9]{2,15}?)(님|씨)? ?(한테|에게|께)(?!서)/g;
 const ANYONE = /^(우리|모두|다들|전부|각자|각각|서로|사람|사람들|누구|상대|상대방|본인|자신|거기|여기)$/;
 const ENDING = /(님|씨)?(한테|에게|께|에다가|에다|에|으로|로|이랑|랑|하고|과|와|도|을|를|은|는|이|가)?$/;
+const flat = (text) => text.toLowerCase().replace(/[^가-힣a-z0-9]/g, "");
 /** 부탁에서 말한 받는 사람이 이 대화방 이름과 전혀 닿지 않으면 그 이름들. 닿거나 말하지 않았으면 빈 글 */
 const otherPerson = (wish, title, snap) => {
   const names = [...new Set([...wish.matchAll(TO_PERSON)].map(([, name]) => name).filter((name) => !ANYONE.test(name)))];
-  const flat = (text) => text.toLowerCase().replace(/[^가-힣a-z0-9]/g, "");
   const room = flat(title);
   if (!names.length || room.length < 2 || flat(wish).includes(room)) return "";
   const words = wish.split(/[^가-힣A-Za-z0-9]+/).flatMap((word) => [word, word.replace(ENDING, "")]).map(flat).filter((word) => word.length > 1);
@@ -123,6 +123,7 @@ const ASKS = {
 const ASKED = { delete: "지우거나 닫아", pay: "사거나 결제해" };
 const onlyWords = (text) => String(text || "").replace(/[\s.!?~]+/g, "");
 /** 첫 창이 대화방 목록인 프로그램 */
+const SEARCH = /검색|찾기|search|find/i;
 const CHATS = /^(kakaotalk|kakaotalkui|line|telegram)$/;
 const rowName = (element) => String(element.label || "").split(",")[0].trim();
 /**
@@ -215,6 +216,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
   let told = false;
   /** 빈 칸인데 보내기를 눌러 한 번 돌려보낸 창 */
   const emptied = new Set();
+  /** 이번 부탁에서 창마다 이미 붙인 파일과, 그것으로 한 번 돌려보낸 적이 있는지 */
+  const gave = new Map();
   /** 이번 부탁에서 묻지 않고 밖으로 나간 글자 수 */
   let spent = 0;
   const links = new Set(); // 이 부탁에서 화면에 보인 링크
@@ -486,6 +489,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     }
     if (verdict.kind === "send" && action.type === "press_keys" && sent.has(win.id) && !composerText(snaps.get(win.id))) return { ok: false, text: "하지 않았어요. 방금 이 창에서 이미 보냈고 입력 칸이 비어 있어요. 또 누르지 말고, 보냈다고 말하고 끝내세요." };
     if (verdict.kind === "send" && action.type === "click" && !BROWSERS.has(exeBase(win.app)) && !note?.text && action.element && writable(snaps.get(win.id)).length && isBlank(snaps.get(win.id)) && !emptied.has(win.id)) {
+      const given = CHATS.test(exeBase(win.app)) && [...gave.values()].some((item) => item.win === win.id && item.seen);
+      if (given) return { ok: false, text: "하지 않았어요. 파일은 붙일 때 이미 보내졌고 입력 칸이 비어 있어요. 또 누르지 말고, 보냈다고 말하고 끝내세요." };
       emptied.add(win.id);
       return { ok: false, text: "하지 않았어요. 입력 칸이 비어 있어서 보낼 글이 없어요. type_text로 이 창에 글을 먼저 넣거나, 이미 보냈으면 끝내세요. 붙인 파일을 보내는 것이면 한 번 더 누르세요." };
     }
@@ -869,15 +874,18 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       if (args.right) tabbed.add(win.id);
       else tabbed.delete(win.id);
       log({ type: "click", app: win.app, label: /^(button|menuitem|hyperlink|checkbox|radiobutton)$/i.test(action.element?.role || "") ? clip(label, 40) : action.element?.role || "자리" });
+      // 이미 열려 있는 대화방은 다시 열어도 새 창이 뜨지 않는다
+      const named = flat(rowName(action.element || {}));
+      const opened = args.double && named ? usable([...windows.values()]).filter((item) => item.id !== win.id && item.app === win.app && flat(item.title).length > 1 && (flat(item.title) === named || named.startsWith(flat(item.title)))) : [];
       const row = !args.double && !args.right && /^(listitem|dataitem|treeitem)$/i.test(action.element?.role || "");
-      return { text: await report(win, `${done.where} 눌렀어요${label ? `: ${clip(label, 60)}` : ""}.`, known, row ? "목록의 줄은 두 번 눌러야 열리는 프로그램이 많아요. 열려던 것이면 double: true로 다시 하세요." : "") };
+      return { text: await report(win, `${done.where} 눌렀어요${label ? `: ${clip(label, 60)}` : ""}.`, known, row ? "목록의 줄은 두 번 눌러야 열리는 프로그램이 많아요. 열려던 것이면 double: true로 다시 하세요." : opened.length ? `이미 열려 있는 창이에요. 이 창을 look으로 보세요:\n${opened.slice(0, 3).map(describe).join("\n")}` : "") };
     },
 
     async type_text(args) {
       const { win, known, error } = await target(args);
       if (error) return { text: error };
       const text = String(args.text ?? "");
-      if (!text) return { text: "넣을 글이 비어 있어요." };
+      if (!text) return { text: "넣을 글이 비어 있어요. 칸에 있는 글을 바꾸려면 새 글을 text에 넣고 replace: true로 부르세요. 비우기만 하려면 그 칸을 누르고 press_keys로 ctrl+a, delete를 누르세요." };
       if (text.length > 8000) return { text: "글이 너무 길어요. 나눠서 넣으세요." };
       let hit = null;
       if (Number.isInteger(args.element)) {
@@ -891,6 +899,15 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
         const empty = fields.filter((element) => element.value === "" && !/검색|찾기|search|find/i.test(element.label || ""));
         if (fields.length > 1 && empty.length === 1 && fields.every((element) => element.value !== undefined)) hit = pick(win, empty[0].element_index);
         else if (fields.length > 1) return { text: `넣을 칸이 여럿이에요. element에 칸 번호를 넣어 다시 부르세요 (예: "element": ${empty[0]?.element_index ?? fields[0].element_index}):\n${fields.slice(0, 12).map((element) => `[${element.element_index}] ${element.label || "이름 없는 칸"}`).join("\n")}` };
+      }
+      // 찾기 칸에 앞에서 넣은 말이 남아 있으면 이어 붙이지 않고 바꿔 넣는다
+      if (!args.replace) {
+        const last = typed.get(win.id);
+        const field = hit?.element || (placed === win.id || !last ? null : [...snaps.get(win.id).elements.values()].find((element) => element.label === last.label));
+        if (last?.value && field && /^(edit|combobox)$/i.test(field.role || "") && SEARCH.test(field.label || "") && !isOmnibox(field.label) && field.value === last.value && field.label === last.label) {
+          hit = hit || pick(win, field.element_index);
+          args = { ...args, replace: true };
+        }
       }
       // 지우고 넣기는 어느 칸인지 알아야 한다. 모르고 넣으면 앞의 글 뒤에 이어 붙는다
       if (!hit && args.replace) {
@@ -1066,6 +1083,12 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       if (!item.size) return { text: "파일이 비어 있어요. 먼저 저장했는지 확인하세요." };
       const name = path.basename(item.file);
       if (sends >= 5) return { ok: false, text: "하지 않았어요. 한 번에 여러 곳으로 보내는 일은 하지 않아요. 사용자에게 알리고 끝내세요." };
+      const key = `${win.id}|${win.title}|${item.file}|${item.size}|${item.time}`;
+      const again = gave.get(key);
+      if (again && !again.told) {
+        again.told = true;
+        return { ok: false, text: `하지 않았어요. ${name} 파일은 이 창에 이미 붙였어요. 다시 붙이면 두 번 보내져요. 부탁한 일이 끝났으면 보냈다고 말하고 끝내세요.` };
+      }
       const { snap } = await snapshot(win);
       const before = stateOf(snap);
       const site = siteOf(snap);
@@ -1078,7 +1101,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       if (leaving.stop) return leaving.stop;
       const answer = await ask({
         kind: "file",
-        reason: `${leaving.note}파일을 이 창에 붙여요. 붙이면 바로 보내질 수 있어요.`,
+        reason: `${leaving.note}${again ? "이미 한 번 붙인 파일이에요. " : ""}파일을 이 창에 붙여요. 붙이면 바로 보내질 수 있어요.`,
         rows: [
           { name: "보낼 곳", value: placeOf(win) },
           ...(site ? [{ name: "사이트", value: site }] : []),
@@ -1105,13 +1128,15 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       if (!done.ok) return { text: `파일을 붙이지 못했어요: ${done.text}` };
       stale(win);
       const popup = await confirmFile(win, known, name, () => times() > had);
+      const chat = CHATS.test(exeBase(win.app));
+      gave.set(key, { win: win.id, seen: popup.seen, told: !!again });
       log({ type: "attach_file", app: win.app, size: item.size });
       const seen = popup.seen
         ? `${name} 파일이 들어간 것을 화면에서 확인했어요.`
         : popup.asking
           ? `${name} 파일을 골랐고, 보내겠느냐고 묻는 창이 떠 있어요. 사용자가 직접 눌러야 해요.`
           : `${name} 파일이 들어간 것을 화면에서 확인하지 못했어요. look으로 확인하고, 보이지 않으면 보냈다고 말하지 마세요. 다시 보내지도 마세요.`;
-      return { text: await report(win, `${seen} 메일처럼 보내기를 따로 눌러야 하는 곳이면 이어서 누르세요.${sendByUser(win) ? " 이 프로그램의 보내기는 사용자가 직접 눌러야 해요." : ""}`, known) };
+      return { text: await report(win, `${seen} ${chat && popup.seen ? "이 대화방에 이미 보내졌어요. 전송을 또 누르지 마세요." : "메일처럼 보내기를 따로 눌러야 하는 곳이면 이어서 누르세요."}${sendByUser(win) ? " 이 프로그램의 보내기는 사용자가 직접 눌러야 해요." : ""}`, known) };
     },
 
     async wait(args) {
@@ -1183,6 +1208,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       told = false;
       alike.clear();
       emptied.clear();
+      gave.clear();
       signal = nextSignal || null;
       sends = 0;
       left = 0;

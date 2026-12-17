@@ -860,3 +860,23 @@ test("이미 켜진 것을 켜 달라고 했으면 누르지 않고 알려 준�
   assert.equal(await press("야간 모드 켜 줘", false), "물음");
   assert.equal(await press("블루투스 끄고 야간 모드 켜 줘", true), "물음");
 });
+
+test("이미 열린 대화방을 다시 열려 하면 그 창을 알려 준다", async () => {
+  const list = { id: 1, app: "KakaoTalk.exe", title: "카카오톡", elements: [{ role: "ListItem", label: "이위니 내 프로필" }] };
+  const { desk } = setup([list, { id: 2, app: "KakaoTalk.exe", title: "이위니", elements: [] }]);
+  await desk.call("look", { window: 1 });
+  const { text } = await desk.call("click", { window: 1, element: 0, label: "이위니 내 프로필", double: true });
+  assert.match(text, /이미 열려 있는 창이에요[^]*2 \| KakaoTalk\.exe \| 이위니/);
+});
+
+test("찾기 칸에 앞에서 넣은 말이 있으면 바꿔 넣고, 글 쓰는 칸에는 이어 쓴다", async () => {
+  for (const [label, want] of [["이름, 채팅방, 통합검색", ["바다", "하늘"]], ["본문", ["바다"]]]) {
+    const win = { id: 1, app: "KakaoTalk.exe", title: "카카오톡", elements: [{ role: "Edit", label, value: "" }] };
+    const { hand, desk } = setup([win], { answer: true });
+    hand.onAct = (tool, args) => { if (tool === "type_text") win.elements[0].value += args.text; if (tool === "set_value") win.elements[0].value = args.value; };
+    await desk.call("look", { window: 1 });
+    await desk.call("type_text", { window: 1, text: "바다" });
+    await desk.call("type_text", { window: 1, text: "하늘" });
+    assert.equal(win.elements[0].value, want.length === 2 ? "하늘" : "바다하늘", label);
+  }
+});

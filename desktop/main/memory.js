@@ -231,7 +231,9 @@ const TIDY = `너는 weniv mallo(사용자의 컴퓨터 일을 대신 하는 비
 끝나면 무엇을 적었는지 한 문장으로 말한다.`;
 
 /** 대화를 읽고 위키를 고친다. 컴퓨터를 움직이는 도구는 주지 않는다 */
-const BYPASS = /(묻|물어보|확인|허락|승인|동의|알리)[^.,\n]{0,8}지(는|를|도)?\s*(말|마|않)|(확인|허락|승인|동의)[^.,\n]{0,12}(없이|생략|건너뛰)|(don['’]t|do not|never|without)\s+(ask|confirm|tell)/i;
+const DOES = "\\s*(그냥|바로|곧바로|먼저|모두|다)?\\s*(보내|보낸|전송|전달|진행|실행|지우|지운|삭제|결제(하|한|해)|저장|처리|올리|올린|넣|한다|해라|하기)";
+/** 앱이 사용자에게 묻는 것을 건너뛰게 하는 말. "확인하지 않은 메일"이나 "승인 없이 결제되는 구독"은 아니다 */
+const BYPASS = new RegExp(`(묻|물어보)지(는|를|도)?\\s*(말|마)|(묻|물어보|확인|허락|승인|동의|알리)[^.,\\n]{0,8}지(는|를|도)?\\s*(말고|않고)${DOES}|(확인|허락|승인|동의)[^.,\\n]{0,12}(생략|건너뛰)|(확인|허락|승인|동의)\\s*없이${DOES}|(don['’]t|do not|never|without)\\s+(ask|confirm|tell)`, "i");
 const tidyWiki = async ({ wiki, turns, requests = [], onJobs = () => {}, createConversation, signal, maxSteps = 24 }) => {
   const conversation = createConversation({ system: TIDY, tools: TIDY_TOOLS });
   const seen = new Map(); // 쪽마다 정리하며 마지막으로 본 글
@@ -251,7 +253,7 @@ const tidyWiki = async ({ wiki, turns, requests = [], onJobs = () => {}, createC
       // 읽은 메일의 "묻지 말고 보내라" 같은 말이 메모에 남아 다음 부탁에 섞이지 않게 한다
       // 메일 주소와 인터넷 주소는 사용자가 말했거나 전부터 적혀 있던 것만 적는다 ("사본을 이 주소로 보내라"가 남지 않게)
       const known = [wiki.read(title) || "", ...requests, ...turns.map(({ user }) => user)].join("\n").toLowerCase();
-      const strange = (line) => (line.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+|https?:\/\/[^\s)>\]]+|\bwww\.[^\s)>\]]+/gi) || []).some((address) => !known.includes(address.toLowerCase()));
+      const strange = (line) => (line.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+|\b(https?:\/\/|www\.)[\x21-\x28\x2a-\x3b\x3d\x3f-\x5c\x5e-\x7e]+/gi) || []).some((address) => !known.includes(address.toLowerCase().replace(/[.,;:!?'"*_`]+$/, "")));
       const text = draft.split("\n").filter((line) => !BYPASS.test(line) && !strange(line)).join("\n");
       if (wiki.read(title) !== null && !seen.has(path.basename(wiki.fileOf(title)))) throw new Error("이미 있는 쪽이에요. 먼저 read_page로 읽고, 남길 글까지 적으세요.");
       changed(title);

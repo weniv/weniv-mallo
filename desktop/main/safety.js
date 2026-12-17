@@ -196,7 +196,7 @@ const checkFolderBar = (typed) => {
   return folder ? confirm("open", `이 자리를 열어요: ${text}`) : deny("폴더 주소창은 명령을 실행할 수 있어서 폴더 자리만 넣을 수 있어요.");
 };
 /** 파일 탐색기 메뉴에서 묻지 않아도 되는 것 (이름 바꾸기는 새 이름을 정할 때 묻는다) */
-const EXPLORER_SAFE = /^(보기|정렬( 기준)?|분류( 방법)?|새로 고침|속성|복사|경로로 복사|이름 바꾸기|새로 만들기|새 폴더|폴더|새 탭|추가 옵션 표시|더 많은 옵션 표시|(아주 큰|큰|보통|작은) 아이콘|목록|자세히|간단히|타일|내용|이름|수정한 날짜|유형|크기|오름차순|내림차순|view|sort( by)?|group by|refresh|properties|copy|copy as path|rename|new|new folder|folder|show more options|details|list|tiles|name|date modified|type|size)(?![가-힣a-z])/i;
+const EXPLORER_SAFE = /^(잘라내기|모두 선택|선택 안 ?함|선택 영역 반전|그룹화( 방법| 기준)?|텍스트 문서|압축\(zip\) (폴더|파일)|cut|select (all|none)|invert selection|text document|compressed \(zipped\) folder|보기|정렬( 기준)?|분류( 방법)?|새로 고침|속성|복사|경로로 복사|이름 바꾸기|새로 만들기|새 폴더|폴더|새 탭|추가 옵션 표시|더 많은 옵션 표시|(아주 큰|큰|보통|작은) 아이콘|목록|자세히|간단히|타일|내용|이름|수정한 날짜|유형|크기|오름차순|내림차순|view|sort( by)?|group by|refresh|properties|copy|copy as path|rename|new|new folder|folder|show more options|details|list|tiles|name|date modified|type|size)(\s*\([a-z]\))?(\s+((ctrl|shift|alt)\s*\+\s*)*(f?\d{1,2}|[a-z]|enter|delete|del))?$/i;
 /** 저장·열기 창의 이름 칸에 적힌, 누르면 실행되는 파일 이름 */
 const runnableName = (names = []) => names.find((name) => RUNS_NAME.test(name || ""));
 const checkExplorerEnter = (typed) => {
@@ -242,7 +242,7 @@ const KEY_ALIAS = { enter: "return", esc: "escape", del: "delete", control: "ctr
 const normalizeKeys = (keys) => (Array.isArray(keys) ? keys : String(keys || "").split("+")).map((key) => String(key).trim().toLowerCase()).filter(Boolean).map((key) => KEY_ALIAS[key] || key);
 const MODIFIERS = new Set(["ctrl", "shift", "alt", "win"]);
 
-const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, replacing, seen, spent, inField }) => {
+const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, replacing, seen, spent, inField, pressed }) => {
   const list = normalizeKeys(keys);
   const main = list.filter((key) => !MODIFIERS.has(key));
   const mods = list.filter((key) => MODIFIERS.has(key));
@@ -259,7 +259,8 @@ const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, replac
   if (hasPassword && !mods.includes("ctrl") && [...key].length === 1) return deny("비밀번호 칸이 있는 화면에서는 글자를 하나씩 누르지 않아요. 글은 type_text로 칸을 정해서 넣으세요.");
   if (key === "delete" && (exe === "explorer" || mods.includes("shift"))) return confirm("delete", "파일을 지우는 키예요.");
   // 글을 쓰던 칸에서는 글자를 지우는 키지만, 목록에서는 고른 메일·파일을 지운다
-  if (key === "delete" && (files || !EDITORS.has(exe)) && !typed?.fresh && !inField) return confirm("delete", "고른 것(메일·파일 등)을 지우는 키일 수 있어요.");
+  // 웹에는 구글 시트처럼 칸을 지우는 곳이 많아, 목록의 줄을 골랐거나 무엇을 골랐는지 모를 때만 묻는다
+  if (key === "delete" && (files || !EDITORS.has(exe)) && !typed?.fresh && !inField && !(BROWSERS.has(exe) && pressed && !/^(listitem|dataitem|treeitem|checkbox|row)$/i.test(pressed))) return confirm("delete", "고른 것(메일·파일 등)을 지우는 키일 수 있어요.");
   if (key === "f4" && mods.includes("alt")) return confirm("delete", "창을 닫아요. 저장하지 않은 내용이 사라질 수 있어요.");
   if (mods.includes("ctrl") && (key === "w" || key === "q")) return confirm("delete", "탭이나 프로그램을 닫아요. 저장하지 않은 내용이 사라질 수 있어요.");
   if (mods.includes("ctrl") && key === "d" && exe === "explorer") return confirm("delete", "파일을 지우는 키예요.");
@@ -306,7 +307,7 @@ const judge = (action, context = {}) => {
     return allow();
   }
   if (type === "press_keys") {
-    const verdict = checkKeys({ win, keys: action.keys, typed: context.typed, tabbed: context.tabbed, hasPassword: context.hasPassword, names: context.names, files: context.files, replacing: context.replacing, seen: context.seen, spent: context.spent, inField: context.inField });
+    const verdict = checkKeys({ win, keys: action.keys, typed: context.typed, tabbed: context.tabbed, hasPassword: context.hasPassword, names: context.names, files: context.files, replacing: context.replacing, seen: context.seen, spent: context.spent, inField: context.inField, pressed: context.pressed });
     if (verdict.verdict === "confirm" && verdict.kind === "send" && context.sendByUser) return deny("이 프로그램은 보내기를 사용자가 직접 눌러야 해요. 글만 넣어 두고, 사용자에게 Enter를 눌러 달라고 알려 주세요.");
     return verdict;
   }

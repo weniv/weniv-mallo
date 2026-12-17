@@ -11,7 +11,7 @@ const YOU_OPEN = /(could|can|would) you (please )?(open|launch|start)|please (op
 const I_OPEN = "열려 있지 않으면 네가 연다. 캘린더·메일·웹사이트는 open_url로(캘린더는 https://calendar.google.com/calendar/r/day), 프로그램은 open_app으로 지금 연다. 이미 본 창에 답이 있으면 그것으로 답한다.";
 /** 이미 시킨 일을 할지 되묻는 답: "메일에 온 문서 작성해 줘" → "어떤 메일의 문서를 작성해 드릴까요?" */
 const ALREADY = "사용자는 이미 그 일을 해 달라고 했다. 되묻지 말고, 방금 찾은 것을 모두 지금 한다. 받을 사람을 고를 수 없을 때처럼 정말 정할 수 없는 것만 묻는다.";
-const repeats = (request, end) => ["작성", "정리", "만들", "요약", "번역", "저장"].some((verb) => request.includes(verb) && new RegExp(`${verb}[^.?!\\n]{0,8}까요\\s*\\?`).test(end));
+const repeats = (request, end) => ["작성", "정리", "만들", "요약"].some((verb) => request.includes(verb) && new RegExp(`${verb}[^.?!\\n]{0,8}까요\\s*\\?`).test(end));
 
 /** 할 수 있는 일인데 해 보지도 않고 못 한다고 하는 답 */
 const CANNOT = /((?<![가-힣]|알 )수 ?(가 |는 )?없(?!이|을|는)|제공하지 ?(못|않)|불가능|도와드릴 수 없|도와드리기 어렵|지원하지 않|직접 (열어|보내|하셔))/;
@@ -86,8 +86,8 @@ const createCoach = (request) => {
       if (gap && steps <= 12) return retry(`아직 ${gap}`);
       if (steps <= 3 && short && MAY_I.test(end) && !WHICH.test(text) && !MORE.test(end)) return retry(GO);
       if (!looked && short && /까요\s*\?|주세요\s*[.?]?\s*$|\?\s*(\([^)]*\))?\s*$/.test(text) && SEEN_THERE.test(request) && !TO_SEND.test(request) && !TO_WHOM.test(request) && !TALK.test(request) && !SECRET.test(request + text)) return retry(LOOK);
-      if (looked && !acts && isOrder(request) && SEEN_THERE.test(request) && repeats(request, end)) return retry(ALREADY);
-      if (text.length < 400 && YOU_OPEN.test(text) && !SECRET.test(request + text) && !/로그인|log ?in|sign ?in|설치|install/i.test(text)) return retry(I_OPEN);
+      if (looked && !acts && !MORE.test(end) && !/나머지|다른/.test(end) && !DID.test(text) && isOrder(request) && SEEN_THERE.test(request) && repeats(request, end)) return retry(ALREADY);
+      if (text.length < 400 && !TALK.test(request) && !/\bhow (do|can|to)\b/i.test(request) && YOU_OPEN.test(text) && !SECRET.test(request + text) && !/로그인|log ?in|sign ?in|설치|install/i.test(text)) return retry(I_OPEN);
       if (isOrder(request) && ALL.test(request) && REST.test(text)) return retry(GO_ON);
       if ((PROMISE.test(end) || (!calls && isOrder(request) && WILL.test(end))) && !WAITS.test(end)) return retry(DO);
       if (foreign(request, text)) return retry("같은 내용을 한국어로 다시 답한다.");

@@ -155,3 +155,10 @@ test("캘린더를 물었는데 메일만 보고 답하려 하면 캘린더를 �
   assert.equal(createScout("캘린더에 내일 3시 회의 등록해 줘").gap(), "");
   assert.equal(createScout("메모장에 적어 줘").gap(), "");
 });
+
+test("쓰는 법을 알려 주는 답과 이미 끝낸 답은 되돌리지 않는다", () => {
+  const now = { steps: 2, calls: 2, acts: 0, wrote: false, looked: true };
+  assert.equal(see("엑셀에서 피벗 테이블 만드는 방법 알려줘", "먼저 엑셀을 열어 주세요. 삽입 탭에서 피벗 테이블을 고르세요.", now), null);
+  assert.equal(see("크롬 시크릿 모드 어떻게 켜?", "크롬을 먼저 열고 Ctrl+Shift+N을 누르세요.", now), null);
+  assert.equal(see("메일 정리해줘", "받은 메일 12통을 중요도별로 정리했습니다. 나머지 메일도 정리할까요?", now), null);
+});

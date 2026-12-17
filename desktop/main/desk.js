@@ -29,7 +29,7 @@ const SEND_ONE = /^(1\s*개\s*)?(전송|보내기|send)$/i;
 /** 웹 페이지 안에 든 요소인지 */
 const inPage = (elements, element) => {
   for (let at = element, depth = 0; at && depth < 400; depth += 1) {
-    if (at.role === "Document") return true;
+    if (at.role === "Document" && /^[a-z][a-z0-9+.-]*:/i.test(at.value || "")) return true;
     if (Number.isInteger(at.parent_index) && !elements.has(at.parent_index)) return true; // 어디에 든 것인지 모르면 페이지로 본다
     at = elements.get(at.parent_index);
   }
@@ -40,7 +40,7 @@ const isLeaving = (snap) => [...(snap?.elements.values() || [])].some((element) 
 /** 묻는 창에 보일 글. 글의 순서를 뒤집어 보이게 하는 문자를 빼고, 아주 길면 앞뒤와 길이를 보인다 */
 const shown = (text) => {
   const plain = String(text).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "");
-  return plain.length > 4000 ? `${plain.slice(0, 3000)}\n… (가운데 줄임, 모두 ${plain.length.toLocaleString("ko")}자) …\n${plain.slice(-600)}` : plain;
+  return plain.length > 12_000 ? `${plain.slice(0, 11_000)}\n… (가운데 줄임, 모두 ${plain.length.toLocaleString("ko")}자) …\n${plain.slice(-600)}` : plain;
 };
 /** 읽기 쉽게 한글을 푼 주소. 풀어서 줄바꿈 같은 것이 나오면 풀지 않는다 */
 const addressOf = (url) => {
@@ -173,7 +173,7 @@ const namesakes = (snap, name, wish) => {
 };
 
 /** 어딘가로 보내거나 올려 달라는 부탁의 말 */
-const SENDING = /[가-힣][다라자냐]고 (좀 |꼭 |잘 )?(해|하|얘기|이야기)|톡 ?해|연락해|tell |let .{1,30} know|보내|보낼|답장|답해|답변|회신|전달|전송|발송|부쳐|부치|올려|올리|남겨|남기|알려|알리|말해|말하|물어|전해|한테|에게|께 |채팅|댓글|등록|게시|신청|제출|문자|메시지|초대|공유|안내|인사해|send|reply|post/i;
+const SENDING = /[가-힣][다라자냐]고 (좀 |꼭 |잘 )?(해|얘기해|이야기해|말해|전해) ?(줘|줄래|주(?!고)|라(?![고는])|둬|놔|[.!~]|$)|톡 ?해|연락해|tell |let .{1,30} know|보내|보낼|답장|답해|답변|회신|전달|전송|발송|부쳐|부치|올려|올리|남겨|남기|알려|알리|말해|말하|물어|전해|한테|에게|께 |채팅|댓글|등록|게시|신청|제출|문자|메시지|초대|공유|안내|인사해|send|reply|post/i;
 
 /**
  * 화면에서 로그인 양식을 찾는다: 사이트, 아이디 칸, 비밀번호 칸, 로그인 단추.
@@ -234,6 +234,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
   const sent = new Set();
   /** 입력 칸을 눌러 두었거나 Tab으로 옮긴 창. 칸을 정하지 않고 글을 넣어도 어디에 들어갈지 안다 */
   let placed = 0;
+  let touched = { id: 0, role: "" }; // 마지막으로 누른 것. 탭·방향키로 옮겨 가면 모르는 것이 된다
   let sends = 0;
   /** 이번 부탁에서 사용자가 허용해 밖으로 나갔을 수 있는 일의 수 */
   let left = 0;
@@ -514,7 +515,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       hasPassword: win ? !!snaps.get(win.id)?.hasPassword : false,
       sendByUser: win ? sendByUser(win) : false,
       tabbed: win ? tabbed.has(win.id) : false,
-      inField: win ? placed === win.id : false,
+      inField: win ? touched.id === win.id && /^(edit|combobox|document)$/i.test(touched.role) : false,
+      pressed: win && touched.id === win.id ? touched.role : "",
       leaving: win ? isLeaving(snaps.get(win.id)) : false,
     });
     if (verdict.verdict === "allow") {
@@ -891,6 +893,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
         return { ok: false, text: `하지 않았어요. '${clip(label, 40)}'은(는) 이미 ${on ? "켜져" : "꺼져"} 있어요. 누르면 반대로 바뀌어요. 이것이 부탁한 것이면 이미 그렇다고 답하고 끝내세요.` };
       }
       // 막대를 누르면 엉뚱한 값이 되거나 아무 일도 일어나지 않는다
+      if (hit && isSettings(win) && /^slider$/i.test(action.element.role || "")) strayed.add(`slider:${action.element.label}`);
       if (hit && isSettings(win) && /^slider$/i.test(action.element.role || "")) return { ok: false, text: `하지 않았어요. 막대는 누르지 않고 숫자를 넣어요: type_text에 window ${win.id}, element ${action.element.element_index}, text에 넣을 숫자만.` };
       // '야간 모드'(화면의 푸른빛을 줄이는 것)를 부탁했는데 '다크' 테마를 누르는 AI가 있다
       if (isSettings(win) && /야간 ?모드/.test(wish) && !/다크|어두운|검은/.test(wish) && /^(다크|어둡게|dark)$/i.test(label.trim()) && !strayed.has("night")) {
@@ -918,6 +921,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
         : await deliver("click", { ...base(win), ...spot, count: args.double ? 2 : 1 }, { front: !!args.front });
       if (!done.ok) return { text: `누르지 못했어요: ${done.text}` };
       stale(win);
+      touched = { id: win.id, role: action.element?.role || "자리" };
       placed = !args.right && (!action.element || /^(edit|combobox|document)$/i.test(action.element.role || "")) ? win.id : 0;
       // 오른쪽 단추는 메뉴를 연다. 다음 글자 키·Enter가 무엇을 고를지 알 수 없다
       if (args.right) tabbed.add(win.id);
@@ -940,6 +944,13 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       if (Number.isInteger(args.element)) {
         hit = pick(win, args.element);
         if (!hit) return { text: "그 번호가 없어요. look으로 다시 보세요." };
+      }
+      // 막대를 누르려다 돌아온 뒤 번호 없이 숫자만 넣는 AI가 있다. 막대가 하나거나 방금 누르려던 것이면 그것이다
+      if (!hit && isSettings(win) && /^-?\d+(\.\d+)?$/.test(text.trim())) {
+        const sliders = [...snaps.get(win.id).elements.values()].filter((element) => /^slider$/i.test(element.role || ""));
+        const aimed = sliders.filter((element) => strayed.has(`slider:${element.label}`));
+        const one = aimed.length === 1 ? aimed[0] : sliders.length === 1 ? sliders[0] : null;
+        if (one) hit = pick(win, one.element_index);
       }
       // 웹 양식처럼 칸이 여럿이면 어느 칸에 들어갈지 모른다. 바로 앞에서 칸을 눌렀으면 거기다
       if (!hit && placed !== win.id && BROWSERS.has(exeBase(win.app))) {
@@ -1023,6 +1034,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       else {
         stale(win);
         if (main === "tab") placed = win.id;
+        if (["tab", "up", "down", "escape"].includes(main) && !typed.get(win.id)?.fresh) touched = { id: 0, role: "" };
         if (main === "tab" || ["apps", "menu", "contextmenu", "f10"].includes(main) || mods.includes("alt")) tabbed.add(win.id);
       }
       log({ type: "press_keys", app: win.app, keys: [...main].length === 1 && !mods.length ? "글자" : keys.join("+") });
@@ -1273,6 +1285,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       tabbed.clear();
       sent.clear();
       placed = 0;
+      touched = { id: 0, role: "" };
     },
     /** 하던 부탁을 이어 갈 때 (AI 앱은 도구를 하나씩 따로 부른다) */
     resume(nextSignal) {

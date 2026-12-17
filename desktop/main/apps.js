@@ -85,8 +85,11 @@ const judgeApp = (name, tool, args = {}, { exists = fs.existsSync, made = () => 
   const target = args.path || args.project || "";
   if (app.saves.includes(tool.name)) {
     // 다른 이름으로 저장은 새 파일일 때만 그냥 한다. 도구에 없는 값을 붙이거나 같은 자리를 주면 덮어쓰기다
-    const nameOf = (value) => path.win32.basename(String(value || "")).toLowerCase();
-    if (args.save_as && tool.inputSchema?.properties?.save_as && nameOf(args.save_as) !== nameOf(target) && !(path.win32.isAbsolute(String(args.save_as)) && exists(args.save_as))) return { verdict: "allow" };
+    const { isAbsolute, resolve, dirname, basename } = path.win32;
+    const copy = String(args.save_as || "");
+    const full = isAbsolute(copy) ? resolve(copy) : isAbsolute(String(target)) ? resolve(dirname(String(target)), copy) : "";
+    const same = full && isAbsolute(String(target)) ? full.toLowerCase() === resolve(String(target)).toLowerCase() : basename(copy).toLowerCase() === basename(String(target)).toLowerCase();
+    if (copy && tool.inputSchema?.properties?.save_as && !same && !(full && exists(full))) return { verdict: "allow" };
     if (made(target) && !args.save_as) return { verdict: "allow" };
     // 새 파일을 만드는 것은 묻지 않는다
     if (name === "wenote" && path.isAbsolute(String(target)) && !exists(target)) return { verdict: "allow" };

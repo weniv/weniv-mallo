@@ -345,7 +345,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
    * 고른 요소는 번호로 고른 것과 똑같이 안전 검사를 지난다
    */
   const byName = (win, label) => {
-    const said = String(label || "").trim();
+    // 긴 이름은 화면 글에서 …로 줄여 보여 준다. 줄인 채로 불러도 알아듣는다
+    const said = String(label || "").trim().replace(/(…|\.{2,})$/, "").trim();
     const number = /^\[?(\d+)\]?(?=\s|$)/.exec(said)?.[1];
     // 계산기의 "1", 쪽 번호 "3"처럼 이름이 숫자인 것이 먼저다. "[3]"은 번호다
     const digits = /^\d+$/.test(said) && [...(snaps.get(win.id)?.elements.values() || [])].some((element) => (element.label || "").trim() === said && !/^(text|document|pane|group|window)$/i.test(element.role || ""));
@@ -835,6 +836,13 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       const action = { type: "click", win, element: hit ? hit.element : elementAt(win, args.x, args.y), label: args.label, double: !!args.double };
       action.folder = isFolder(snaps.get(win.id), action.element);
       const label = action.element?.label || args.label || "";
+      // 켜져 있는 것을 "켜 줘"라고 누르면 꺼진다
+      const on = action.element?.actions?.includes("toggle") && /^button$/i.test(action.element.role || "") ? action.element.selected : null;
+      const wants = /켜|켠/.test(wish) === /꺼|끄|끈/.test(wish) ? null : /켜|켠/.test(wish);
+      if (typeof on === "boolean" && on === wants && !strayed.has(`toggle:${label}`)) {
+        strayed.add(`toggle:${label}`);
+        return { ok: false, text: `하지 않았어요. '${clip(label, 40)}'은(는) 이미 ${on ? "켜져" : "꺼져"} 있어요. 누르면 반대로 바뀌어요. 이것이 부탁한 것이면 이미 그렇다고 답하고 끝내세요.` };
+      }
       const list = action.element && CHATS.test(exeBase(win.app)) && /^(listitem|dataitem|treeitem)$/i.test(action.element.role || "");
       if (list && args.double && UNREAD.test(wish)) return { ok: false, text: "하지 않았어요. 사용자가 읽음 표시가 나지 않게 해 달라고 했어요. 대화방을 열면 상대에게 읽음으로 바뀌어요. 목록 줄에 보이는 글만으로 답하고 끝내세요." };
       const twins = wish && action.element && CHATS.test(exeBase(win.app)) && /^(listitem|dataitem|treeitem)$/i.test(action.element.role || "") ? namesakes(snaps.get(win.id), rowName(action.element), wish) : [];

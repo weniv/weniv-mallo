@@ -813,8 +813,9 @@ test("이름이 숫자인 단추는 같은 번호의 다른 요소보다 먼저�
   const { desk, hand } = setup([calc], { answer: true });
   desk.begin(null, "계산해 줘");
   await desk.call("look", { window: 1 });
+  await desk.call("click", { window: 1, label: "백스페…" });
   for (const label of ["1", "[1]", "3"]) await desk.call("click", { window: 1, label });
-  assert.deepEqual(hand.acts().map(([, args]) => args.element_token.split(":")[1]), ["2", "1", "3"]);
+  assert.deepEqual(hand.acts().map(([, args]) => args.element_token.split(":")[1]), ["1", "2", "1", "3"]);
 });
 
 test("설정 앱: 켜짐과 꺼짐이 보이고, 숨은 '시스템' 메뉴와 헷갈리지 않으며, 막대에는 숫자를 넣는다", async () => {
@@ -844,4 +845,18 @@ test("부탁에 없던 지우기나 결제는 한 번 돌려보내고, 그래도
   assert.ok(stopped && /부탁에는 지우거나 닫아 달라는 말이 없었어요/.test(reason), reason);
   assert.ok((await press("이 상품 얼마인지 봐 줘", "바로 구매"))[0]);
   for (const [wish, label] of [["임시 파일 지워 줘", "삭제"], ["다운로드 폴더 정리해 줘", "휴지통"], ["귤 한 상자 주문해 줘", "바로 구매"], ["", "삭제"]]) assert.equal((await press(wish, label))[0], false, wish);
+});
+
+test("이미 켜진 것을 켜 달라고 했으면 누르지 않고 알려 준다", async () => {
+  const press = async (wish, selected) => {
+    const { desk, asked } = setup([{ id: 1, app: "ApplicationFrameHost.exe", title: "설정", elements: [{ role: "Button", label: "야간 모드", actions: ["toggle"], selected }] }], { answer: false });
+    desk.begin(null, wish);
+    await desk.call("look", { window: 1 });
+    const { text } = await desk.call("click", { window: 1, element: 0, label: "야간 모드" });
+    return asked.length ? "물음" : text;
+  };
+  assert.match(await press("야간 모드 켜 줘", true), /이미 켜져 있어요/);
+  assert.match(await press("야간 모드 좀 꺼 줘", false), /이미 꺼져 있어요/);
+  assert.equal(await press("야간 모드 켜 줘", false), "물음");
+  assert.equal(await press("블루투스 끄고 야간 모드 켜 줘", true), "물음");
 });

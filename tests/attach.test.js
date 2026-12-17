@@ -46,7 +46,7 @@ const setup = ({ answer = true, during = () => {}, room = {}, waitUntilFree, but
       return { content: [], structuredContent: {} };
     },
   };
-  const desk = createDesk({ hand, settleMs: 1, ...(waitUntilFree ? { waitUntilFree: () => waitUntilFree(calls) } : {}), readClipboard: () => clipboard, writeClipboard: (text) => { clipboard = text; }, ask: async (question) => { asked.push(question); during(win); return answer; } });
+  const desk = createDesk({ hand, settleMs: 1, ...(waitUntilFree ? { waitUntilFree: () => waitUntilFree(calls) } : {}), readClipboard: async () => clipboard, keepClipboard: async () => { const kept = clipboard; return async () => { clipboard = kept; }; }, ask: async (question) => { asked.push(question); during(win); return answer; } });
   return { desk, calls, asked, win, clipboard: () => clipboard, send: async (file) => { await desk.call("look", { window: 1 }); return desk.call("attach_file", { window: 1, path: file }); } };
 };
 
@@ -178,4 +178,18 @@ test("파일 고르기 창이 안 뜨면 앞에서 한 번 더 하고, 받지 �
   const refused = setup({ buttons: ["파일 첨부"], pickError: "파일 고르기 창이 그 파일을 받지 않았어요." });
   await refused.send(report);
   assert.equal(refused.calls.filter(([tool]) => tool === "click").length, 1);
+});
+
+test("클립보드에 있던 글·서식·그림을 돌려놓고, 되돌릴 수 없는 것이면 비운다", async () => {
+  const { keepClipboard } = require("../desktop/main/clipboard");
+  class Item { constructor(data) { this.data = data; this.types = Object.keys(data); } async getType(type) { return this.data[type]; } }
+  const fake = (data) => ({ held: [new Item(data)], async read() { return this.held; }, async write(items) { this.held = items; }, clear() { this.held = []; } });
+  const rich = fake({ "text/plain": "글", "text/html": "<b>글</b>", "image/png": "그림", "text/uri-list": "x" });
+  const back = await keepClipboard(rich, Item);
+  rich.held = [];
+  await back();
+  assert.deepEqual(rich.held.map((item) => item.data), [{ "text/plain": "글", "text/html": "<b>글</b>", "image/png": "그림" }]);
+  const files = fake({ "text/uri-list": "x" });
+  await (await keepClipboard(files, Item))();
+  assert.deepEqual(files.held, []);
 });

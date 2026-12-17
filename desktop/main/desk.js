@@ -132,7 +132,7 @@ const selectedNames = (snap) => {
   return files.length ? files : chosen(/^treeitem$/i);
 };
 
-const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null, skills = null, ask, readClipboard = () => "", writeClipboard = () => {}, reopen = async () => null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, limit = () => TREE_LIMIT, sees = () => true, settleMs = 450 }) => {
+const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null, skills = null, ask, readClipboard = async () => "", keepClipboard = async () => async () => {}, reopen = async () => null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, limit = () => TREE_LIMIT, sees = () => true, settleMs = 450 }) => {
   const windows = new Map();
   const snaps = new Map();
   /** AI가 마지막으로 본 창 전체 글 (찾기로 거른 것은 빼고). 무엇이 바뀌었는지 견줄 때 쓴다 */
@@ -329,7 +329,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     }
     if (win && kind === "file") rows.push({ name: "보낼 파일", value: [...(pickerFiles(win) || []), ...(action.double ? [action.element?.label || ""] : [])].filter(Boolean).join("\n") || "이름을 읽을 수 없어요" });
     if (action.keys) rows.push({ name: "누를 키", value: action.keys.join(" + ") });
-    if (kind === "paste") rows.push({ name: "붙여 넣을 글", value: clip(readClipboard() || "글이 아닌 것 (그림·파일 등)", 2000) });
+    if (kind === "paste") rows.push({ name: "붙여 넣을 글", value: clip(action.clipboard || "글이 아닌 것 (그림·파일 등)", 2000) });
     if (action.type === "click") {
       rows.push({ name: "누를 곳", value: action.element?.label || "이름을 읽을 수 없는 곳" });
       if (!action.element?.label && action.label) rows.push({ name: "AI의 설명", value: clip(action.label, 80) });
@@ -417,14 +417,14 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       }
     }
     const before = win ? stateOf(snaps.get(win.id)) : "";
-    const clipboard = verdict.kind === "paste" ? readClipboard() : "";
+    if (verdict.kind === "paste") action.clipboard = await readClipboard();
     const answer = await ask({ kind: verdict.kind, reason: `${leaving.note}${verdict.reason}`, rows: approvalRows(action, verdict.kind) });
     alive();
     log({ type: "ask", action: action.type, kind: verdict.kind, app: win?.app, answer: answer ? "허용" : "거절" });
     if (!answer) return { ok: false, refused: true, text: "사용자가 거절했어요. 같은 일을 다른 방법으로 다시 하지 말고, 거절했다고 짧게 말하고 끝내세요." };
     if (verdict.kind === "send") sends += 1;
     if (["send", "file", "unknown", "change"].includes(verdict.kind)) left += 1;
-    if (verdict.kind === "paste" && readClipboard() !== clipboard) return { ok: false, text: "묻는 사이에 클립보드가 바뀌어서 하지 않았어요." };
+    if (verdict.kind === "paste" && (await readClipboard()) !== action.clipboard) return { ok: false, text: "묻는 사이에 클립보드가 바뀌어서 하지 않았어요." };
     const problem = win ? await recheck(action, before) : null;
     if (!problem && verdict.kind === "type") mayType.add(place);
     return problem ? { ok: false, text: problem } : { ok: true };
@@ -496,7 +496,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     // 복사한 뒤에 기다리면 그사이 사용자가 복사한 다른 것이 붙을 수 있다. 먼저 기다리고, 복사와 붙이기는 잇달아 한다
     if (!(await waitUntilFree(signal))) return { ok: false, text: BUSY };
     alive();
-    const kept = readClipboard();
+    const putBack = await keepClipboard();
     const copied = await hand.call("copy_file", { path: file });
     if (copied.isError) return { ok: false, text: clip(textOf(copied), 200) };
     try {
@@ -504,8 +504,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       await sleep(settleMs * 3);
       return done;
     } finally {
-      // 사용자가 복사해 둔 글을 돌려놓는다. 보낸 파일이 클립보드에 남지 않게 한다
-      writeClipboard(kept);
+      // 사용자가 복사해 둔 것을 돌려놓는다. 보낸 파일이 클립보드에 남지 않게 한다
+      await putBack();
     }
   };
 

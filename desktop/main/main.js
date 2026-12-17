@@ -8,7 +8,7 @@ const os = require("node:os");
 const { execFile } = require("node:child_process");
 const path = require("node:path");
 const fs = require("node:fs");
-const { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell } = require("electron");
+const { app, BrowserWindow, ClipboardItem, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell } = require("electron");
 
 // 시험할 때 실제 설정을 건드리지 않게 다른 폴더를 쓴다
 if (process.env.MALLO_USER_DATA) app.setPath("userData", process.env.MALLO_USER_DATA);
@@ -21,6 +21,7 @@ const { createApps } = require("./apps");
 const { wordAsk } = require("./asks");
 const { startBridge } = require("./bridge");
 const { createChatGPT, USAGE_URL } = require("./ai/chatgpt");
+const { keepClipboard } = require("./clipboard");
 const { createChatGPTAuth } = require("./ai/chatgptAuth");
 const { createClaude, MODELS: CLAUDE_MODELS } = require("./ai/claude");
 const { createLocal } = require("./ai/local");
@@ -293,7 +294,7 @@ function start() {
   };
 
   let used = []; // 지금 부탁에서 AI가 읽은 위키 쪽 (답 아래에 보여 준다)
-  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), writeClipboard: (text) => (text ? clipboard.writeText(text) : clipboard.clear()), reopen, hints: hints(), logins, apps: family, skills, wiki: { on: () => settings.get("remember"), index: wiki.index, read: (title) => {
+  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), keepClipboard: () => keepClipboard(clipboard, ClipboardItem), reopen, hints: hints(), logins, apps: family, skills, wiki: { on: () => settings.get("remember"), index: wiki.index, read: (title) => {
     const text = wiki.read(title);
     if (text !== null && !used.includes(title)) used.push(title);
     return text;

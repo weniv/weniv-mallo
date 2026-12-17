@@ -187,7 +187,7 @@ test("인증번호처럼 비밀번호 표시가 없는 비밀 값도 AI에게 �
 
 test("붙여 넣기 전에 클립보드의 글을 보여 준다", async () => {
   let clipboard = "계좌 이체 명령";
-  const { hand, desk, asked } = setup([{ id: 1, app: "Notepad.exe", title: "메모장", elements: [{ role: "Document", label: "", value: "" }] }], { desk: { readClipboard: () => clipboard }, answer: () => { clipboard = "바뀐 글"; return true; } });
+  const { hand, desk, asked } = setup([{ id: 1, app: "Notepad.exe", title: "메모장", elements: [{ role: "Document", label: "", value: "" }] }], { desk: { readClipboard: async () => clipboard }, answer: () => { clipboard = "바뀐 글"; return true; } });
   await desk.call("look", { window: 1 });
   const result = await desk.call("press_keys", { window: 1, keys: ["ctrl", "v"] });
   assert.equal(asked[0].rows.find((row) => row.name === "붙여 넣을 글").value, "계좌 이체 명령");

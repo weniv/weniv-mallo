@@ -8,6 +8,7 @@ const last = (text) => text.trim().split(/\n+|(?<=[.!?~])\s+/).pop() || "";
 
 /** 할 수 있는 일인데 해 보지도 않고 못 한다고 하는 답 */
 const CANNOT = /(수 ?(가 |는 )?없|제공하지 ?(못|않)|불가능|도와드릴 수 없|도와드리기 어렵|지원하지 않|직접 (열어|보내|하셔))/;
+const CANNOT_EN = /(don['’]t|do not|no) (currently )?have (direct )?(access|the ability)|\b(unable|not able) to (access|check|open|see|view|control|send)|\bcan(no|['’])t (directly )?(access|check|open|see|view|control|send)/i;
 const CAN = "너는 이 컴퓨터를 도구로 직접 움직일 수 있다. 할 수 있는 일이면 지금 list_windows부터 불러서 하고, 정말 할 수 없는 일이면 그 까닭만 짧게 답한다.";
 
 /** 여는 일·찾는 일은 물을 것이 없다. 무엇을 고를지 묻거나 다 하고 더 할지 묻는 말은 그대로 둔다 */
@@ -64,6 +65,7 @@ const createCoach = (request) => {
    */
   return ({ text, steps, calls, acts, wrote, left }) => {
     const short = text.length < 160;
+    if (!calls && again < 2 && text.length < 500 && CANNOT_EN.test(text) && !SECRET.test(request + text)) return retry(CAN);
     if (!calls && again < 2 && (short || isOrder(request)) && text.length < 500 && CANNOT.test(text) && !TALK.test(request) && !SECRET.test(request + text)) return retry(CAN);
     if (again < 2) {
       const end = last(text);

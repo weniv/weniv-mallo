@@ -92,3 +92,10 @@ test("여럿을 부탁했는데 하나만 하고 물으면 이어서 하게 한�
   assert.match(see("메일함에 온 메일 중에 작성해야 할 문서들 작성해 줘", text).again, /전부다/);
   assert.equal(see("하늘상사 보고서 작성해 줘", text), null);
 });
+
+test("영어로 못 한다고만 해도 한 번 해 보게 한다", () => {
+  const none = { steps: 0, calls: 0, acts: 0, wrote: false };
+  const text = "I don't have access to your personal calendar or any scheduling information. To check your calendar, you would need to open your calendar application.";
+  assert.match(see("What is on my calendar this afternoon?", text, none).again, /list_windows/);
+  assert.equal(see("What is on my calendar this afternoon?", "You have a visit to Haneul at 3 PM.", { ...none, calls: 3 }), null);
+});

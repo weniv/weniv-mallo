@@ -168,3 +168,14 @@ test("설정 파일에 모르는 AI 이름이 있으면 기본값으로 시작�
   settings.set({ ai: "local" });
   assert.equal(settings.get("ai"), "local");
 });
+
+test("이름 뒤에 '메일 열기'를 붙여 불러도 그 줄을 누르고, 찾기로 거른 화면이면 그렇다고 알린다", async () => {
+  const { desk, did } = setup([{ id: 1, app: "outlook.exe", title: "받은 편지함", elements: [{ role: "DataItem", label: "정하늘, 공사 결과보고서 부탁드립니다, 오후 1:20" }, { role: "DataItem", label: "박서연, 거래처 방문 일정 확인 요청" }, { role: "Button", label: "사진 열기" }] }]);
+  desk.begin(null, "메일 읽어 줘");
+  assert.match((await desk.call("look", { window: 1, query: "요청" })).text, /'요청'이\(가\) 든 줄만 보인 것/);
+  await desk.call("look", { window: 1 });
+  await desk.call("click", { window: 1, label: "정하늘 메일 열기" });
+  assert.match(did[0][1].element_token, /:0$/);
+  await desk.call("click", { window: 1, label: "사진 열기" });
+  assert.match(did[1][1].element_token, /:2$/);
+});

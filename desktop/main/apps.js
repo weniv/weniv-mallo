@@ -102,7 +102,13 @@ const isHollow = (tool, args = {}) => {
   const sheets = Array.isArray(args.sheets) && args.sheets.length ? args.sheets : [{ values: args.values || args.rows }];
   return sheets.every((sheet) => !sheet?.formulas?.length && (!Array.isArray(sheet?.values) || sheet.values.length < 2));
 };
+/** "[여기에 내용을 작성해 주세요]"처럼 빈 자리를 남긴 문서 */
+const isDraft = (tool, args = {}) => /^create_(document|note)$|^write_note$/.test(tool) && /[[(<{]\s*(여기에|이곳에)[^\])>}\n]{0,60}[\])>}]|[[(][^\])\n]{0,40}(작성|입력|기입|기재|추가|확인)(해|하여)\s?주세요[^\])\n]{0,10}[\])]/.test(String(args.markdown || args.content || ""));
+const DRAFT = "만들지 않았어요. 글에 '여기에 작성해 주세요' 같은 빈 자리가 남아 있어요. 부탁한 사람의 메일이나 대화방을 열어 적힌 사실을 모두 읽고 그것으로 채워 다시 부르세요. 문서가 필요 없는 부탁(일정 확인 등)이면 만들지 마세요. 빈 양식을 부탁받은 것이면 똑같이 한 번 더 부르세요.";
 const HOLLOW = "만들지 않았어요. 표에 머리줄만 있거나 아무것도 없어요. 사용자가 말한 값을 한 줄씩 모두 넣어 다시 부르세요. 빈 양식을 만들어 달라는 부탁이었으면 똑같이 한 번 더 부르세요.";
+
+/** 다 만들지 않은 글이나 표면 돌려보낼 때 할 말, 괜찮으면 빈 글 */
+const unfinishedOf = (tool, args) => (isHollow(tool, args) ? HOLLOW : isDraft(tool, args) ? DRAFT : "");
 
 /** 켜 둔 앱 연결 하나 (JSON-RPC, 한 줄에 하나) */
 const connect = ({ file, args, env, spawn }) => {
@@ -320,9 +326,10 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
         args.markdown = args.title;
         args.title = args.title.trim().split("\n")[0].replace(/^#+\s*/, "").trim();
       }
-      if (isHollow(toolName, args) && !hollow) {
+      const unfinished = unfinishedOf(toolName, args);
+      if (unfinished && !hollow) {
         hollow = true;
-        return { text: HOLLOW, error: true };
+        return { text: unfinished, error: true };
       }
       hollow = false;
       const target = args.path || args.project;
@@ -378,4 +385,4 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
   };
 };
 
-module.exports = { createApps, judgeApp, isHollow, HOLLOW, guideOf, APPS, NAMES };
+module.exports = { createApps, judgeApp, isHollow, isDraft, unfinishedOf, guideOf, APPS, NAMES };

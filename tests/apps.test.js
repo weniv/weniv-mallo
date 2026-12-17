@@ -206,3 +206,10 @@ test("값 없이 머리줄만 있는 표는 한 번 돌려보내고, 또 부르�
   assert.match((await apps.tools.use_app({ app: "wedocs", tool: "create_workbook", args })).text, /만들지 않았어요/);
   assert.match((await apps.tools.use_app({ app: "wedocs", tool: "create_workbook", args })).text, /^create_workbook/);
 });
+
+test("빈 자리를 남긴 문서를 알아본다", () => {
+  const { isDraft } = require("../desktop/main/apps");
+  for (const markdown of ["# 보고서\n\n[여기에 보고서 내용을 작성해주세요]", "## 결론\n(내용을 입력해 주세요)", "{여기에 이름}"]) assert.equal(isDraft("create_document", { markdown }), true, markdown);
+  for (const markdown of ["# 보고서\n11월 3일부터 21일까지", "- [x] 확인", "[제주](https://jeju.go.kr) 여기에 있습니다", "회신해 주세요. (문의: 02-123-4567)"]) assert.equal(isDraft("create_document", { markdown }), false, markdown);
+  assert.equal(isDraft("read_document", { markdown: "[여기에 적기]" }), false);
+});

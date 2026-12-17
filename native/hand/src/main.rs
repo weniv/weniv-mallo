@@ -62,6 +62,111 @@ mod files {
     }
 }
 
+/// Windows의 '파일 고르기' 창에 파일 하나를 넣고 연다. 앞으로 가져오거나 클립보드를 쓰지 않는다.
+/// 주인 창을 적지 않는 프로그램(카카오톡)이 있어, 부르는 쪽은 단추를 누르기 전에 열린 창이 없는지 open으로 먼저 본다
+mod picker {
+    use std::ffi::{c_void, OsStr};
+    use std::os::windows::ffi::OsStrExt;
+    use std::time::{Duration, Instant};
+
+    type Hwnd = *mut c_void;
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowExW(parent: Hwnd, after: Hwnd, class: *const u16, title: *const u16) -> Hwnd;
+        fn GetWindow(window: Hwnd, which: u32) -> Hwnd;
+        fn GetWindowThreadProcessId(window: Hwnd, pid: *mut u32) -> u32;
+        fn GetDlgItem(dialog: Hwnd, id: i32) -> Hwnd;
+        fn IsWindow(window: Hwnd) -> i32;
+        fn IsWindowVisible(window: Hwnd) -> i32;
+        fn IsWindowEnabled(window: Hwnd) -> i32;
+        fn PostMessageW(window: Hwnd, message: u32, wparam: usize, lparam: isize) -> i32;
+        fn SendMessageTimeoutW(window: Hwnd, message: u32, wparam: usize, lparam: isize, flags: u32, ms: u32, result: *mut usize) -> isize;
+    }
+    const GW_OWNER: u32 = 4;
+    const WM_SETTEXT: u32 = 0x000C;
+    const WM_GETTEXT: u32 = 0x000D;
+    const WM_COMMAND: u32 = 0x0111;
+    const SMTO_ABORTIFHUNG: u32 = 2;
+    const OK: usize = 1;
+    const CANCEL: usize = 2;
+
+    fn wide(text: &str) -> Vec<u16> {
+        OsStr::new(text).encode_wide().chain([0]).collect()
+    }
+    fn wait<T>(ms: u64, mut look: impl FnMut() -> Option<T>) -> Option<T> {
+        let end = Instant::now() + Duration::from_millis(ms);
+        loop {
+            if let Some(found) = look() {
+                return Some(found);
+            }
+            if Instant::now() > end {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(80));
+        }
+    }
+    /// 부른 창이 띄운 대화 상자와 그 안의 파일 이름 칸. 주인 창이 적혀 있으면 부른 창이어야 하고(크롬은 다른 프로세스로 띄운다),
+    /// 적혀 있지 않으면 같은 프로그램이 띄운 것이어야 한다
+    unsafe fn find(pid: u32, window: Hwnd) -> Option<(Hwnd, Hwnd)> {
+        let none = std::ptr::null_mut();
+        let class = wide("#32770");
+        let mut dialog = FindWindowExW(none, none, class.as_ptr(), std::ptr::null());
+        while !dialog.is_null() {
+            let mut of = 0u32;
+            GetWindowThreadProcessId(dialog, &mut of);
+            let owner = GetWindow(dialog, GW_OWNER);
+            let ours = if owner.is_null() { of == pid } else { owner == window };
+            if ours && IsWindowVisible(dialog) != 0 && !GetDlgItem(dialog, OK as i32).is_null() {
+                let mut at = dialog;
+                for name in ["ComboBoxEx32", "ComboBox", "Edit"] {
+                    at = if at.is_null() { at } else { FindWindowExW(at, none, wide(name).as_ptr(), std::ptr::null()) };
+                }
+                if !at.is_null() {
+                    return Some((dialog, at));
+                }
+            }
+            dialog = FindWindowExW(none, dialog, class.as_ptr(), std::ptr::null());
+        }
+        None
+    }
+    unsafe fn send(window: Hwnd, message: u32, wparam: usize, lparam: isize) -> bool {
+        let mut result = 0usize;
+        SendMessageTimeoutW(window, message, wparam, lparam, SMTO_ABORTIFHUNG, 3000, &mut result) != 0
+    }
+
+    pub fn open(pid: u32, window: i64) -> bool {
+        unsafe { find(pid, window as isize as Hwnd).is_some() }
+    }
+
+    pub fn pick(pid: u32, window: i64, path: &str, ms: u64) -> Result<(), String> {
+        unsafe {
+            let window = window as isize as Hwnd;
+            let (dialog, edit) = wait(ms, || find(pid, window)).ok_or("파일 고르기 창이 뜨지 않았어요.")?;
+            std::thread::sleep(Duration::from_millis(250));
+            let close = || PostMessageW(dialog, WM_COMMAND, CANCEL, 0);
+            let text = wide(path);
+            // 넣은 글을 다시 읽어 같을 때만 연다
+            let mut seen = vec![0u16; text.len() + 8];
+            let same = send(edit, WM_SETTEXT, 0, text.as_ptr() as isize)
+                && send(edit, WM_GETTEXT, seen.len(), seen.as_mut_ptr() as isize)
+                && seen[..text.len()] == text[..];
+            if !same {
+                close();
+                return Err("파일 이름을 넣지 못했어요.".into());
+            }
+            PostMessageW(dialog, WM_COMMAND, OK, GetDlgItem(dialog, OK as i32) as isize);
+            // 파일이 없다는 알림이 뜨면 파일 고르기 창이 잠긴 채 남는다
+            if wait(8000, || (IsWindow(dialog) == 0 || IsWindowVisible(dialog) == 0).then_some(())).is_some() {
+                return Ok(());
+            }
+            if IsWindowEnabled(dialog) != 0 {
+                close();
+            }
+            Err("파일 고르기 창이 그 파일을 받지 않았어요. 창이 남아 있으면 사용자가 닫아야 해요.".into())
+        }
+    }
+}
+
 fn say(out: &Mutex<std::io::Stdout>, value: Value) {
     let mut out = out.lock().unwrap();
     let _ = writeln!(out, "{value}");
@@ -93,6 +198,20 @@ fn main() {
             let done = files::copy(args["path"].as_str().unwrap_or_default());
             let text = done.as_ref().err().cloned().unwrap_or_default();
             say(&out, json!({"id": id, "result": {"isError": done.is_err(), "content": [{"type": "text", "text": text}]}}));
+            continue;
+        }
+        let pid = args["pid"].as_u64().unwrap_or(0) as u32;
+        if tool == "picker_open" {
+            say(&out, json!({"id": id, "result": {"open": picker::open(pid, args["window_id"].as_i64().unwrap_or(0))}}));
+            continue;
+        }
+        if tool == "pick_file" {
+            let out = out.clone();
+            std::thread::spawn(move || {
+                let done = picker::pick(pid, args["window_id"].as_i64().unwrap_or(0), args["path"].as_str().unwrap_or_default(), args["wait_ms"].as_u64().unwrap_or(8000));
+                let text = done.as_ref().err().cloned().unwrap_or_default();
+                say(&out, json!({"id": id, "result": {"isError": done.is_err(), "content": [{"type": "text", "text": text}]}}));
+            });
             continue;
         }
         let (registry, out) = (registry.clone(), out.clone());

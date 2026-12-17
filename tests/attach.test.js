@@ -15,17 +15,34 @@ test.after(() => fs.rmSync(folder, { recursive: true, force: true }));
 const report = path.join(folder, "결과보고서.hwpx");
 fs.writeFileSync(report, "문서");
 
-const setup = ({ answer = true, during = () => {}, room = {}, waitUntilFree } = {}) => {
+const setup = ({ answer = true, during = () => {}, room = {}, waitUntilFree, buttons = [], popup = null, pickError = "", openPicker = false } = {}) => {
   const win = { id: 1, app: "KakaoTalk.exe", title: "김하나", value: "", ...room };
   const calls = [];
   const asked = [];
   let clipboard = "복사해 둔 글";
+  /** 카카오톡처럼: 파일을 고르면 작은 확인 창이 뜨고, 그 창의 전송을 눌러야 대화방에 파일이 보인다 */
+  let chosen = "";
+  let sent = "";
+  const spot = { x: 0, y: 0, w: 10, h: 10 };
+  const list = () => [{ window_id: 1, pid: 10, app_name: win.app, title: win.title, is_on_screen: true, bounds: { x: 0, y: 0, width: 500, height: 700 } }, ...(chosen && popup && !sent ? [{ window_id: 2, pid: 10, app_name: win.app, title: "파일 전송", is_on_screen: true, bounds: { x: 0, y: 0, width: 300, height: 200 } }] : [])];
+  const room1 = () => [{ element_index: 0, role: "Edit", label: "메시지 입력", value: win.value, frame: spot }, ...buttons.map((label, i) => ({ element_index: i + 1, role: "Button", label, frame: { ...spot, x: 50 * (i + 1) } })), ...(sent ? [{ element_index: 90, role: "Text", label: sent, frame: spot }] : [])];
   const hand = {
     async call(tool, args) {
-      if (tool === "list_windows") return { structuredContent: { windows: [{ window_id: 1, pid: 10, app_name: win.app, title: win.title, is_on_screen: true, bounds: { x: 0, y: 0, width: 500, height: 700 } }] } };
-      if (tool === "get_window_state") return { structuredContent: { snapshot_id: "s", elements: [{ element_index: 0, role: "Edit", label: "메시지 입력", value: win.value, frame: { x: 0, y: 0, w: 10, h: 10 } }], tree_markdown: `- [0] Edit "메시지 입력" [value="${win.value}"]` } };
+      if (tool === "list_windows") return { structuredContent: { windows: list() } };
+      if (tool === "get_window_state") {
+        const elements = args.window_id === 1 ? room1() : popup(path.basename(chosen)).map(([role, label], i) => ({ element_index: i, role, label, frame: spot }));
+        return { structuredContent: { snapshot_id: `s${args.window_id}`, elements, tree_markdown: elements.map((e) => `- [${e.element_index}] ${e.role} "${e.label}"`).join("\n") } };
+      }
+      if (tool === "picker_open") return { open: openPicker };
       calls.push([tool, args]);
       if (tool === "copy_file") clipboard = "";
+      if (tool === "hotkey") sent = path.basename(calls.at(-2)[1].path);
+      if (tool === "pick_file") {
+        if (pickError) return { isError: true, content: [{ type: "text", text: pickError }] };
+        chosen = args.path;
+        if (!popup) sent = path.basename(chosen);
+      }
+      if (tool === "click" && args.window_id === 2) sent = path.basename(chosen);
       return { content: [], structuredContent: {} };
     },
   };
@@ -43,7 +60,7 @@ test("받는 곳과 파일을 보여 주고 묻고, 허용하면 붙인 뒤 클�
   assert.equal(calls[0][1].path, report);
   assert.deepEqual(calls[1][1].keys, ["ctrl", "v"]);
   assert.equal(clipboard(), "복사해 둔 글");
-  assert.match(result.text, /파일을 붙였어요/);
+  assert.match(result.text, /화면에서 확인했어요/);
 });
 
 test("거절하면 클립보드도 손도 움직이지 않는다", onWindows, async () => {
@@ -112,4 +129,53 @@ test("사용자의 손이 비기를 먼저 기다리고, 복사와 붙이기 사
   assert.match((await busy.send(report)).text, /마우스를 쓰고 있어서/);
   assert.deepEqual(busy.calls, []);
   assert.equal(busy.clipboard(), "복사해 둔 글");
+});
+
+const kakao = (name) => [["Window", "파일 전송"], ["ListItem", `${name}, 39KB`], ["Button", "1개 전송"]];
+const files = (calls) => calls.map(([tool, args]) => (tool === "click" ? `click ${args.window_id}` : tool));
+
+test("파일 단추가 있으면 파일 고르기 창으로 넣고, 다시 묻는 창은 한 번 더 묻지 않고 누른다", onWindows, async () => {
+  const { send, calls, asked, clipboard } = setup({ buttons: ["이모티콘", "파일 전송", "전송"], popup: kakao });
+  const result = await send(report);
+  assert.equal(asked.length, 1);
+  assert.deepEqual(files(calls), ["click 1", "pick_file", "click 2"]);
+  assert.deepEqual([calls[1][1].pid, calls[1][1].window_id, calls[1][1].path], [10, 1, report]);
+  assert.equal(clipboard(), "복사해 둔 글");
+  assert.match(result.text, /화면에서 확인했어요/);
+});
+
+test("다시 묻는 창에 다른 파일이 있거나 여러 개면 누르지 않고, 보냈다고 하지 않는다", onWindows, async () => {
+  for (const popup of [() => [["ListItem", "통장.pdf, 1KB"], ["Button", "1개 전송"]], (name) => [["ListItem", name], ["ListItem", "통장.pdf"], ["Button", "2개 전송"]]]) {
+    const { send, calls } = setup({ buttons: ["파일 전송"], popup });
+    assert.match((await send(report)).text, /확인하지 못했어요/);
+    assert.deepEqual(files(calls), ["click 1", "pick_file"]);
+  }
+});
+
+test("거절하거나 파일 고르기 창이 이미 떠 있으면 단추를 누르지 않는다", onWindows, async () => {
+  const no = setup({ buttons: ["파일 전송"], popup: kakao, answer: false });
+  assert.equal((await no.send(report)).refused, true);
+  assert.deepEqual(no.calls, []);
+  const busy = setup({ buttons: ["파일 전송"], popup: kakao, openPicker: true });
+  assert.match((await busy.send(report)).text, /이미 떠 있어요/);
+  assert.deepEqual(busy.calls, []);
+});
+
+test("파일 단추가 여럿이면 고르게 하고, 파일 단추가 아닌 번호는 누르지 않는다", onWindows, async () => {
+  const { desk, calls, asked } = setup({ buttons: ["파일 첨부", "결제", "파일 첨부"] });
+  await desk.call("look", { window: 1 });
+  assert.match((await desk.call("attach_file", { window: 1, path: report })).text, /\[1\] 파일 첨부, \[3\] 파일 첨부/);
+  assert.match((await desk.call("attach_file", { window: 1, path: report, button: 2 })).text, /단추가 아니에요/);
+  assert.equal(asked.length, 0);
+  assert.match((await desk.call("attach_file", { window: 1, path: report, button: 3 })).text, /화면에서 확인했어요/);
+  assert.equal(calls[0][1].element_token, "s1:3");
+});
+
+test("파일 고르기 창이 안 뜨면 앞에서 한 번 더 하고, 받지 않으면 되풀이하지 않는다", onWindows, async () => {
+  const none = setup({ buttons: ["파일 첨부"], pickError: "파일 고르기 창이 뜨지 않았어요." });
+  assert.match((await none.send(report)).text, /붙이지 못했어요/);
+  assert.equal(none.calls.filter(([tool]) => tool === "click").length, 2);
+  const refused = setup({ buttons: ["파일 첨부"], pickError: "파일 고르기 창이 그 파일을 받지 않았어요." });
+  await refused.send(report);
+  assert.equal(refused.calls.filter(([tool]) => tool === "click").length, 1);
 });

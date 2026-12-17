@@ -5,6 +5,7 @@
 // 밖으로 보내는 곳은 사용자가 고른 AI뿐이고(net.js), 설정·열쇠·기록은 이 컴퓨터에만 둔다(store.js).
 // 휴대폰에서 쓰기를 켰을 때만 내 휴대폰과 주고받는 잠긴 봉투가 중계 서버를 지나간다(phone.js). 서버는 열지 못한다.
 const os = require("node:os");
+const { execFile } = require("node:child_process");
 const path = require("node:path");
 const fs = require("node:fs");
 const { app, BrowserWindow, Menu, Tray, clipboard, globalShortcut, ipcMain, nativeImage, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell } = require("electron");
@@ -209,7 +210,13 @@ function start() {
     if (panel && !panel.isDestroyed()) panel.setIgnoreMouseEvents(active);
   };
   const ownPids = () => [process.pid, hand.pid(), ...app.getAppMetrics().map((item) => item.pid)].filter(Boolean);
-  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), writeClipboard: (text) => (text ? clipboard.writeText(text) : clipboard.clear()), hints: hints(), logins, apps: family, ask, ownPids, waitUntilFree, onFront, onStep: setStep, log: log.add });
+  /** 켜져 있는 프로그램이면 사용자가 두 번 누른 것처럼 연다. 꺼져 있으면 null (손이 뒤에서 연다) */
+  const reopen = async (file) => {
+    const list = await new Promise((done) => execFile(path.join(process.env.SystemRoot || "C:/Windows", "System32/tasklist.exe"), ["/FI", `IMAGENAME eq ${path.basename(file)}`, "/FO", "CSV", "/NH"], { windowsHide: true }, (error, text) => done(error ? "" : text)));
+    return list.toLowerCase().includes(`"${path.basename(file).toLowerCase()}"`) ? { problem: await shell.openPath(file) } : null;
+  };
+
+  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), writeClipboard: (text) => (text ? clipboard.writeText(text) : clipboard.clear()), reopen, hints: hints(), logins, apps: family, ask, ownPids, waitUntilFree, onFront, onStep: setStep, log: log.add });
 
   const createConversation = (options) => {
     if (settings.get("ai") === "claude") return claude.createConversation({ ...options, model: () => settings.get("claudeModel") });

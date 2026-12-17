@@ -77,6 +77,18 @@ test("읽기와 새로 만들기는 바로 하고, 원래 파일에 저장은 �
   assert.deepEqual(asked[0].rows.map((row) => row.value), ["wedocs", "문서 저장", "a.hwpx"]);
 });
 
+test("mallo가 새로 만든 문서는 경로로 부르든 탭 번호로 부르든 묻지 않고 저장하고, 다른 탭은 묻는다", async (t) => {
+  const { apps, asked } = setup(t, { answers: [false, false, false] });
+  const save = (target) => apps.tools.use_app({ app: "wedocs", tool: "save_document", args: { path: target } });
+  await save("tab:3");
+  assert.equal(asked.length, 1);
+  await apps.tools.use_app({ app: "wedocs", tool: "create_document", args: { title: "새 보고서" } });
+  for (const target of ["tab:3", "C:\\문서\\새 보고서.hwpx"]) assert.match((await save(target)).text, /^save_document/);
+  assert.equal(asked.length, 1);
+  for (const target of ["tab:2", "tab:4"]) assert.equal((await save(target)).refused, true);
+  assert.deepEqual(asked.slice(1).map((question) => question.rows.at(-1).value), ["C:\\문서\\계약서.hwpx", "tab:4"]);
+});
+
 test("없는 도구·없는 앱은 알려 준다", async (t) => {
   const { apps } = setup(t);
   assert.equal((await apps.tools.use_app({ app: "wedocs", tool: "nope" })).error, true);

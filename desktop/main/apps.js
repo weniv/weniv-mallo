@@ -10,8 +10,19 @@ const { onLines } = require("./lines");
 const { checkUrl } = require("./safety");
 const INSTALLERS = require("./installers.json");
 
+/** 새로 쓰는 문서가 글과 표만 있는 수수한 모양으로 끝나지 않게, 앱의 꾸밈 도구를 쓰는 차례를 알려 준다 */
+const DOCUMENT_TIP = `[보고서·계획서·제안서·이력서를 새로 쓸 때]
+사용자가 바로 낼 수 있는 서식까지 갖춘다. 글과 표만 넣고 끝내지 않는다. 스킬은 무엇을 쓸지, 이 차례는 어떤 모양으로 넣을지를 정한다.
+1. create_document로 큰 제목 없이 본문과 표를 만들고, 나머지는 insert_design·insert_chart로 넣는다.
+2. 맨 위: insert_design title(제목, 부제, 날짜·부서). 보고서는 그 아래에 summary(요약 2~3줄)를 넣고, 보여 줄 숫자가 셋 이상이면 numbers로 2~4개.
+3. 큰 제목은 글로 쓰지 말고 insert_design heading(number에 Ⅰ, Ⅱ, Ⅲ). 번호 칸은 set_table_cells로 배경 #1F3F7A, 번호 글자는 format_text로 #FFFFFF. 색은 이 남색 하나만 쓴다.
+4. 항목과 값은 네 칸 표(항목·값·항목·값)로 줄이고, 항목 칸과 머리 줄은 배경 #E8EEFA에 굵게. 견줄 숫자가 셋 이상이면 insert_chart barh(너비 120mm, 가운데). 앞으로 할 일은 steps.
+5. 자료에 없는 값은 ○○로 두되, ○○만 남는 줄이나 장은 넣지 않고 답에 알린다.
+6. 저장하기 전에 read_document나 check_document로 차례와 빈 줄을 본다. 공문에는 이 꾸밈을 쓰지 않는다.`;
+const DOCUMENT_NEXT = "[다음 할 일] 낼 문서(보고서·계획서·제안서·이력서)면 아직 글뿐이에요. 저장하기 전에 app_tools가 알려 준 차례대로 insert_design(title, summary, numbers, 큰 제목마다 heading)과 insert_chart로 서식을 갖추고, 꾸밈과 겹치는 글 제목은 지우세요. 공문·메모면 그대로 두세요.";
+
 const APPS = {
-  wedocs: { what: "한글(HWPX·HWP)·Word 문서", folder: "wenote-kodocs", live: ["delete_blocks", "delete_table_rows", "delete_picture"], saves: ["save_document"] },
+  wedocs: { what: "한글(HWPX·HWP)·Word 문서", folder: "wenote-kodocs", live: ["delete_blocks", "delete_table_rows", "delete_picture"], saves: ["save_document"], tabs: "get_open_documents", tip: DOCUMENT_TIP, next: DOCUMENT_NEXT },
   wesheet: { what: "엑셀(xlsx)·CSV 표", folder: "wenote-sheet", live: ["clear_range", "delete_rows", "delete_columns", "delete_sheet", "edit_object"], saves: ["save_workbook"] },
   wepdf: { what: "PDF 합치기·나누기·고치기", folder: "wenote-pdf", live: [], saves: [] },
   wecut: { what: "영상 컷 편집·자막", folder: "wenote-video", live: ["cut", "remove_silence", "remove_stills", "delete_subtitles", "remove_overlays"], saves: ["save_project"] },
@@ -138,6 +149,14 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
   /** 이번에 켠 동안 mallo가 새로 만든 파일. 덮어쓸 원래 내용이 없으니 저장할 때 묻지 않는다 */
   const made = new Set();
   const keyOf = (file) => (path.isAbsolute(String(file || "")) ? path.normalize(String(file)).toLowerCase() : "");
+  /** "tab:번호"로 부른 문서가 지금 어느 파일인지 앱에 묻는다. 앱을 다시 켜면 같은 번호가 다른 문서일 수 있어 외워 두지 않는다 */
+  const fileOf = async (name, entry, target, signal) => {
+    const tab = /^tab:\d+$/i.exec(String(target || "").trim())?.[0].toLowerCase();
+    if (!tab || !APPS[name].tabs) return target;
+    const result = await entry.link.request("tools/call", { name: APPS[name].tabs, arguments: {} }, { timeout: CALL_TIMEOUT, signal });
+    const lines = (result.content || []).map((item) => item.text || "").join("\n").split("\n");
+    return lines.map((line) => /^- (?:\[[^\]]*\] )?([a-z]:\\.+) \((tab:\d+)\)( \([^()]*\))?$/i.exec(line)).find((hit) => hit?.[2].toLowerCase() === tab)?.[1] || "";
+  };
   const exeOf = (name) => path.join(programs, APPS[name].folder, `${name}.exe`);
   const installed = (name) => fs.existsSync(exeOf(name));
   const list = () => NAMES.map((name) => ({ name, what: APPS[name].what, installed: installed(name), size: installers[name]?.size || 0 }));
@@ -238,31 +257,33 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
       if (!entry) return refused;
       const where = Object.entries(places).map(([name, folder]) => `${name}: ${folder}`).join("\n");
       fs.mkdirSync(home, { recursive: true });
-      return { text: `${guideOf(app, entry)}\n\n[이 컴퓨터의 폴더]\n${where}\n새 파일은 부탁에 자리가 없으면 ${home} 에 만든다. path에는 늘 C:\\부터 시작하는 전체 경로를 준다. 앱이 볼 수 없는 폴더라고 하면 그 파일이 든 폴더만 request_folder_access로 허락을 받고, 허락하면 하던 일을 이어서 한다.` };
+      return { text: `${APPS[app].tip ? `${APPS[app].tip}\n\n` : ""}${guideOf(app, entry)}\n\n[이 컴퓨터의 폴더]\n${where}\n새 파일은 부탁에 자리가 없으면 ${home} 에 만든다. path에는 늘 C:\\부터 시작하는 전체 경로를 준다. 앱이 볼 수 없는 폴더라고 하면 그 파일이 든 폴더만 request_folder_access로 허락을 받고, 허락하면 하던 일을 이어서 한다.` };
     },
     async use_app({ app, tool: toolName, args = {} }, signal) {
       const entry = await ready(app, signal);
       if (!entry) return refused;
       const tool = entry.tools.find((item) => item.name === toolName);
       if (!tool) return { text: `${app}에 없는 도구예요: ${toolName}. app_tools로 먼저 확인하세요.`, error: true };
-      const verdict = judgeApp(app, tool, args, { made: (file) => made.has(keyOf(file)) });
+      const target = args.path || args.project;
+      const file = APPS[app].saves.includes(toolName) ? await fileOf(app, entry, target, signal) : target;
+      const verdict = judgeApp(app, tool, args, { made: () => made.has(keyOf(file)) });
       if (verdict.verdict === "deny") return { text: verdict.reason, error: true };
       if (verdict.verdict === "confirm") {
-        const target = args.path || args.project;
-        const answer = await ask({ kind: verdict.kind, reason: verdict.reason, rows: [{ name: "앱", value: app }, { name: "할 일", value: tool.title || tool.annotations?.title || clip((tool.description || toolName).split(/[.。]\s/)[0], 80) }, ...(target ? [{ name: "파일", value: String(target) }] : []), ...(verdict.rows || [])] });
+        const answer = await ask({ kind: verdict.kind, reason: verdict.reason, rows: [{ name: "앱", value: app }, { name: "할 일", value: tool.title || tool.annotations?.title || clip((tool.description || toolName).split(/[.。]\s/)[0], 80) }, ...(target ? [{ name: "파일", value: String(file || target) }] : []), ...(verdict.rows || [])] });
         if (signal?.aborted) throw stopped();
         if (!answer) return refused;
       }
       onStep(/^request_/.test(toolName) ? `${app} 창에서 폴더를 허락해 주세요` : `${app} 앱에서 일하고 있어요`);
-      const fresh = /^create_/.test(toolName) && keyOf(args.path) && !fs.existsSync(args.path);
       const result = await entry.link.request("tools/call", { name: toolName, arguments: args }, { timeout: CALL_TIMEOUT, signal });
       log({ type: "app", app, tool: toolName, ok: !result.isError });
-      if (fresh && !result.isError) made.add(keyOf(args.path));
       const content = result.content || [];
       const pictures = content.filter((item) => item.type === "image");
       const words = content.filter((item) => item.type === "text").map((item) => item.text).join("\n");
+      // 앱의 만들기 도구는 있는 파일에 덮어쓰지 않는다. 답의 첫 줄에 새로 만든 파일의 자리가 있다
+      const created = /^create_/.test(toolName) && !result.isError && /^[^\n]*만들었어요: ([a-z]:\\[^\n]+?)(?: \(시트 \d+개\))?\s*(?:\n|$)/i.exec(words)?.[1];
+      if (created) made.add(keyOf(created));
       return {
-        text: `${words || (pictures.length ? "그림을 받았어요." : "했어요.")}${pictures.length > 1 ? `\n(그림 ${pictures.length}장 중 첫 장만 보여요. 한 장씩 부르세요.)` : ""}`,
+        text: `${words || (pictures.length ? "그림을 받았어요." : "했어요.")}${pictures.length > 1 ? `\n(그림 ${pictures.length}장 중 첫 장만 보여요. 한 장씩 부르세요.)` : ""}${created && APPS[app].next ? `\n\n${APPS[app].next}` : ""}`,
         image: pictures[0] ? { data: pictures[0].data, mime: pictures[0].mimeType } : null,
         error: !!result.isError,
       };

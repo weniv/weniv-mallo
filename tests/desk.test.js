@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const path = require("node:path");
 const { createDesk } = require("../desktop/main/desk");
 const { createAgent } = require("../desktop/main/agent");
 const { cleanTree, changedLines, fit } = require("../desktop/main/screen");
@@ -282,4 +283,42 @@ test("길잡이 읽기와 도구 값 검사", () => {
   assert.match(validate("press_keys", { window: 1, keys: [1] }), /종류/);
   assert.match(validate("constructor", {}), /모르는 도구/);
   assert.equal(new Set(TOOLS.map((tool) => tool.name)).size, TOOLS.length);
+});
+
+test("켜져 있는데 창이 없는 프로그램은 사용자가 연 것처럼 열고, 꺼진 프로그램은 손이 연다", { skip: process.platform !== "win32" && "Windows 경로를 쓴다" }, async () => {
+  for (const running of [true, false]) {
+    const opened = [];
+    let shown = false;
+    const hand = {
+      async call(tool) {
+        if (tool === "list_windows") return { structuredContent: { windows: shown ? [{ window_id: 5, pid: 9, app_name: path.basename(process.execPath), title: "열린 창", is_on_screen: true, bounds: { x: 0, y: 0, width: 9, height: 9 } }] : [] } };
+        if (tool === "list_apps") return { structuredContent: { apps: [{ name: "시험 앱", launch_path: process.execPath, running: false, windows: [], pid: 0 }] } };
+        if (tool === "launch_app") opened.push("손");
+        shown = true;
+        return { content: [], structuredContent: {} };
+      },
+    };
+    const desk = createDesk({ hand, settleMs: 1, ask: async () => true, reopen: async (file) => { if (!running) return null; opened.push(file); shown = true; return { problem: "" }; } });
+    assert.match((await desk.call("open_app", { name: "시험 앱" })).text, /열려 있어요/);
+    assert.deepEqual(opened, [running ? process.execPath : "손"]);
+  }
+});
+
+test("앞에서 눌러 그 프로그램의 새 창이 나온 것은 된 것이고, 다른 프로그램이 앞에 있으면 안 된 것이다", async () => {
+  for (const pid of [10, 77]) {
+    let pressed = false;
+    const item = (id, owner, title) => ({ window_id: id, pid: owner, app_name: "KakaoTalkUI.exe", title, is_on_screen: true, bounds: { x: 0, y: 0, width: 9, height: 9 } });
+    const hand = {
+      async call(tool) {
+        if (tool === "list_windows") return { structuredContent: { windows: [item(1, 10, "카카오톡"), ...(pressed ? [item(255, pid, "김하나")] : [])] } };
+        if (tool === "get_window_state") return { structuredContent: { snapshot_id: "s", elements: [{ element_index: 3, role: "ListItem", label: "김하나", frame: { x: 0, y: 0, w: 5, h: 5 } }], tree_markdown: '- [3] ListItem "김하나"' } };
+        pressed = true;
+        return { isError: true, content: [{ type: "text", text: "foreground_unavailable: exact target HWND 0x1 or a verified same-process post-action window was not foreground after the click (actual foreground HWND 0xff)" }] };
+      },
+    };
+    const desk = createDesk({ hand, settleMs: 1, ask: async () => true });
+    await desk.call("look", { window: 1 });
+    const { text } = await desk.call("click", { window: 1, element: 3, label: "김하나", double: true, front: true });
+    assert.match(text, pid === 10 ? /눌렀어요: 김하나[\s\S]*새로 열린 창/ : /누르지 못했어요/);
+  }
 });

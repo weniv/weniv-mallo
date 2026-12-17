@@ -19,6 +19,12 @@ const stopped = () => Object.assign(new Error("사용자가 멈췄어요."), { c
 const APP_NAMES = { kakaotalk: "카카오톡", kakaotalkui: "카카오톡", discord: "디스코드", slack: "슬랙", telegram: "텔레그램", line: "라인", outlook: "아웃룩", olk: "아웃룩", chrome: "크롬", msedge: "엣지", whale: "웨일", explorer: "파일 탐색기", notepad: "메모장" };
 const placeOf = (win) => `${clip(win.title, 80)} (${APP_NAMES[exeBase(win.app)] || win.app})`;
 
+/** 파일 고르기 창을 띄우는 단추 (카카오톡 '파일 전송', 지메일 '파일 첨부') */
+const ATTACH = /^(파일\s*(전송|첨부|보내기|업로드|추가)|첨부(\s*파일)?|attach(\s*files?)?|upload\s*files?)(\s*\(.*\))?$/i;
+const PRESS_ROLE = /^(button|splitbutton|hyperlink|link)$/i;
+/** 고른 파일을 보내겠느냐고 프로그램이 다시 묻는 작은 창의 단추 (카카오톡 '1개 전송') */
+const SEND_ONE = /^(1\s*개\s*)?(전송|보내기|send)$/i;
+
 /** 읽지 않은 수 같은 앞머리는 빼고 견준다 */
 const sameTitle = (a, b) => a.replace(/^[(*\d)+\s]+/, "") === b.replace(/^[(*\d)+\s]+/, "");
 
@@ -97,7 +103,7 @@ const selectedNames = (snap) => {
   return files.length ? files : chosen(/^treeitem$/i);
 };
 
-const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readClipboard = () => "", writeClipboard = () => {}, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, log = () => {}, settleMs = 450 }) => {
+const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readClipboard = () => "", writeClipboard = () => {}, reopen = async () => null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, log = () => {}, settleMs = 450 }) => {
   const windows = new Map();
   const snaps = new Map();
   /** AI가 마지막으로 본 창 전체 글 (찾기로 거른 것은 빼고). 무엇이 바뀌었는지 견줄 때 쓴다 */
@@ -325,7 +331,83 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
     } finally {
       onFront(false);
     }
-    return result.isError ? { ok: false, text: clip(textOf(result), 500) } : { ok: true, where: "잠깐 앞으로 가져와서" };
+    if (!result.isError) return { ok: true, where: "잠깐 앞으로 가져와서" };
+    // 눌러서 그 프로그램의 새 창이 앞에 나온 것을(카카오톡 대화방 열기) 손은 실패로 여긴다. 누르기는 된 것이다
+    const opened = Number(/after the click \(actual foreground HWND (0x[0-9a-f]+)\)/i.exec(textOf(result))?.[1]);
+    if (opened && !windows.has(opened)) {
+      await readWindows();
+      if (windows.get(opened)?.pid === args.pid) return { ok: true, where: "잠깐 앞으로 가져와서" };
+    }
+    return { ok: false, text: clip(textOf(result), 500) };
+  };
+
+  // ── 파일 붙이기 ──
+  /** 파일 단추를 누르고, 뜬 파일 고르기 창에 그 파일을 넣는다. 이미 떠 있는 창이면 어느 대화방 것인지 몰라 하지 않는다 */
+  const chooseFile = async (win, token, file) => {
+    const open = await hand.call("picker_open", base(win));
+    if (open.open !== false) return { ok: false, text: "파일 고르기 창이 이미 떠 있어요. 사용자가 닫은 뒤 다시 하세요." };
+    let text = "";
+    // 브라우저는 뒤에서 누르면 파일 고르기 창을 열어 주지 않는다
+    for (const front of BROWSERS.has(exeBase(win.app)) ? [true] : [false, true]) {
+      if (front && !(await waitUntilFree(signal))) return { ok: false, text: BUSY };
+      // 파일 고르기 창이 떠 있는 동안에는 누르기가 끝나지 않으므로 함께 기다린다
+      const [pressed, picked] = await Promise.all([
+        deliver("click", { ...base(win), element_token: token }, { front, free: true }),
+        hand.call("pick_file", { ...base(win), path: file, wait_ms: 5000 }, 45000),
+      ]);
+      if (!picked.isError) return { ok: true };
+      text = pressed.ok ? clip(textOf(picked), 200) : pressed.text;
+      if (!/뜨지 않았어요/.test(textOf(picked))) break;
+    }
+    return { ok: false, text };
+  };
+
+  const pasteFile = async (win, file) => {
+    // 복사한 뒤에 기다리면 그사이 사용자가 복사한 다른 것이 붙을 수 있다. 먼저 기다리고, 복사와 붙이기는 잇달아 한다
+    if (!(await waitUntilFree(signal))) return { ok: false, text: BUSY };
+    alive();
+    const kept = readClipboard();
+    const copied = await hand.call("copy_file", { path: file });
+    if (copied.isError) return { ok: false, text: clip(textOf(copied), 200) };
+    try {
+      const done = await deliver("hotkey", { ...base(win), keys: ["ctrl", "v"] }, { front: true, free: true });
+      await sleep(settleMs * 3);
+      return done;
+    } finally {
+      // 사용자가 복사해 둔 글을 돌려놓는다. 보낸 파일이 클립보드에 남지 않게 한다
+      writeClipboard(kept);
+    }
+  };
+
+  /**
+   * 파일이 들어갔는지 본다. 프로그램이 "1개 전송"처럼 다시 물으면, 새로 뜬 그 창에 허용받은 파일 이름이 있고
+   * 보내는 단추가 하나일 때만 누른다 (같은 일을 사용자에게 두 번 묻지 않는다)
+   */
+  const confirmFile = async (win, known, name, arrived) => {
+    let asking = false;
+    let pressed = false;
+    for (let i = 0; i < 12; i += 1) {
+      await sleep(settleMs);
+      alive();
+      await readWindows();
+      const fresh = pressed ? [] : [...windows.values()].filter((item) => item.pid === win.pid && item.id !== win.id && !known.has(item.id));
+      for (const small of fresh) {
+        const { snap } = await snapshot(small);
+        const elements = [...snap.elements.values()];
+        const send = elements.filter((element) => PRESS_ROLE.test(element.role || "") && SEND_ONE.test((element.label || "").trim()));
+        if (send.length !== 1 || !elements.some((element) => String(element.label || "").startsWith(name))) continue;
+        if (sendByUser(win)) return { seen: false, asking: true };
+        const done = await deliver("click", { ...base(small), element_token: pick(small, send[0].element_index).token });
+        pressed = true;
+        asking = !done.ok;
+        break;
+      }
+      const now = windows.get(win.id);
+      if (!now) break;
+      await snapshot(now);
+      if (arrived()) return { seen: true, asking: false };
+    }
+    return { seen: false, asking };
   };
 
   /** 한 일과 바뀐 화면을 AI에게 돌려줄 글로 만든다 */
@@ -437,7 +519,13 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
         return { text: "하지 않았어요. 안전을 위해 AI가 열지 않는 프로그램이에요." };
       }
       const known = new Set((await readWindows()).map((win) => win.id));
-      const result = await hand.call("launch_app", found.launch_path ? { launch_path: found.launch_path } : { name: found.name }, 30000);
+      // 켜져 있는데 창만 없으면(알림 영역의 카카오톡) 손이 뒤에서 조용히 열 때 창을 내주지 않는다. 사용자가 두 번 누른 것처럼 연다
+      const program = String(found.launch_path || "").replace(/^"([^"]+)"$/, "$1");
+      const shown = [...windows.values()].some((win) => exeBase(win.app) === exeBase(exe));
+      const again = !shown && /^[a-z]:\\[^"]+\.exe$/i.test(program) ? await reopen(program) : null;
+      const result = again
+        ? { isError: !!again.problem, content: [{ type: "text", text: again.problem || "" }] }
+        : await hand.call("launch_app", found.launch_path ? { launch_path: found.launch_path } : { name: found.name }, 30000);
       if (result.isError) return { text: `열지 못했어요: ${clip(textOf(result), 300)}` };
       // 연 프로그램의 창이 뜰 때까지 기다린다. 다른 프로그램이 그사이 연 창과 섞이지 않게 실행 파일 이름으로 고른다
       // 스토어 앱(계산기 등)은 창 주인의 실행 파일 이름이 다르다. 그때는 손이 알려 준 창 번호로 고른다
@@ -445,7 +533,9 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       const launched = result.structuredContent || {};
       const opened = new Set((launched.windows || []).map((win) => win.window_id));
       const mine = (win) => (exe && !store ? exeBase(win.app) === exeBase(exe) : opened.has(win.id) || (exeBase(win.app) === "applicationframehost" && key(win.title) === key(found.name)) || (!known.has(win.id) && (!launched.pid || win.pid === launched.pid)));
-      const limit = Date.now() + 15000;
+      // 카카오톡은 알림 영역에서 다시 뜨는 데 30초 넘게 걸릴 때가 있다
+      const began = Date.now();
+      const limit = began + (again ? 40000 : 15000);
       let list = [];
       let hits = [];
       while (Date.now() < limit) {
@@ -454,7 +544,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
         list = usable(await readWindows());
         hits = list.filter(mine);
         // 새 창이 뜨거나, 원래 떠 있던 창이 3초 동안 그대로면 끝낸다
-        if (hits.some((win) => !known.has(win.id)) || (hits.length && Date.now() > limit - 12000)) break;
+        if (hits.some((win) => !known.has(win.id)) || (hits.length && Date.now() > began + 3000)) break;
       }
       log({ type: "open_app", app: found.name });
       if (hits.length) return { text: `${found.name}: 열려 있어요.\n${hits.map(describe).join("\n")}` };
@@ -643,7 +733,10 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       return { text: await report(win, "끌어 옮겼어요.", known) };
     },
 
-    /** 파일을 복사해서 붙여 넣는다. 붙이는 순간 보내는 프로그램이 있어(카카오톡) 붙이기 전에 늘 묻는다 */
+    /**
+     * 파일을 대화방이나 메일에 붙인다. 파일 단추가 있으면 파일 고르기 창으로, 없으면 복사해서 붙여 넣는다
+     * (카카오톡은 파일 붙여넣기를 받지 않는다). 붙이는 순간 보내는 프로그램이 있어 붙이기 전에 늘 묻는다
+     */
     async attach_file(args) {
       const { win, known, error } = await target(args);
       if (error) return { text: error };
@@ -666,10 +759,15 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       const real = checkSendPath(item.file);
       if (real.verdict !== "allow") return no(real.reason);
       if (!item.size) return { text: "파일이 비어 있어요. 먼저 저장했는지 확인하세요." };
+      const name = path.basename(item.file);
       if (sends >= 5) return { ok: false, text: "하지 않았어요. 한 번에 여러 곳으로 보내는 일은 하지 않아요. 사용자에게 알리고 끝내세요." };
       const { snap } = await snapshot(win);
       const before = stateOf(snap);
       const site = siteOf(snap);
+      const buttons = () => [...snaps.get(win.id).elements.values()].filter((element) => PRESS_ROLE.test(element.role || "") && ATTACH.test((element.label || "").trim()));
+      const chosen = Number.isInteger(args.button) ? buttons().filter((element) => element.element_index === args.button) : buttons();
+      if (Number.isInteger(args.button) && !chosen.length) return { text: "그 번호는 파일을 붙이는 단추가 아니에요. button을 빼고 다시 부르세요." };
+      if (chosen.length > 1) return { text: `파일을 붙이는 단추가 여럿이에요. 어느 것인지 button으로 고르세요: ${chosen.map((element) => `[${element.element_index}] ${element.label}`).join(", ")}` };
       alive();
       const answer = await ask({
         kind: "file",
@@ -677,7 +775,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
         rows: [
           { name: "보낼 곳", value: placeOf(win) },
           ...(site ? [{ name: "사이트", value: site }] : []),
-          { name: "보낼 파일", value: `${path.basename(item.file)} (${item.size < 1048576 ? `${Math.max(1, Math.round(item.size / 1024))}KB` : `${(item.size / 1048576).toFixed(1)}MB`})` },
+          { name: "보낼 파일", value: `${name} (${item.size < 1048576 ? `${Math.max(1, Math.round(item.size / 1024))}KB` : `${(item.size / 1048576).toFixed(1)}MB`})` },
           { name: "있는 곳", value: path.dirname(item.file) },
         ],
       });
@@ -688,26 +786,23 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       if (problem) return { ok: false, text: problem };
       const now = read();
       if (now?.file !== item.file || now.size !== item.size || now.time !== item.time) return { ok: false, text: "묻는 사이에 파일이 바뀌어서 보내지 않았어요. 다시 부르세요." };
-      // 복사한 뒤에 기다리면 그사이 사용자가 복사한 다른 것이 붙을 수 있다. 먼저 기다리고, 복사와 붙이기는 잇달아 한다
-      if (!(await waitUntilFree(signal))) return { ok: false, text: BUSY };
-      alive();
+      const times = () => (snaps.get(win.id)?.tree || "").split(name).length;
+      const had = times();
       sends += 1;
       onStep(`${clip(win.title, 30)}에 파일을 붙이고 있어요`);
-      const kept = readClipboard();
-      const copied = await hand.call("copy_file", { path: item.file });
-      if (copied.isError) return { text: `파일을 붙이지 못했어요: ${clip(textOf(copied), 200)}` };
-      let done;
-      try {
-        done = await deliver("hotkey", { ...base(win), keys: ["ctrl", "v"] }, { front: true, free: true });
-        await sleep(settleMs * 3);
-      } finally {
-        // 사용자가 복사해 둔 글을 돌려놓는다. 보낸 파일이 클립보드에 남지 않게 한다
-        writeClipboard(kept);
-      }
+      const button = chosen.length ? sameElement(snaps.get(win.id), chosen[0]) : null;
+      if (chosen.length && !button) return { ok: false, text: "묻는 사이에 화면이 바뀌어서 하지 않았어요. 다시 살펴보세요." };
+      const done = button ? await chooseFile(win, pick(win, button[0]).token, item.file) : await pasteFile(win, item.file);
       if (!done.ok) return { text: `파일을 붙이지 못했어요: ${done.text}` };
       stale(win);
+      const popup = await confirmFile(win, known, name, () => times() > had);
       log({ type: "attach_file", app: win.app, size: item.size });
-      return { text: await report(win, `${path.basename(item.file)} 파일을 붙였어요. 보내졌는지 아래에서 확인하고, '전송' 단추가 있는 작은 창이 떴으면 그것을 누르세요.${sendByUser(win) ? " 이 프로그램의 보내기는 사용자가 직접 눌러야 해요." : ""}`, known) };
+      const seen = popup.seen
+        ? `${name} 파일이 들어간 것을 화면에서 확인했어요.`
+        : popup.asking
+          ? `${name} 파일을 골랐고, 보내겠느냐고 묻는 창이 떠 있어요. 사용자가 직접 눌러야 해요.`
+          : `${name} 파일이 들어간 것을 화면에서 확인하지 못했어요. look으로 확인하고, 보이지 않으면 보냈다고 말하지 마세요. 다시 보내지도 마세요.`;
+      return { text: await report(win, `${seen} 메일처럼 보내기를 따로 눌러야 하는 곳이면 이어서 누르세요.${sendByUser(win) ? " 이 프로그램의 보내기는 사용자가 직접 눌러야 해요." : ""}`, known) };
     },
 
     async wait(args) {

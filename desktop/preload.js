@@ -3,9 +3,9 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 const CALLS = [
   "ready", "run", "stop", "answer", "hide", "quit", "copy", "open-link", "new-chat", "listen", "listening", "voice", "voice-live", "settings", "auto-start",
-  "chatgpt-connect", "chatgpt-cancel", "chatgpt-disconnect", "welcome-done", "claude-key", "claude-app", "login-add", "login-remove", "refresh-apps", "family-install", "phone", "traffic", "open-logs", "clear-logs", "open-hints",
+  "chatgpt-connect", "chatgpt-cancel", "chatgpt-disconnect", "welcome-done", "claude-key", "claude-app", "login-add", "login-remove", "refresh-apps", "family-install", "phone", "traffic", "open-logs", "clear-logs", "open-hints", "hot", "drag", "reset-spot",
 ];
-const EVENTS = ["state", "listen-start", "listen-stop", "speak"];
+const EVENTS = ["state", "listen-start", "listen-stop", "speak", "shown", "cool"];
 
 contextBridge.exposeInMainWorld("mallo", {
   call: (name, ...args) => (CALLS.includes(name) ? ipcRenderer.invoke(name, ...args) : Promise.reject(new Error(name))),

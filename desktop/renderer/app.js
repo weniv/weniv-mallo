@@ -8,11 +8,15 @@ const HOTKEY_NAME = (value) => value.replace("Control", "Ctrl").replace(/\+/g, "
 let state = null;
 let showSettings = false;
 let shownAsk = null;
+/** 펴 둔 상태. 쓰는 동안 펴고, 일을 시키면 알약만 남기고, 답이 오면 다시 편다 */
+let open = false;
+/** 알약도 접어 동그라미만 남긴 상태 */
+let small = true;
 
 const input = $("#input");
 const grow = () => {
   input.style.height = "auto";
-  input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
+  input.style.height = `${Math.min(input.scrollHeight, 110)}px`;
 };
 
 const setText = (name, value) => $$(`[data-text="${name}"]`).forEach((node) => { node.textContent = value || ""; });
@@ -203,6 +207,9 @@ const drawSettings = () => {
   fillSelect($("#hotkey"), state.hotkeys.map((value) => [value, HOTKEY_NAME(value)]), settings.hotkey);
   toggle($("#hotkey-error"), !state.hotkeyOk);
   $("#speak").checked = settings.speak;
+  $("#show-cursors").checked = settings.cursors;
+  if (document.activeElement !== $("#clear")) $("#clear").value = settings.clear;
+  $("#clear-value").textContent = `${$("#clear").value}%`;
   $("#auto-start").checked = state.autoStart;
   for (const button of $$("[data-claude-app]")) {
     const name = button.dataset.claudeApp;
@@ -242,21 +249,36 @@ const showHeard = (text, size) => {
 const draw = () => {
   if (!state) return;
   const connected = state[state.settings.ai].connected;
-  toggle($("#settings"), showSettings);
-  toggle($("#chat"), !showSettings);
+  const atWork = state.busy || state.guest;
+  const working = atWork || state.listening || state.hearing || !!state.step;
+  const asking = !!state.ask;
+  const sheet = open || asking;
+  document.body.classList.toggle("small", small && !sheet && !working);
+  document.body.classList.toggle("working", atWork || state.hearing);
+  document.body.classList.toggle("down", state.side === "down");
+  document.body.style.setProperty("--lean", `${state.lean}px`);
+  document.body.style.setProperty("--glass", String(1 - state.settings.clear / 100));
+  toggle($("#sheet"), sheet);
+  $("#sheet").classList.toggle("only-ask", asking && !open);
+  toggle($("#settings"), showSettings && !asking);
+  toggle($("#chat"), !showSettings || asking);
   toggle($("#start"), !connected && !state.messages.length);
   toggle($("#empty"), connected && !state.messages.length);
   toggle($("#messages"), state.messages.length > 0);
-  toggle($("#composer"), !state.ask && (connected || state.messages.length > 0));
-  toggle($("#step"), !!state.step && !state.ask);
-  toggle($("#stop"), state.busy);
-  $("#step-text").textContent = state.step;
+  const stepping = (!!state.step || atWork) && !state.listening;
+  toggle($("#step"), stepping);
+  toggle(input, !stepping);
+  toggle($("#stop"), atWork);
+  toggle($("#mic"), !atWork);
+  toggle($("#send"), !atWork);
+  $("#step-text").textContent = asking ? "허락을 기다리고 있어요" : state.step || "일하고 있어요";
+  input.disabled = !connected;
   $("#new-chat").disabled = state.busy || !state.messages.length;
-  $("#send").disabled = state.busy || state.hearing;
-  $("#mic").disabled = state.busy || state.hearing;
+  $("#send").disabled = state.hearing || !connected;
+  $("#mic").disabled = state.hearing || !connected;
   $("#mic").classList.toggle("on", state.listening);
   $("#mic").setAttribute("aria-label", state.listening ? "그만 듣기" : "말하기");
-  $("#input").placeholder = state.listening ? "듣고 있어요. 말하면 여기에 적혀요" : "부탁할 일을 적으세요";
+  $("#input").placeholder = state.listening ? "듣고 있어요. 말하면 여기에 적혀요" : connected ? "무엇을 해 드릴까요?" : state.apps.desktop || state.apps.code ? "Claude 앱에서 부탁해 주세요" : "먼저 AI를 연결해 주세요";
   drawLive();
   setText("hotkey", HOTKEY_NAME(state.settings.hotkey));
   setText("chatgptError", state.chatgpt.error);
@@ -270,6 +292,7 @@ const draw = () => {
   const welcome = $("#welcome");
   if (state.welcome && !welcome.open) welcome.showModal();
   if (!state.welcome && welcome.open) welcome.close();
+  if (pointer.x >= 0) aim();
 };
 
 const loadMicrophones = async () => {
@@ -288,20 +311,17 @@ const listen = async (deviceId) => {
     await call("listening", true);
     await window.voice.start({
       deviceId,
-      onLevel: (value) => { $("#level span").style.transform = `scaleX(${value})`; },
+      onLevel: (value) => document.body.style.setProperty("--level", String(value)),
       onLive: async (pcm) => {
         const size = pcm.byteLength;
         showHeard(await call("voice-live", pcm).catch(() => ""), size);
       },
       onEnd: async (pcm, lastLoud) => {
-        toggle($("#level"), false);
         if (pcm) await call("voice", pcm, lastLoud);
         else await call("listening", false);
       },
     });
-    if (window.voice.active()) toggle($("#level"), true);
   } catch (error) {
-    toggle($("#level"), false);
     const denied = error.name === "NotAllowedError";
     const problem = denied ? "마이크를 쓸 수 없어요. Windows 설정의 개인 정보 → 마이크에서 데스크톱 앱을 허용해 주세요." : error.name === "NotFoundError" ? "마이크가 없어요. 마이크를 연결하거나 글로 적어 주세요." : `마이크를 켜지 못했어요: ${error.message}`;
     call("listening", false, problem);
@@ -311,8 +331,115 @@ window.mallo.on("listen-start", listen);
 window.mallo.on("listen-stop", () => window.voice.stop());
 window.mallo.on("speak", (text) => window.voice.speak(text));
 window.mallo.on("state", (next) => {
+  const before = state;
   state = next;
+  // 일이 시작되면 시트를 접어 화면과 커서가 보이게 하고, 끝나면 답을 펴서 보여 준다
+  if (before && !showSettings) {
+    const last = next.messages[next.messages.length - 1];
+    const was = before.messages[before.messages.length - 1];
+    if (!before.busy && next.busy) open = false;
+    else if (!next.busy && !next.guest && last && last.role !== "user" && (before.busy || last.id !== was?.id)) open = true;
+  }
+  rest();
   draw();
+});
+// 본체가 위젯을 불러냈다
+window.mallo.on("shown", () => {
+  open = true;
+  wake();
+});
+
+// ── 펴기·접기 ──
+let resting = null;
+/** 다른 곳을 쓰는 동안 하는 일이 없으면 동그라미로 작아진다 */
+let hot = false; // 마우스가 위젯의 보이는 곳 위에 있는지
+const rest = () => {
+  clearTimeout(resting);
+  resting = setTimeout(() => {
+    if (open || document.hasFocus() || input.value.trim() || hot) return;
+    small = true;
+    draw();
+  }, 4000);
+};
+const wake = () => {
+  small = false;
+  rest();
+  draw();
+};
+const fold = () => {
+  open = false;
+  showSettings = false;
+  rest();
+  draw();
+};
+window.addEventListener("blur", () => {
+  // 답을 펴 둔 채 다른 창을 누르면 접는다. 설정은 브라우저에 다녀올 일이 많아 그대로 둔다
+  if (!showSettings && state && state[state.settings.ai].connected && !state.ask) open = false;
+  rest();
+  draw();
+});
+input.addEventListener("focus", () => {
+  if (!state?.messages.length) open = true;
+  wake();
+});
+$("#widget").addEventListener("pointerenter", wake);
+$("#widget").addEventListener("pointerleave", rest);
+$("#step").addEventListener("click", () => {
+  open = !open;
+  draw();
+});
+$("#fold").addEventListener("click", fold);
+
+// 빈 자리의 마우스는 뒤의 창으로 보낸다. 본체가 빈 자리의 움직임도 알려 준다
+const setHot = (next) => {
+  if (hot === next) return;
+  hot = next;
+  call("hot", next);
+};
+const pointer = { x: -1, y: -1 };
+const aim = () => setHot(!!document.elementFromPoint(pointer.x, pointer.y)?.closest(".sheet, .pill, dialog"));
+document.addEventListener("mousemove", ({ clientX, clientY }) => {
+  Object.assign(pointer, { x: clientX, y: clientY });
+  aim();
+});
+const leave = () => {
+  Object.assign(pointer, { x: -1, y: -1 });
+  setHot(false);
+  rest();
+};
+document.documentElement.addEventListener("mouseleave", leave);
+window.mallo.on("cool", leave);
+
+// 동그라미를 끌면 위젯을 옮기고, 그냥 누르면 펴고 접는다
+let dragging = null;
+$("#orb").addEventListener("pointerdown", (event) => {
+  if (event.button) return;
+  dragging = { x: event.screenX, y: event.screenY, moved: false };
+  $("#orb").setPointerCapture(event.pointerId);
+});
+$("#orb").addEventListener("pointermove", (event) => {
+  if (!dragging || dragging.moved || Math.hypot(event.screenX - dragging.x, event.screenY - dragging.y) < 5) return;
+  dragging.moved = true;
+  call("drag", true);
+});
+const drop = () => {
+  if (dragging?.moved) call("drag", false);
+};
+$("#orb").addEventListener("pointercancel", () => {
+  drop();
+  dragging = null;
+});
+$("#orb").addEventListener("click", () => {
+  const { moved } = dragging || {};
+  drop();
+  dragging = null;
+  if (moved) return;
+  if (open) fold();
+  else {
+    open = true;
+    wake();
+    if (!input.disabled && !input.hidden) input.focus();
+  }
 });
 
 // ── 누르기 ──
@@ -341,7 +468,9 @@ input.addEventListener("pointerdown", () => {
   window.voice.cancel();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && state?.listening) window.voice.cancel();
+  if (event.key !== "Escape") return;
+  if (state?.listening) window.voice.cancel();
+  else if (!state?.ask) fold();
 });
 input.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -391,6 +520,8 @@ $("#phone-copy").addEventListener("click", async (event) => {
   setTimeout(() => { event.target.textContent = "연결 주소 복사"; }, 1500);
 });
 $("#speak").addEventListener("change", (event) => call("settings", { speak: event.target.checked }));
+$("#show-cursors").addEventListener("change", (event) => call("settings", { cursors: event.target.checked }));
+$("#clear").addEventListener("input", (event) => call("settings", { clear: Number(event.target.value) }));
 $("#auto-start").addEventListener("change", (event) => call("auto-start", event.target.checked));
 $("#clear-logs").addEventListener("click", async (event) => {
   await call("clear-logs");

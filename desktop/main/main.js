@@ -25,6 +25,7 @@ const { createChatGPTAuth } = require("./ai/chatgptAuth");
 const { createClaude, MODELS: CLAUDE_MODELS } = require("./ai/claude");
 const { createClaudeConfig, serverEntry } = require("./claudeConfig");
 const claudeCode = require("./claudeCode");
+const { createCursors } = require("./cursors");
 const { createDesk } = require("./desk");
 const { createHand } = require("./hand");
 const { loadHints } = require("./hints");
@@ -47,7 +48,8 @@ const LINKS = {
 const HOTKEYS = ["Control+Alt+H", "Control+Alt+Space", "Control+Shift+Space", "F9"];
 const ASK_TIMEOUT = 3 * 60_000;
 const ASK_TIMEOUT_PHONE = 10 * 60_000;
-const PANEL = { width: 392, height: 600, margin: 16 };
+// 위젯 창은 투명하고 늘 같은 너비다. 보이는 것은 알약(또는 동그라미)과 펴는 시트뿐이다. pad는 그림자 자리, pill은 알약 높이
+const WIDGET = { width: 480, height: 680, pad: 22, pill: 56 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -88,6 +90,7 @@ function start() {
     home: path.join(app.getPath("documents"), "weniv mallo"),
     ask: (question) => ask(question),
     onStep: (text) => setStep(text),
+    onWork: (name, label) => desk.showWork(name, label),
     log: (entry) => log.add(entry),
   });
 
@@ -97,6 +100,7 @@ function start() {
     messages: [],
     step: "",
     busy: false,
+    guest: false, // Claude 앱이 mallo를 쓰는 중 (도구와 도구 사이도 포함)
     listening: false,
     hearing: false,
     ask: null,
@@ -113,6 +117,8 @@ function start() {
     hotkeyOk: true,
     sttReady: stt.ready(),
     settings: settings.all(),
+    side: "up",
+    lean: 0,
     autoStart: false,
   };
   let panel = null;
@@ -128,6 +134,7 @@ function start() {
     }, 30);
   };
   let phone = null;
+  let locked = false;
   let lastMessage = Date.now();
   const say = (role, text, extra = {}) => {
     state.messages.push({ id: (lastMessage += 1), role, text, ...extra });
@@ -206,9 +213,20 @@ function start() {
     return false;
   };
   /** 앞으로 나서는 동안 이 창이 다른 창의 단추를 가리지 않게 마우스를 통과시킨다 */
-  const onFront = (active) => {
-    if (panel && !panel.isDestroyed()) panel.setIgnoreMouseEvents(active);
+  let fronting = false;
+  let hot = false;
+  let cooling = null;
+  const applyMouse = () => {
+    if (!panel || panel.isDestroyed()) return;
+    // forward: 지나가는 움직임은 알려 준다 (알약 위로 오면 다시 잡기 위해)
+    if (fronting || !hot) panel.setIgnoreMouseEvents(true, { forward: true });
+    else panel.setIgnoreMouseEvents(false);
   };
+  const onFront = (active) => {
+    fronting = active;
+    applyMouse();
+  };
+  const cursors = createCursors({ BrowserWindow, screen, enabled: () => settings.get("cursors") && !locked, center: () => spot, home: () => ({ x: spot.x - (state.lean || 0) - WIDGET.width / 2 + WIDGET.pad + WIDGET.pill / 2, y: spot.y }) });
   const ownPids = () => [process.pid, hand.pid(), ...app.getAppMetrics().map((item) => item.pid)].filter(Boolean);
   /** 켜져 있는 프로그램이면 사용자가 두 번 누른 것처럼 연다. 꺼져 있으면 null (손이 뒤에서 연다) */
   const reopen = async (file) => {
@@ -216,7 +234,10 @@ function start() {
     return list.toLowerCase().includes(`"${path.basename(file).toLowerCase()}"`) ? { problem: await shell.openPath(file) } : null;
   };
 
-  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), writeClipboard: (text) => (text ? clipboard.writeText(text) : clipboard.clear()), reopen, hints: hints(), logins, apps: family, ask, ownPids, waitUntilFree, onFront, onStep: setStep, log: log.add });
+  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), writeClipboard: (text) => (text ? clipboard.writeText(text) : clipboard.clear()), reopen, hints: hints(), logins, apps: family, ask, ownPids, waitUntilFree, onFront, onStep: setStep, onAct: (act) => {
+    if (state.guest && act.label) setStep(act.label);
+    return cursors.act(act);
+  }, log: log.add });
 
   const createConversation = (options) => {
     if (settings.get("ai") === "claude") return claude.createConversation({ ...options, model: () => settings.get("claudeModel") });
@@ -226,13 +247,15 @@ function start() {
   const plain = (text) => text.replace(/!?\[([^\]]+)\]\([^)\s]*\)?/g, "$1").replace(/\*\*/g, "");
   let reply = null;
   let raw = "";
+  const desk = newDesk();
   const agent = createAgent({
-    desk: newDesk(),
+    desk,
     createConversation,
     onEvent: (event) => {
       if (event.type === "thinking") {
         reply = null;
         setStep("생각하고 있어요");
+        cursors.think();
       } else if (event.type === "delta") {
         if (!reply) {
           reply = { id: (lastMessage += 1), role: "ai", text: "" };
@@ -252,6 +275,11 @@ function start() {
   let stopper = null;
   const stop = () => {
     stopper?.abort();
+    // 도구와 도구 사이에 멈추면 다음 도구부터 거절한다
+    if (state.guest && !stopper) {
+      guest.blockedUntil = Date.now() + 60_000;
+      guestDone();
+    }
     if (state.ask) answerAsk?.(state.ask.id, false);
     hand.stop();
   };
@@ -293,6 +321,7 @@ function start() {
       stopper = null;
       byPhone = false;
       state.busy = false;
+      cursors.finish();
       setTrayMenu();
       setStep("");
       nextFromPhone();
@@ -313,7 +342,6 @@ function start() {
     state.messages = [];
     push();
   };
-  let locked = false;
   phone = createPhone({
     ...net.phoneRelay({ packaged: app.isPackaged, local: process.env.MALLO_RELAY }),
     hostName: os.hostname(),
@@ -375,7 +403,14 @@ function start() {
   powerMonitor.on("unlock-screen", () => { locked = false; push(); });
 
   // ── AI 앱 연결 (Claude Desktop·Claude Code) ──
-  const guest = { desk: null, last: 0, blockedUntil: 0 };
+  const guest = { desk: null, last: 0, blockedUntil: 0, timer: null };
+  /** Claude 앱은 끝났다고 알려 주지 않는다. 한동안 다음 도구가 없으면 끝난 것으로 본다 */
+  const guestDone = () => {
+    clearTimeout(guest.timer);
+    state.guest = false;
+    setStep("");
+    cursors.finish();
+  };
   const bridge = startBridge({
     userDataDir: USER_DATA,
     version: app.getVersion(),
@@ -386,6 +421,8 @@ function start() {
         if (state.busy) return { text: "weniv mallo가 다른 부탁을 하고 있어요. 끝난 뒤 다시 하세요.", error: true };
         if (Date.now() < guest.blockedUntil) return { text: "사용자가 멈췄어요. 더 하지 말고, 멈췄다고 말한 뒤 끝내세요.", error: true };
         state.busy = true;
+        state.guest = true;
+        clearTimeout(guest.timer);
         stopper = new AbortController();
         setTrayMenu();
         push();
@@ -393,19 +430,26 @@ function start() {
           guest.desk ||= newDesk();
           // 한동안 쉬었으면 새 부탁으로 본다
           if (Date.now() - guest.last > 10 * 60_000) guest.desk.reset();
-          if (Date.now() - guest.last > 60_000) guest.desk.begin(stopper.signal);
-          else guest.desk.resume(stopper.signal);
+          if (Date.now() - guest.last > 60_000) {
+            guest.desk.begin(stopper.signal);
+            // 무엇을 하는지 보고 멈출 수 있게 위젯을 꺼낸다. 일하는 동안 숨기면 그 부탁이 끝날 때까지 다시 꺼내지 않는다
+            showPanel({ focus: false });
+          } else guest.desk.resume(stopper.signal);
           return await guest.desk.call(tool, args);
         } catch (error) {
           if (error.code !== "STOPPED") throw error;
           guest.blockedUntil = Date.now() + 60_000;
+          guestDone();
           return { text: "사용자가 멈췄어요. 더 하지 말고, 멈췄다고 말한 뒤 끝내세요.", error: true };
         } finally {
           guest.last = Date.now();
           stopper = null;
           state.busy = false;
           setTrayMenu();
-          setStep("");
+          if (state.guest) {
+            setStep("생각하고 있어요");
+            guest.timer = setTimeout(guestDone, 20_000);
+          }
           nextFromPhone();
         }
       },
@@ -413,10 +457,47 @@ function start() {
   });
 
   // ── 창 ──
+  /** 알약의 가운데 (화면 좌표). 끌어서 옮긴 자리를 기억한다 */
+  let spot = { x: 0, y: 0 };
   const place = () => {
-    const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-    const height = Math.min(PANEL.height, workArea.height - PANEL.margin * 2);
-    panel.setBounds({ width: PANEL.width, height, x: workArea.x + workArea.width - PANEL.width - PANEL.margin, y: workArea.y + workArea.height - height - PANEL.margin });
+    const [x, y] = settings.get("spot").split(",").map(Number);
+    const saved = Number.isFinite(x) && Number.isFinite(y);
+    const { workArea: area, bounds } = saved ? screen.getDisplayNearestPoint({ x, y }) : screen.getPrimaryDisplay();
+    const gap = WIDGET.pill / 2 + 12;
+    // 작업 표시줄이 저절로 숨는 컴퓨터에서는 그것이 나올 자리를 비운다
+    const bar = area.y + area.height === bounds.y + bounds.height ? 48 : 0;
+    spot = saved
+      ? { x: Math.min(Math.max(x, area.x + gap), area.x + area.width - gap), y: Math.min(Math.max(y, area.y + gap), area.y + area.height - gap) }
+      : { x: Math.round(area.x + area.width / 2), y: area.y + area.height - gap - 12 - bar };
+    // 위쪽 절반에 두면 아래로, 아래쪽 절반에 두면 위로 편다
+    state.side = spot.y < area.y + area.height / 2 ? "down" : "up";
+    const edge = WIDGET.pill / 2 + WIDGET.pad;
+    const room = state.side === "up" ? spot.y + edge - area.y : area.y + area.height - spot.y + edge;
+    const height = Math.min(WIDGET.height, room);
+    // 창은 화면 안에 두고, 그만큼 알약을 창 안에서 옮긴다 (가장자리에 두어도 펴면 다 보인다)
+    const left = Math.min(Math.max(spot.x - WIDGET.width / 2, area.x - WIDGET.pad), area.x + area.width - WIDGET.width + WIDGET.pad);
+    state.lean = Math.round(spot.x - left - WIDGET.width / 2);
+    panel.setBounds({ width: WIDGET.width, height: Math.round(height), x: Math.round(left), y: Math.round(state.side === "up" ? spot.y + edge - height : spot.y - edge) });
+    push();
+  };
+  let dragTimer = null;
+  const drag = (active) => {
+    clearInterval(dragTimer);
+    if (active) {
+      const start = screen.getCursorScreenPoint();
+      const from = { ...spot };
+      const box = panel.getBounds();
+      dragTimer = setInterval(() => {
+        const at = screen.getCursorScreenPoint();
+        spot = { x: from.x + at.x - start.x, y: from.y + at.y - start.y };
+        // 크기를 함께 적지 않으면 배율이 다른 모니터로 옮길 때 창이 조금씩 커진다
+        panel.setBounds({ ...box, x: box.x + at.x - start.x, y: box.y + at.y - start.y });
+      }, 16);
+    } else {
+      settings.set({ spot: `${Math.round(spot.x)},${Math.round(spot.y)}` });
+      state.settings = settings.all();
+      place();
+    }
   };
   const showPanel = ({ focus = true } = {}) => {
     if (!panel || panel.isDestroyed()) return;
@@ -424,25 +505,29 @@ function start() {
     if (focus) {
       panel.show();
       panel.focus();
+      panel.webContents.send("shown");
     } else panel.showInactive();
     panel.setAlwaysOnTop(true, "floating");
   };
   const createPanel = () => {
     panel = new BrowserWindow({
-      ...PANEL,
+      width: WIDGET.width,
+      height: WIDGET.height,
       show: false,
       frame: false,
+      transparent: true,
+      hasShadow: false,
       resizable: false,
       maximizable: false,
       fullscreenable: false,
-      skipTaskbar: false,
+      skipTaskbar: true,
       alwaysOnTop: true,
       title: "weniv mallo",
       icon: path.join(ROOT, "desktop/build/icon.png"),
-      backgroundColor: "#ffffff",
       webPreferences: { preload: path.join(__dirname, "../preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, webviewTag: false, backgroundThrottling: false },
     });
     panel.setMenu(null);
+    applyMouse();
     panel.loadFile(path.join(ROOT, "desktop/renderer/index.html"));
     panel.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     panel.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -453,6 +538,7 @@ function start() {
       panel.hide();
     });
   };
+  for (const name of ["display-added", "display-removed", "display-metrics-changed"]) screen.on(name, () => panel?.isVisible() && place());
 
   // 화면(렌더러)은 앱 안의 파일만 읽는다. 인터넷으로 나가는 요청은 모두 막는다
   session.defaultSession.webRequest.onBeforeRequest((details, done) => done({ cancel: !/^(file|devtools|blob|data):/.test(details.url) }));
@@ -508,6 +594,28 @@ function start() {
   on("stop", stop);
   on("answer", (id, allowed) => answerAsk?.(id, allowed === true));
   on("hide", () => panel.hide());
+  on("hot", (value) => {
+    hot = value === true;
+    applyMouse();
+    clearInterval(cooling);
+    // 마우스가 순간 이동하면(다른 프로그램이 옮기면) 벗어났다는 알림이 오지 않는다. 잡고 있는 동안만 자리를 확인한다
+    if (hot) cooling = setInterval(() => {
+      if (!panel || panel.isDestroyed()) return clearInterval(cooling);
+      const { x, y } = screen.getCursorScreenPoint();
+      const { x: left, y: top, width, height } = panel.getBounds();
+      if (panel.isVisible() && x >= left && x < left + width && y >= top && y < top + height) return;
+      clearInterval(cooling);
+      hot = false;
+      applyMouse();
+      panel.webContents.send("cool");
+    }, 400);
+  });
+  on("drag", (active) => drag(active === true));
+  on("reset-spot", () => {
+    settings.set({ spot: "" });
+    state.settings = settings.all();
+    place();
+  });
   on("quit", () => app.quit());
   on("copy", (text) => clipboard.writeText(String(text)));
   on("open-link", (name) => Object.hasOwn(LINKS, name) && shell.openExternal(LINKS[name]));
@@ -724,6 +832,7 @@ function start() {
     bridge.stop();
     phone.close();
     family.close();
+    cursors.close();
     hand.stop();
     stt.close();
     // 남은 소리 파일이 없게 한다
@@ -743,6 +852,7 @@ function start() {
   tray.setToolTip("weniv mallo");
   tray.on("click", () => showPanel());
   setTrayMenu();
+  place();
   if (!process.argv.includes("--hidden")) panel.once("ready-to-show", () => showPanel());
   hand.start().catch((error) => say("error", error.message));
   loadModels();

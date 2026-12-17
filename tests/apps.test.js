@@ -83,7 +83,7 @@ test("mallo가 새로 만든 문서는 경로로 부르든 탭 번호로 부르�
   await save("tab:3");
   assert.equal(asked.length, 1);
   await apps.tools.use_app({ app: "wedocs", tool: "create_document", args: { title: "새 보고서" } });
-  for (const target of ["tab:3", "C:\\문서\\새 보고서.hwpx"]) assert.match((await save(target)).text, /^save_document/);
+  for (const target of ["tab:3", "C:\\문서\\새 보고서.hwpx"]) assert.match((await save(target)).text, /^save_document [^\n]*$/);
   assert.equal(asked.length, 1);
   for (const target of ["tab:2", "tab:4"]) assert.equal((await save(target)).refused, true);
   assert.deepEqual(asked.slice(1).map((question) => question.rows.at(-1).value), ["C:\\문서\\계약서.hwpx", "tab:4"]);

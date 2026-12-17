@@ -103,7 +103,7 @@ const selectedNames = (snap) => {
   return files.length ? files : chosen(/^treeitem$/i);
 };
 
-const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readClipboard = () => "", writeClipboard = () => {}, reopen = async () => null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, log = () => {}, settleMs = 450 }) => {
+const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readClipboard = () => "", writeClipboard = () => {}, reopen = async () => null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, settleMs = 450 }) => {
   const windows = new Map();
   const snaps = new Map();
   /** AI가 마지막으로 본 창 전체 글 (찾기로 거른 것은 빼고). 무엇이 바뀌었는지 견줄 때 쓴다 */
@@ -134,6 +134,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       bounds: w.bounds,
       minimized: !!w.minimized,
       visible: !!w.is_on_screen,
+      z: w.z_index || 0,
     }));
     windows.clear();
     for (const win of list) windows.set(win.id, win);
@@ -155,6 +156,37 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
   };
   const base = (win) => ({ pid: win.pid, window_id: win.id });
   const sendByUser = (win) => hintsFor(hints, win).some((hint) => hint.sendByUser);
+
+  // ── 커서 보이기 ──
+  /** 그 자리에 실제로 보이는 창인가. 가려진 창의 일을 남의 창 위에 그리지 않게 한다 */
+  const onTop = (win, { x, y, w, h }) => {
+    const [px, py] = [x + w / 2, y + h / 2];
+    const own = ownPids();
+    const over = [...windows.values()].filter(({ visible, minimized, pid, bounds: b }) => visible && !minimized && b && !own.includes(pid) && px >= b.x && px < b.x + b.width && py >= b.y && py < b.y + b.height);
+    return over.sort((a, b) => b.z - a.z)[0]?.id === win.id;
+  };
+  /** 지금 어디에서 무엇을 하는지 화면의 커서에게 알린다. 보이기일 뿐이라 잘못돼도 일은 그대로 한다 */
+  const show = async (type, label, win = null, rects = []) => {
+    try {
+      await onAct({ type, label, rects: win ? rects.filter((rect) => rect && rect.w > 0 && rect.h > 0 && onTop(win, rect)) : [] });
+    } catch { /* 커서는 없어도 된다 */ }
+  };
+  const frameOf = (win, args, element) => element?.frame || (Number.isFinite(args.x) && snaps.get(win.id)?.scale && win.bounds ? { x: win.bounds.x + args.x / snaps.get(win.id).scale, y: win.bounds.y + args.y / snaps.get(win.id).scale, w: 1, h: 1 } : null);
+  /** 읽는 모습에 쓸 글 자리 몇 곳. 창 안의 글을 위에서 아래로 고르게 고른다 */
+  const readingSpots = (win) => {
+    const lines = [...(snaps.get(win.id)?.elements.values() || [])].map(({ label, value, frame }) => ({ text: String(label || value || ""), ...frame })).filter(({ text, w, h }) => text.length > 3 && w > 60 && h > 8 && h < 120 && w < (win.bounds?.width || 0) * 0.98).sort((a, b) => a.y - b.y);
+    return [0.12, 0.38, 0.62, 0.88].map((part) => lines[Math.floor(part * lines.length)]).filter((line, index, all) => line && all.indexOf(line) === index).map(({ x, y, w, h }) => ({ x, y, w, h }));
+  };
+  /** 위니브 앱이 일하는 창과, 그 안에서 커서가 차례로 앉을 자리 */
+  let turn = 0;
+  const SEATS = [[0.34, 0.4], [0.62, 0.34], [0.46, 0.6], [0.7, 0.68], [0.3, 0.76]];
+  const showApp = async (name, label) => {
+    try { await readWindows(); } catch { return; }
+    const win = [...windows.values()].filter((item) => exeBase(item.app) === name && item.visible && !item.minimized && item.bounds).sort((a, b) => b.z - a.z)[0];
+    turn += 1;
+    const seats = [0, 2, 3, 1, 4].map((step) => SEATS[(turn + step) % SEATS.length]);
+    await show("app", label, win, win ? seats.map(([x, y]) => ({ x: win.bounds.x + win.bounds.width * x, y: win.bounds.y + win.bounds.height * y, w: 1, h: 1 })) : []);
+  };
 
   // ── 화면 읽기 ──
   const snapshot = async (win, { image = false, query, more = false } = {}) => {
@@ -470,6 +502,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
   const tools = {
     async list_windows() {
       onStep("열린 창을 살펴보고 있어요");
+      void show("near", "창 찾기");
       const list = usable(await readWindows());
       return { text: list.length ? `번호 | 프로그램 | 제목\n${list.map(describe).join("\n")}` : "열린 창이 없어요." };
     },
@@ -487,6 +520,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
         alive();
         ({ snap, image } = await snapshot(win, options));
       }
+      void show("read", "읽는 중", win, readingSpots(win));
       const guides = hintsFor(hints, win).filter((hint) => !hinted.has(hint.name));
       guides.forEach((hint) => hinted.add(hint.name));
       const shown = fit(snap.tree, args.more ? TREE_LIMIT * 3 : TREE_LIMIT);
@@ -505,6 +539,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       if (!gate.ok) return gate;
       const name = String(args.name).trim();
       onStep(`${name} 여는 중이에요`);
+      void show("near", `${clip(name, 14)} 열기`);
       const listed = (await hand.call("list_apps", {}, 30000)).structuredContent?.apps || [];
       const key = (text) => String(text || "").toLowerCase().replace(/\s+/g, "");
       const found =
@@ -559,6 +594,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       if (!gate.ok) return gate;
       const url = new URL(value);
       onStep(`${url.host} 여는 중이에요`);
+      void show("near", `${clip(url.host, 18)} 열기`);
       const before = new Map((await readWindows()).map((win) => [win.id, win.title]));
       const result = await hand.call("launch_app", { urls: [url.href] }, 30000);
       if (result.isError) return { text: `열지 못했어요: ${clip(textOf(result), 300)}` };
@@ -588,6 +624,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       if (!gate.ok) return gate;
       const label = action.element?.label || args.label || "";
       onStep(label ? `'${clip(label, 30)}' 누르는 중이에요` : "누르는 중이에요");
+      await show("click", label ? `${clip(label, 16)} 누르기` : "누르기", win, [frameOf(win, args, action.element)]);
       const token = hit ? pick(win, action.elementIndex ?? args.element)?.token : null;
       const spot = token ? { element_token: token } : { x: args.x, y: args.y };
       const done = args.right
@@ -617,6 +654,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       const gate = await pass(action);
       if (!gate.ok) return gate;
       onStep(`${clip(win.title, 30)}에 글을 넣고 있어요`);
+      await show("type", "글 쓰는 중", win, [action.element?.frame || typed.get(win.id)?.frame]);
       const token = hit ? pick(win, action.elementIndex ?? args.element)?.token : null;
       const typing = { ...base(win), text, literal: true };
       let done;
@@ -648,6 +686,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       const gate = await pass({ type: "press_keys", win, keys });
       if (!gate.ok) return gate;
       onStep(`${keys.join("+")} 누르는 중이에요`);
+      void show("stay", `${keys.join("+")} 키`, win);
       const mods = keys.filter((key) => ["ctrl", "shift", "alt"].includes(key));
       const main = keys.find((key) => !mods.includes(key));
       const done = mods.length
@@ -678,6 +717,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       log({ type: "ask", action: "log_in", kind: "login", app: win.app, answer: answer ? "허용" : "거절" });
       if (!answer) return { ok: false, refused: true, text: "사용자가 거절했어요. 다른 방법으로 로그인하지 말고, 거절했다고 짧게 말하고 끝내세요." };
       onStep(`${form.host}에 로그인하고 있어요`);
+      await show("type", "로그인 정보 넣기", win, [(form.account || form.password).frame]);
 
       // 넣을 때마다 화면을 다시 읽어, 같은 사이트의 같은 칸일 때만 넣는다
       const fill = async (which, value) => {
@@ -712,6 +752,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       const gate = await pass({ type: "scroll", win });
       if (!gate.ok) return gate;
       onStep("화면을 넘기고 있어요");
+      void show("stay", "화면 넘기기", win);
       const spot = Number.isFinite(args.x) && Number.isFinite(args.y) && snaps.get(win.id).scale ? { x: args.x, y: args.y } : {};
       const amount = Math.min(Math.max(Math.round(args.amount || 5), 1), 30);
       const done = await deliver("scroll", { ...base(win), ...spot, direction: args.direction, amount, by: "line" });
@@ -726,6 +767,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       const gate = await pass({ type: "drag", win, element: elementAt(win, args.from_x, args.from_y), label: args.label });
       if (!gate.ok) return gate;
       onStep("끌어 옮기는 중이에요");
+      await show("click", "끌어 옮기기", win, [frameOf(win, { x: args.from_x, y: args.from_y })]);
       // 뒤에서 끌면 성공이라고 하고 아무 일도 없는 프로그램이 많다. 너무 빨라도 놓친다
       const done = await deliver("drag", { ...base(win), from_x: args.from_x, from_y: args.from_y, to_x: args.to_x, to_y: args.to_y, duration_ms: 1200, steps: 60 }, { front: true });
       if (!done.ok) return { text: `끌지 못했어요: ${done.text}` };
@@ -792,6 +834,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       onStep(`${clip(win.title, 30)}에 파일을 붙이고 있어요`);
       const button = chosen.length ? sameElement(snaps.get(win.id), chosen[0]) : null;
       if (chosen.length && !button) return { ok: false, text: "묻는 사이에 화면이 바뀌어서 하지 않았어요. 다시 살펴보세요." };
+      await show("click", "파일 보내기", win, [chosen[0]?.frame]);
       const done = button ? await chooseFile(win, pick(win, button[0]).token, item.file) : await pasteFile(win, item.file);
       if (!done.ok) return { text: `파일을 붙이지 못했어요: ${done.text}` };
       stale(win);
@@ -807,6 +850,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
 
     async wait(args) {
       onStep("기다리고 있어요");
+      void show("stay", "기다리는 중");
       await sleep(Math.min(Math.max(Number(args.seconds) || 1, 0.5), 15) * 1000);
       alive();
       return { text: "기다렸어요. look으로 확인하세요." };
@@ -817,6 +861,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
     },
 
     async use_app(args) {
+      if (apps) void showApp(args.app, apps.titleOf?.(args.app, args.tool) || "일하는 중");
       return apps ? apps.tools.use_app(args, signal) : { text: "지금은 앱을 부를 수 없어요.", error: true };
     },
   };
@@ -835,6 +880,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
         return { text: `하지 못했어요: ${error.message}`, error: true };
       }
     },
+    /** 앱이 혼자 이어서 하는 일(서식 입히기)도 커서로 보인다 */
+    showWork: (name, label) => void showApp(name, label),
     /** 새 부탁을 시작할 때 */
     begin(nextSignal) {
       signal = nextSignal || null;

@@ -7,12 +7,14 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
+    <div id="widget" class="widget">
+    <section id="sheet" class="sheet" aria-label="weniv mallo" hidden>
     <header class="bar">
-      <img class="bar-logo" src="../build/icon.png" alt="" />
       <h1 class="bar-title">weniv mallo</h1>
       <button class="icon-button" id="new-chat" type="button" aria-label="새 대화" title="새 대화"><svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" /></svg></button>
       <button class="icon-button" id="open-settings" type="button" aria-label="설정" title="설정"><svg viewBox="0 0 20 20"><path d="M3 6h7M14 6h3M3 14h3M10 14h7" /><circle cx="12" cy="6" r="2" /><circle cx="8" cy="14" r="2" /></svg></button>
-      <button class="icon-button" id="hide" type="button" aria-label="숨기기" title="숨기기"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15" /></svg></button>
+      <button class="icon-button" id="fold" type="button" aria-label="접기" title="접기"><svg viewBox="0 0 20 20"><path d="M5 8l5 5 5-5" /></svg></button>
+      <button class="icon-button" id="hide" type="button" aria-label="숨기기" title="숨기기 (알림 영역에서 다시 열어요)"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15" /></svg></button>
     </header>
 
     <main id="chat" class="page">
@@ -34,31 +36,16 @@
       </section>
       <ol id="messages" class="messages" aria-live="polite"></ol>
 
-      <footer class="dock">
-        <section id="ask" class="ask" role="alertdialog" aria-labelledby="ask-title" hidden>
-          <h2 id="ask-title"></h2>
-          <p id="ask-reason" class="hint"></p>
-          <dl id="ask-rows"></dl>
-          <div class="ask-buttons">
-            <button class="button" id="ask-no" type="button">안 하기</button>
-            <button class="button primary" id="ask-yes" type="button"></button>
-          </div>
-        </section>
-        <div id="step" class="step" hidden>
-          <span class="step-dot" aria-hidden="true"></span>
-          <span id="step-text"></span>
-          <button class="button small" id="stop" type="button">멈추기</button>
+      <section id="ask" class="ask" role="alertdialog" aria-labelledby="ask-title" hidden>
+        <h2 id="ask-title"></h2>
+        <p id="ask-reason" class="hint"></p>
+        <dl id="ask-rows"></dl>
+        <div class="ask-buttons">
+          <button class="button" id="ask-no" type="button">안 하기</button>
+          <button class="button primary" id="ask-yes" type="button"></button>
         </div>
-        <form id="composer" class="composer">
-          <textarea id="input" rows="1" maxlength="4000" placeholder="부탁할 일을 적으세요" aria-label="부탁할 일"></textarea>
-          <button class="icon-button mic" id="mic" type="button" aria-label="말하기" title="말하기">
-            <svg viewBox="0 0 20 20"><rect x="7.5" y="2.5" width="5" height="9" rx="2.5" /><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" /></svg>
-          </button>
-          <button class="icon-button send" id="send" type="submit" aria-label="부탁하기" title="부탁하기"><svg viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5" /></svg></button>
-        </form>
-        <div id="level" class="level" hidden><span></span></div>
-        <p id="plan" class="plan"></p>
-      </footer>
+      </section>
+      <p id="plan" class="plan"></p>
     </main>
 
     <main id="settings" class="page settings" hidden>
@@ -159,6 +146,14 @@
       </section>
 
       <section>
+        <h2>화면</h2>
+        <label class="row">투명도<span class="range"><input id="clear" type="range" min="0" max="60" step="5" /><output id="clear-value"></output></span></label>
+        <label class="row">일할 때 커서 여러 개로 보여 주기<input id="show-cursors" type="checkbox" /></label>
+        <p class="hint">읽고 누르는 자리로 커서가 날아가요. 보여 주기만 해서 내 마우스는 그대로 쓸 수 있어요.</p>
+        <p class="row"><span>위젯 자리</span><button class="text-button" data-call="reset-spot" type="button">처음 자리로</button></p>
+      </section>
+
+      <section>
         <h2>앱</h2>
         <label class="row">컴퓨터를 켤 때 함께 켜기<input id="auto-start" type="checkbox" /></label>
         <p class="row"><span>프로그램마다 쓰는 법 더하기</span><button class="text-button" data-call="open-hints" type="button">폴더 열기</button></p>
@@ -180,6 +175,21 @@
         <button class="button" data-call="quit" type="button">weniv mallo 끝내기</button>
       </section>
     </main>
+    </section>
+
+    <form id="composer" class="pill">
+      <button class="orb" id="orb" type="button" aria-label="weniv mallo 펴기" title="누르면 펴고 접어요. 끌면 옮겨요"><img src="../build/icon.png" alt="" draggable="false" /></button>
+      <div class="pill-body">
+        <textarea id="input" rows="1" maxlength="4000" placeholder="부탁할 일을 적으세요" aria-label="부탁할 일"></textarea>
+        <button id="step" class="step" type="button" title="대화 보기" hidden><span id="step-text"></span></button>
+        <button class="icon-button mic" id="mic" type="button" aria-label="말하기" title="말하기">
+          <svg viewBox="0 0 20 20"><rect x="7.5" y="2.5" width="5" height="9" rx="2.5" /><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" /></svg>
+        </button>
+        <button class="icon-button send" id="send" type="submit" aria-label="부탁하기" title="부탁하기"><svg viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5" /></svg></button>
+        <button class="icon-button stop" id="stop" type="button" aria-label="멈추기" title="멈추기" hidden><svg viewBox="0 0 20 20"><rect x="5.5" y="5.5" width="9" height="9" rx="1.5" /></svg></button>
+      </div>
+    </form>
+    </div>
 
     <dialog id="welcome" class="welcome">
       <img src="chatgpt.svg" alt="" />

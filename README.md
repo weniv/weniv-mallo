@@ -167,8 +167,8 @@ node scripts/update-installers.mjs   # 위니브 앱의 새 판 주소와 지문
 
 | 폴더 | 하는 일 |
 |---|---|
-| `desktop/main` | 앱의 몸통. `safety.js` 안전 검사, `desk.js` 화면 읽기와 행동, `net.js` 인터넷, `apps.js` 위니브 앱 부르기, `phone.js` 휴대폰에서 쓰기, `ai/` AI 연결 |
-| `desktop/renderer` | 화면 |
+| `desktop/main` | 앱의 몸통. `safety.js` 안전 검사, `cursors.js` 일하는 커서 보여 주기, `dress.js` 새 문서에 서식 입히기, `desk.js` 화면 읽기와 행동, `net.js` 인터넷, `apps.js` 위니브 앱 부르기, `phone.js` 휴대폰에서 쓰기, `ai/` AI 연결 |
+| `desktop/renderer` | 화면. `index.html` 위젯, `cursors.html` 커서 |
 | `desktop/mcp` | Claude Desktop·Claude Code 연결 |
 | `native/hand` | 손과 귀(Rust) |
 | `phone` | 휴대폰 화면(`public`)과 중계 서버(`server.js`) |

@@ -5,16 +5,23 @@
 }
 
 :root {
+  color-scheme: dark;
   --primary: #2e6ff2;
-  --primaryA11y: #2861d2;
-  --activation: #dee8ff;
-  --surface: #121314;
-  --grayLv1: #f3f5fa;
-  --grayLv2: #d9dbe0;
-  --grayLv3A11y: #6c7074;
-  --grayLv4: #47494d;
-  --danger: #c92a2a;
-  --background: #fff;
+  --primaryHover: #4a84ff;
+  --primaryA11y: #9dbdff;
+  --activation: rgb(86 140 255 / 24%);
+  --surface: #f6f7fa;
+  --grayLv1: rgb(255 255 255 / 9%);
+  --grayLv2: rgb(255 255 255 / 18%);
+  --grayLv3A11y: #b3b8c4;
+  --grayLv4: #d8dbe3;
+  --danger: #ff8d85;
+  --dangerFill: #d63c36;
+  --ink: 22 24 32;
+  --solid: #23262f;
+  /* 설정의 투명도. 글이 많은 시트는 덜 비치게 해서 읽기 쉽게 둔다 */
+  --glass: 0.85;
+  --glassSheet: calc(0.74 + var(--glass) * 0.25);
 }
 
 * {
@@ -26,19 +33,203 @@
   display: none !important;
 }
 body {
-  display: flex;
-  flex-direction: column;
   height: 100vh;
   margin: 0;
   overflow: hidden;
   color: var(--surface);
-  background: var(--background);
-  border: 1px solid var(--grayLv2);
+  background: transparent;
   font: 400 14px/1.5 Pretendard, "Malgun Gothic", sans-serif;
   word-break: keep-all;
   overflow-wrap: anywhere;
   user-select: none;
 }
+
+/* 떠 있는 위젯: 알약(부탁하는 곳)과 그 위나 아래로 펴는 시트 */
+.widget {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 10px;
+  height: 100%;
+  padding: 22px;
+  pointer-events: none;
+}
+.down .widget {
+  flex-direction: column-reverse;
+}
+.sheet,
+.pill {
+  background: rgb(var(--ink) / var(--glass));
+  border: 1px solid var(--grayLv2);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 30%);
+  pointer-events: auto;
+}
+.sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: rgb(var(--ink) / var(--glassSheet));
+  border-radius: 20px;
+  animation: rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+}
+.only-ask .bar,
+.only-ask .messages,
+.only-ask .plan {
+  display: none;
+}
+.pill {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  align-self: center;
+  width: 100%;
+  min-height: 56px;
+  overflow: hidden;
+  border-radius: 28px;
+  transition: width 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.small .pill {
+  width: 56px;
+  transform: translateX(var(--lean, 0));
+}
+/* 쓰는 동안에는 글이 또렷하게 보이도록 덜 비친다 */
+.pill:hover,
+.pill:focus-within {
+  background: rgb(var(--ink) / max(var(--glass), 0.9));
+}
+.pill:focus-within {
+  border-color: rgb(120 165 255 / 70%);
+}
+.orb {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+}
+.orb:active {
+  cursor: grabbing;
+}
+.orb img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+/* 일하는 동안 동그라미 둘레를 도는 고리 */
+.working .orb::after {
+  position: absolute;
+  inset: 5px;
+  border: 2px solid transparent;
+  border-top-color: #7fa9ff;
+  border-right-color: #7fa9ff;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  content: "";
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.pill-body {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 10px 9px 0;
+  transition: opacity 0.16s;
+}
+.small .pill-body {
+  opacity: 0;
+  visibility: hidden;
+}
+.pill textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 110px;
+  padding: 7px 4px 8px 2px;
+  background: none;
+  border: 0;
+  outline: 0;
+  font-size: 15px;
+  resize: none;
+  user-select: text;
+}
+.pill textarea::placeholder {
+  color: #d3d7e0;
+}
+.pill textarea,
+.step {
+  text-shadow: 0 0 6px rgb(var(--ink) / 80%);
+}
+.pill .icon-button {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+.step {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 4px 0 2px;
+  text-align: left;
+  font-size: 15px;
+  font-weight: 500;
+}
+#step-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mic.on {
+  color: #fff;
+  background: var(--dangerFill) !important;
+  box-shadow: 0 0 0 calc(var(--level, 0) * 10px) rgb(214 60 54 / 40%);
+}
+.send,
+.pill .stop {
+  color: #fff;
+  background: var(--primary);
+}
+.send:hover:not(:disabled) {
+  background: var(--primaryHover);
+}
+.pill .stop {
+  background: var(--grayLv2);
+}
+.pill .stop:hover {
+  background: var(--dangerFill);
+}
+.pill .stop rect {
+  fill: currentColor;
+}
+.range {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.range input {
+  width: 150px;
+  accent-color: var(--primaryHover);
+}
+.range output {
+  width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 h1,
 h2,
 p,
@@ -116,12 +307,12 @@ kbd {
   border-color: var(--primary);
 }
 .button.primary:hover {
-  background: var(--primaryA11y);
+  background: var(--primaryHover);
 }
 .button.danger {
   color: #fff;
-  background: var(--danger);
-  border-color: var(--danger);
+  background: var(--dangerFill);
+  border-color: var(--dangerFill);
 }
 .button.small {
   height: 28px;
@@ -165,18 +356,17 @@ kbd {
   gap: 8px;
   height: 40px;
   padding: 0 20px;
-  color: #fff;
-  background: #000;
+  color: #000;
+  background: #fff;
   border-radius: 999px;
   font-weight: 500;
 }
 .chatgpt-button:hover {
-  background: #2b2b2b;
+  background: #e6e8ee;
 }
 .chatgpt-button img {
   width: 18px;
   height: 18px;
-  filter: invert(1);
 }
 
 /* 맨 위 */
@@ -185,20 +375,11 @@ kbd {
   align-items: center;
   gap: 4px;
   flex: none;
-  height: 44px;
-  padding: 0 6px 0 14px;
-  -webkit-app-region: drag;
-}
-.bar button {
-  -webkit-app-region: no-drag;
-}
-.bar-logo {
-  width: 18px;
-  height: 18px;
+  height: 46px;
+  padding: 0 8px 0 18px;
 }
 .bar-title {
   flex: 1;
-  margin-left: 4px;
   font-size: 14px;
   font-weight: 600;
 }
@@ -218,7 +399,7 @@ kbd {
   flex-direction: column;
   justify-content: center;
   gap: 12px;
-  padding: 0 24px;
+  padding: 12px 20px 20px;
 }
 .start {
   align-items: center;
@@ -256,7 +437,7 @@ kbd {
   flex-direction: column;
   gap: 12px;
   min-height: 0;
-  padding: 8px 16px 16px;
+  padding: 4px 18px 16px;
   overflow-y: auto;
   user-select: text;
 }
@@ -279,104 +460,21 @@ kbd {
   color: var(--danger);
 }
 
-/* 아래쪽 */
-.dock {
-  flex: none;
-  padding: 0 12px 10px;
-}
-.step {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 4px;
-  color: var(--grayLv4);
-  font-size: 13px;
-}
-#step-text {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.step-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  background: var(--primary);
-  border-radius: 50%;
-  animation: breathe 1.2s ease-in-out infinite alternate;
-}
-@keyframes breathe {
-  to {
-    opacity: 0.25;
-  }
-}
-.composer {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  padding: 5px;
-  border: 1px solid var(--grayLv2);
-  border-radius: 12px;
-}
-.composer:focus-within {
-  border-color: var(--primary);
-}
-.composer textarea {
-  flex: 1;
-  min-width: 0;
-  max-height: 120px;
-  padding: 5px 8px;
-  background: none;
-  border: 0;
-  outline: 0;
-  resize: none;
-  user-select: text;
-}
-.composer textarea::placeholder {
-  color: var(--grayLv3A11y);
-}
-.mic.on {
-  color: #fff;
-  background: var(--danger) !important;
-}
-.send {
-  color: #fff;
-  background: var(--primary);
-}
-.send:hover:not(:disabled) {
-  background: var(--primaryA11y);
-}
-.level {
-  height: 4px;
-  margin: 6px 4px 0;
-  overflow: hidden;
-  background: var(--grayLv1);
-  border-radius: 2px;
-}
-.level span {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background: var(--danger);
-  transform: scaleX(0);
-  transform-origin: left;
-}
 .plan {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 22px;
-  margin-top: 6px;
-  padding: 0 4px;
+  flex: none;
+  min-height: 34px;
+  padding: 0 12px 4px 18px;
   color: var(--grayLv3A11y);
   font-size: 12px;
 }
 .plan img {
   width: 14px;
   height: 14px;
-  opacity: 0.7;
+  filter: invert(1);
+  opacity: 0.75;
 }
 .plan .text-button {
   margin-left: auto;
@@ -386,11 +484,16 @@ kbd {
 
 /* 허용 묻기 */
 .ask {
-  margin-bottom: 8px;
+  flex: none;
+  margin: 0 10px 10px;
   padding: 14px;
-  border: 1px solid var(--primary);
-  border-radius: 12px;
+  background: var(--grayLv1);
+  border: 1px solid rgb(120 165 255 / 70%);
+  border-radius: 14px;
   user-select: text;
+}
+.only-ask .ask {
+  margin: 10px;
 }
 .ask.careful {
   border-color: var(--danger);
@@ -424,7 +527,7 @@ kbd {
 /* 설정 */
 .settings {
   display: block;
-  padding: 0 16px 20px;
+  padding: 0 18px 20px;
   overflow-y: auto;
 }
 .settings section {
@@ -469,7 +572,7 @@ input[type="password"] {
   height: 32px;
   min-width: 0;
   padding: 0 8px;
-  background: var(--background);
+  background: var(--solid);
   border: 1px solid var(--grayLv2);
   border-radius: 8px;
 }
@@ -501,8 +604,7 @@ input[type="checkbox"] {
   font-weight: 500;
 }
 .choice button[aria-checked="true"] {
-  background: var(--background);
-  box-shadow: 0 0 0 1px var(--grayLv2);
+  background: var(--primary);
 }
 #traffic summary {
   font-size: 13px;
@@ -519,16 +621,19 @@ input[type="checkbox"] {
 .welcome {
   width: 320px;
   padding: 24px;
+  color: var(--surface);
+  background: var(--solid);
   border: 1px solid var(--grayLv2);
   border-radius: 16px;
   text-align: center;
 }
 .welcome::backdrop {
-  background: rgb(18 19 20 / 40%);
+  background: none;
 }
 .welcome img {
   width: 36px;
   height: 36px;
+  filter: invert(1);
 }
 .welcome h2 {
   margin: 12px 0 8px;
@@ -540,8 +645,13 @@ input[type="checkbox"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .step-dot {
+  .sheet,
+  .working .orb::after {
     animation: none;
+  }
+  .pill,
+  .pill-body {
+    transition: none;
   }
 }
 
@@ -586,6 +696,9 @@ input[type="checkbox"] {
 .qr {
   width: 220px;
   height: 220px;
+  color: #000;
+  background: #fff;
+  border-radius: 8px;
 }
 .code {
   font-size: 32px;

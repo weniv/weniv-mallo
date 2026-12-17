@@ -92,6 +92,9 @@ body {
 .down .widget {
   flex-direction: column-reverse;
 }
+.down #fold svg {
+  transform: rotate(180deg);
+}
 .sheet,
 .pill {
   background: rgb(var(--ink) / var(--glass));

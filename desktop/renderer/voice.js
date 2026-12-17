@@ -27,7 +27,7 @@
       if (active === own) active = null;
     };
     try {
-      const audio = { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+      const audio = { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: true };
       const open = (extra) => navigator.mediaDevices.getUserMedia({ audio: { ...audio, ...extra } });
       // 고른 마이크가 빠져 있으면 기본 마이크로
       stream = deviceId ? await open({ deviceId: { exact: deviceId } }).catch(() => open({})) : await open({});
@@ -47,7 +47,7 @@
     let total = 0;
     let quiet = 0;
     let spoken = 0;
-    let floor = 0.006;
+    const floors = []; // 요즘 3초의 크기. 가장 조용한 쪽이 방의 소음이다
     let lastLoud = 0; // 마지막 말소리의 자리
     let sent = 0; // 미리 글로 바꿔 본 데까지의 자리
     let busy = false;
@@ -65,9 +65,11 @@
       let sum = 0;
       for (const value of data) sum += value * value;
       const level = Math.sqrt(sum / data.length);
-      // 방의 소음 크기에 맞춰 말소리를 가린다
-      const loud = level > Math.max(0.012, floor * 3);
-      if (!loud) floor = floor * 0.95 + level * 0.05;
+      // 방의 소음 크기에 맞춰 말소리를 가린다. 브라우저의 소음 지우기는 첫 낱말까지 지울 때가 있어 쓰지 않는다
+      floors.push(level);
+      if (floors.length * ms > 3000) floors.shift();
+      const floor = [...floors].sort((a, b) => a - b)[Math.floor(floors.length * 0.1)];
+      const loud = level > Math.max(0.012, floor * 2);
       if (loud) {
         spoken += ms;
         lastLoud = total;

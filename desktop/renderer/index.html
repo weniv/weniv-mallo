@@ -106,6 +106,19 @@
       </section>
 
       <section>
+        <h2>로그인 정보</h2>
+        <p class="hint">저장해 두면 "네이버에 로그인해 줘"라고 부탁할 수 있어요. 비밀번호는 암호화해 이 컴퓨터에만 두고, AI에게 보내지 않아요. 저장한 사이트의 로그인 화면에서 물어본 뒤에만 넣어요.</p>
+        <ul id="logins" class="logins"></ul>
+        <form id="login-form" class="login-form">
+          <input id="login-site" type="text" autocomplete="off" spellcheck="false" placeholder="사이트 주소 (예: naver.com)" aria-label="사이트 주소" required />
+          <input id="login-id" type="text" autocomplete="off" spellcheck="false" placeholder="아이디" aria-label="아이디" required />
+          <input id="login-password" type="password" autocomplete="new-password" placeholder="비밀번호" aria-label="비밀번호" required />
+          <button class="button small primary" type="submit">저장하기</button>
+        </form>
+        <p class="hint error" data-text="loginError"></p>
+      </section>
+
+      <section>
         <h2>말하기</h2>
         <label class="row">단축키<select id="hotkey"></select></label>
         <p class="hint error" id="hotkey-error" hidden>다른 프로그램이 이 단축키를 쓰고 있어요. 다른 것을 골라 주세요.</p>
@@ -121,7 +134,7 @@
 
       <section>
         <h2>내 데이터</h2>
-        <p class="hint">설정·열쇠·기록은 이 컴퓨터에만 있어요. 밖으로 나가는 곳은 고른 AI뿐이에요. 부탁한 말과, 그 일에 필요한 창의 글·그림이 AI로 가요.</p>
+        <p class="hint">설정·열쇠·로그인 정보·기록은 이 컴퓨터에만 있어요. 밖으로 나가는 곳은 고른 AI뿐이에요. 부탁한 말과, 그 일에 필요한 창의 글·그림이 AI로 가요.</p>
         <details id="traffic">
           <summary>켠 뒤로 밖에 보낸 곳 보기</summary>
           <ol></ol>

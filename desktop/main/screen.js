@@ -26,15 +26,23 @@ const parseRow = (row) => {
   const match = LINE.exec(text);
   // 비밀번호 표시가 없어도 이름이 인증번호·카드 번호인 칸의 값은 지운다
   if (/^(Edit|ComboBox)$/.test(match?.[2] || "") && isSecretName(match[3]) && !/\bpassword\b/.test(match[4])) text = text.replace(/value="[^"]*"/, 'value="(비밀 값)"');
-  return { depth: /^\s*/.exec(row)[0].length, text: text.trim(), numbered: !!match?.[1], role: match?.[2] || "", name: match?.[3] || "", rest: match?.[4] || "" };
+  return { depth: /^\s*/.exec(row)[0].length, text: text.trim(), numbered: !!match?.[1], number: match?.[1] ? Number(match[1]) : null, role: match?.[2] || "", name: match?.[3] || "", rest: match?.[4] || "" };
 };
 
 /**
  * 뜻 없는 칸·겹치는 글·긴 주소를 빼고 들여쓰기를 한 칸씩으로 만든다. 비밀번호 칸의 값은 지운다.
- * 번호가 붙은 것(누를 수 있는 것)은 빼지 않는다.
+ * 번호가 붙은 것(누를 수 있는 것)은 빼지 않는다. hidden에 든 번호(숨은 탭의 페이지)와 그 아래는 통째로 뺀다.
  */
-const cleanTree = (markdown) => {
-  const items = joinRows(markdown).map(parseRow);
+const cleanTree = (markdown, hidden = null) => {
+  let items = joinRows(markdown).map(parseRow);
+  if (hidden?.size) {
+    let under = Infinity;
+    items = items.filter((item) => {
+      if (item.depth > under) return false;
+      under = item.number !== null && hidden.has(item.number) ? item.depth : Infinity;
+      return under === Infinity;
+    });
+  }
   const out = [];
   const stack = [];
   let origin = "";

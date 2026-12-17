@@ -464,6 +464,7 @@ kbd {
   display: flex;
 }
 select,
+input[type="text"],
 input[type="password"] {
   height: 32px;
   min-width: 0;
@@ -475,6 +476,7 @@ input[type="password"] {
 select {
   max-width: 220px;
 }
+input[type="text"],
 input[type="password"] {
   flex: 1;
   user-select: text;
@@ -541,4 +543,16 @@ input[type="checkbox"] {
   .step-dot {
     animation: none;
   }
+}
+
+/* 로그인 정보 */
+.login-form {
+  display: grid;
+  gap: 8px;
+}
+.login-form input {
+  width: 100%;
+}
+.login-form .button {
+  justify-self: end;
 }

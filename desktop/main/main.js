@@ -23,6 +23,7 @@ const claudeCode = require("./claudeCode");
 const { createDesk } = require("./desk");
 const { createHand } = require("./hand");
 const { loadHints } = require("./hints");
+const { createLogins } = require("./logins");
 const net = require("./net");
 const { createLog, createSecrets, createSettings } = require("./store");
 const { createStt } = require("./stt");
@@ -49,6 +50,7 @@ else app.whenReady().then(start);
 function start() {
   const settings = createSettings(path.join(USER_DATA, "settings.json"));
   const secrets = createSecrets(path.join(USER_DATA, "secrets.bin"), safeStorage);
+  const logins = createLogins({ file: path.join(USER_DATA, "logins.bin"), safeStorage });
   const log = createLog(path.join(USER_DATA, "logs"), () => settings.get("keepLogDays"));
   const hints = () => loadHints([path.join(ROOT, "hints"), path.join(USER_DATA, "hints")]);
 
@@ -82,6 +84,8 @@ function start() {
     chatgpt: { connected: false, email: "", planEnabled: false, signing: false, models: [], error: "" },
     claude: { connected: false, models: CLAUDE_MODELS, error: "" },
     apps: { desktopInstalled: false, desktop: false, codeInstalled: false, code: false, message: "" },
+    logins: logins.list(),
+    loginError: "",
     hotkeys: HOTKEYS,
     hotkeyOk: true,
     sttReady: stt.ready(),
@@ -178,7 +182,7 @@ function start() {
     if (panel && !panel.isDestroyed()) panel.setIgnoreMouseEvents(active);
   };
   const ownPids = () => [process.pid, hand.pid(), ...app.getAppMetrics().map((item) => item.pid)].filter(Boolean);
-  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), hints: hints(), ask, ownPids, waitUntilFree, onFront, onStep: setStep, log: log.add });
+  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), hints: hints(), logins, ask, ownPids, waitUntilFree, onFront, onStep: setStep, log: log.add });
 
   const createConversation = (options) => {
     if (settings.get("ai") === "claude") return claude.createConversation({ ...options, model: () => settings.get("claudeModel") });
@@ -513,6 +517,18 @@ function start() {
     agent.newConversation();
     state.settings = settings.all();
     refreshAccounts();
+    push();
+  });
+  on("login-add", (item) => {
+    state.loginError = logins.add(item || {}) || "";
+    state.logins = logins.list();
+    push();
+    return !state.loginError;
+  });
+  on("login-remove", (site) => {
+    logins.remove(String(site));
+    state.logins = logins.list();
+    state.loginError = "";
     push();
   });
   on("claude-app", async (which, connect) => {

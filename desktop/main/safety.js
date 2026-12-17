@@ -35,6 +35,9 @@ const SECRET = /(비밀번호|암호|인증\s*번호|인증\s*코드|보안\s*�
 /** 터미널이 들어 있는 코드 편집기. 초점이 터미널에 있는지 알 수 없다 */
 const IDE = /^(code|code - insiders|vscodium|cursor|windsurf|antigravity|kiro|trae|zed|devenv|studio64|rider64|idea64|pycharm64|webstorm64|phpstorm64|clion64|goland64|rubymine64|datagrip64|rustrover64|eclipse|spyder|jupyterlab|herdr|warp)$/;
 
+/** 비밀번호 칸의 글자를 눈에 보이게 하는 단추 */
+const REVEAL = /(비밀\s*번호|암호|패스워드).{0,12}(표시|보기|보이기)|(show|reveal|view|unmask)\s*(the\s*)?(password|passcode)/i;
+
 const SEARCH = /(검색|찾기|주소창|주소\s*표시|필터)|\b(search|find|address|url|query|filter|omnibox)\b/i;
 
 /** 열면 실행되는 파일 */
@@ -207,6 +210,7 @@ const judge = (action, context = {}) => {
     return verdict;
   }
   if (type === "click" || type === "drag") {
+    if (REVEAL.test(element?.label || "") || REVEAL.test(action.label || "")) return deny("비밀번호를 화면에 보이게 하지 않아요.");
     const role = String(element?.role || "").toLowerCase();
     const seen = element?.label || "";
     // 목록 줄·긴 링크는 글 제목일 뿐이라(예: "결제 안내" 메일) 이름만으로 막지 않는다

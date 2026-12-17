@@ -11,6 +11,7 @@ const ASK = {
   paste: ["붙여 넣을까요?", "붙여 넣기"],
   url: ["이 주소로 갈까요?", "가기"],
   type: ["이 페이지에 글을 넣을까요?", "넣기"],
+  login: ["저장해 둔 계정으로 로그인할까요?", "로그인하기"],
   open: ["열어도 될까요?", "열기"],
   change: ["이대로 바꿀까요?", "바꾸기"],
   unknown: ["눌러도 될까요?", "누르기"],
@@ -83,7 +84,7 @@ const drawAsk = () => {
       term.textContent = name;
       const detail = document.createElement("dd");
       detail.textContent = value;
-      detail.className = /글|주소|보낼 곳/.test(name) ? "strong" : "";
+      detail.className = /글|주소|보낼 곳|^사이트$/.test(name) ? "strong" : "";
       return [term, detail];
     }),
   );
@@ -114,7 +115,30 @@ const drawPlan = (connected) => {
   plan.append(logo, "ChatGPT 요금제 사용 중", link);
 };
 
+const drawLogins = () => {
+  const list = $("#logins");
+  const key = JSON.stringify(state.logins);
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  list.replaceChildren(
+    ...state.logins.map(({ site, id }) => {
+      const row = document.createElement("li");
+      row.className = "row";
+      const name = document.createElement("span");
+      const account = Object.assign(document.createElement("span"), { className: "hint", textContent: id });
+      name.append(site, " ", account);
+      const button = Object.assign(document.createElement("button"), { type: "button", className: "text-button", textContent: "지우기" });
+      button.setAttribute("aria-label", `${site} 로그인 정보 지우기`);
+      button.addEventListener("click", () => call("login-remove", site));
+      row.append(name, button);
+      return row;
+    }),
+  );
+};
+
 const drawSettings = () => {
+  drawLogins();
+  setText("loginError", state.loginError);
   const { settings, chatgpt, claude, apps } = state;
   $$("[data-ai]").forEach((button) => button.setAttribute("aria-checked", String(button.dataset.ai === settings.ai)));
   $$("[data-for]").forEach((node) => toggle(node, node.dataset.for === settings.ai));
@@ -294,6 +318,13 @@ $("#claude-form").addEventListener("submit", (event) => {
   event.preventDefault();
   call("claude-key", $("#claude-key").value);
   $("#claude-key").value = "";
+});
+$("#login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const saved = await call("login-add", { site: $("#login-site").value, id: $("#login-id").value, password: $("#login-password").value });
+  if (saved) form.reset();
+  else $("#login-password").value = "";
 });
 $("#claude-remove").addEventListener("click", () => call("claude-key", ""));
 $("#chatgpt-model").addEventListener("change", (event) => call("settings", { chatgptModel: event.target.value }));

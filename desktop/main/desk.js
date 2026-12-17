@@ -1,8 +1,9 @@
 // 책상: AI가 부르는 도구를 실제 행동으로 바꾸는 곳. 모든 행동은 safety.judge를 지나고, 필요하면 사용자에게 묻고,
 // 한 뒤에는 화면을 다시 읽어 무엇이 바뀌었는지 AI에게 돌려준다.
-const { judge, outgoing, isFolderBar, checkWindow, normalizeKeys, isSecretField, exeBase } = require("./safety");
+const { judge, outgoing, isFolderBar, checkWindow, normalizeKeys, isSecretField, exeBase, BROWSERS } = require("./safety");
 const { validate } = require("./tools");
 const { hintsFor } = require("./hints");
+const { visibleTab } = require("./tabs");
 const { cleanTree, changedLines, fit, clip, TREE_LIMIT } = require("./screen");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -41,8 +42,45 @@ const isFolder = (snap, element) => !!element && [...snap.elements.values()].som
 /** 화면에서 고른 것들의 이름 (탐색기에서 무엇을 지우거나 여는지 보여 준다) */
 /** 브라우저 창에 열린 사이트 (브라우저가 알려 주는 주소라 페이지가 속일 수 없다) */
 const siteOf = (snap) => {
-  const page = [...(snap?.elements.values() || [])].find((element) => element.role === "Document" && /^https?:\/\//i.test(element.value || ""));
-  try { return page ? new URL(page.value).host : ""; } catch { return ""; }
+  try { return /^https?:/i.test(snap?.page?.value || "") ? new URL(snap.page.value).host : ""; } catch { return ""; }
+};
+
+/**
+ * 화면에서 로그인 양식을 찾는다: 사이트, 아이디 칸, 비밀번호 칸, 로그인 단추.
+ * 비밀번호 칸을 품은 페이지들의 주소를 모두 모은다. 페이지 안에 끼운 다른 사이트의 칸에는 넣지 않기 위해서다.
+ */
+const ACCOUNT = /(아이디|이메일|메일\s*주소|계정|사용자\s*(이름|명)|전화번호|휴대폰|회원\s*번호)|\b(e-?mail|user\s*name|user\s*id|username|login|account|phone|id)\b/i;
+const LOGIN_BUTTON = /^(로그인(하기)?|log\s*-?\s*in|login|sign\s*-?\s*in|signin)$/i;
+const loginForm = (snap) => {
+  const all = [...(snap?.elements.values() || [])];
+  const pagesOf = (element) => {
+    const urls = [];
+    const seen = new Set();
+    for (let at = element; at && !seen.has(at.element_index); at = snap.elements.get(at.parent_index)) {
+      seen.add(at.element_index);
+      if (at.role === "Document" && /^[a-z][a-z0-9+.-]*:/i.test(at.value || "")) urls.push(at.value);
+    }
+    return urls;
+  };
+  const hostOf = (element) => {
+    const hosts = new Set(pagesOf(element).map((value) => {
+      try { const url = new URL(value); return url.protocol === "https:" && !url.port ? url.hostname : ""; } catch { return ""; }
+    }));
+    return hosts.size === 1 ? [...hosts][0] : "";
+  };
+  const fields = all.filter((element) => /^(edit|combobox)$/i.test(element.role || ""));
+  const passwords = fields.filter((element) => element.is_password === true);
+  if (passwords.length > 1) return { many: true };
+  const password = passwords[0] || null;
+  const page = password ? pagesOf(password)[0] : null;
+  const names = fields.filter((element) => element !== password && !isSecretField(element) && pagesOf(element).length && (!page || pagesOf(element)[0] === page));
+  // 비밀번호 칸이 있으면 바로 앞의 칸, 없으면(아이디부터 넣는 화면) 이름으로 보아 아이디인 칸
+  const before = password ? names.filter((element) => element.element_index < password.element_index) : [];
+  const account = password ? before.filter((element) => ACCOUNT.test(element.label || "")).pop() || before.pop() || null : names.filter((element) => ACCOUNT.test(element.label || "") && !/(검색|search)/i.test(element.label || ""))[0] || null;
+  const first = password || account;
+  const button = password ? all.find((element) => element.element_index > password.element_index && /^button$/i.test(element.role || "") && LOGIN_BUTTON.test((element.label || "").replace(/[^\p{L}\p{N}-]+/gu, " ").trim()) && pagesOf(element)[0] === page) || null : null;
+  // 브라우저 주소창의 사이트와 같은 때만 믿는다
+  return { host: first && snap.sure ? hostOf(first) : "", account, password, button };
 };
 
 const selectedNames = (snap) => {
@@ -52,7 +90,7 @@ const selectedNames = (snap) => {
   return files.length ? files : chosen(/^treeitem$/i);
 };
 
-const createDesk = ({ hand, hints = [], ask, readClipboard = () => "", ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, log = () => {}, settleMs = 450 }) => {
+const createDesk = ({ hand, hints = [], logins = null, ask, readClipboard = () => "", ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, log = () => {}, settleMs = 450 }) => {
   const windows = new Map();
   const snaps = new Map();
   /** AI가 마지막으로 본 창 전체 글 (찾기로 거른 것은 빼고). 무엇이 바뀌었는지 견줄 때 쓴다 */
@@ -113,7 +151,8 @@ const createDesk = ({ hand, hints = [], ask, readClipboard = () => "", ownPids =
         ...base(win),
         tree_format: "both",
         include_screenshot: image,
-        max_elements: more ? 4000 : 1500,
+        // 브라우저는 숨은 탭까지 세므로 넉넉히 읽는다
+        max_elements: more || BROWSERS.has(exeBase(win.app)) ? 4000 : 1500,
         timeout_ms: more ? 8000 : 4000,
         max_image_dimension: 1400,
         ...(query ? { query } : {}),
@@ -124,10 +163,18 @@ const createDesk = ({ hand, hints = [], ask, readClipboard = () => "", ownPids =
     const state = result.structuredContent || {};
     const elements = new Map((state.elements || []).map((element) => [element.element_index, element]));
     const old = snaps.get(win.id);
+    const tab = BROWSERS.has(exeBase(win.app))
+      ? visibleTab(elements, win.title)
+      : { page: [...elements.values()].find((element) => element.role === "Document" && /^https?:/i.test(element.value || "")), sure: false, hidden: new Set() };
+    for (const index of tab.hidden) elements.delete(index);
+    const tree = cleanTree(state.tree_markdown, tab.hidden);
     const snap = {
+      page: tab.page,
+      sure: tab.sure,
       id: state.snapshot_id,
       elements,
-      tree: cleanTree(state.tree_markdown),
+      // 저장해 둔 비밀번호가 어떤 까닭으로든 화면 글에 보이면 지우고 AI에게 준다
+      tree: logins ? logins.hide(tree) : tree,
       truncated: !!state.truncated,
       query,
       // 찾기로 거르거나 잘린 화면에는 비밀번호 칸이 빠져 있을 수 있다. 전에 본 것을 이어 간다
@@ -426,7 +473,7 @@ const createDesk = ({ hand, hints = [], ask, readClipboard = () => "", ownPids =
         if (hits.length && i > 2) break;
       }
       log({ type: "open_url", host: url.host });
-      return { text: `기본 브라우저에서 열었어요.\n${(hits.length ? hits : usable([...windows.values()])).map(describe).join("\n")}` };
+      return { text: `기본 브라우저에서 열었어요.\n${(hits.length ? hits : usable([...windows.values()]).filter((win) => BROWSERS.has(exeBase(win.app)))).map(describe).join("\n")}` };
     },
 
     async click(args) {
@@ -519,6 +566,49 @@ const createDesk = ({ hand, hints = [], ask, readClipboard = () => "", ownPids =
       return { text: await report(win, `${keys.join("+")} 키를 눌렀어요.`, known) };
     },
 
+    async log_in(args) {
+      const { win, known, error } = await target(args, { needSnap: false });
+      if (error) return { text: error };
+      if (!BROWSERS.has(exeBase(win.app))) return { text: "브라우저의 로그인 화면에서만 할 수 있어요. 이 프로그램은 사용자가 직접 로그인해야 해요." };
+      const form = loginForm((await snapshot(win, { more: true })).snap);
+      if (form.many) return { text: "비밀번호 칸이 여러 개라 로그인 화면이 아니에요(가입이나 비밀번호 바꾸기일 수 있어요). 사용자가 직접 해야 해요." };
+      if (!form.password && !form.account) return { text: "이 화면에는 로그인 칸이 없어요. 사이트의 로그인 화면을 연 뒤 다시 부르세요. 이미 로그인돼 있을 수도 있어요." };
+      const login = form.host && logins?.find(form.host);
+      if (!login) return { text: `이 사이트(${form.host || "주소를 확인할 수 없음"})에 쓸 로그인 정보가 저장돼 있지 않아요. 사용자에게 직접 로그인하거나 weniv mallo 설정의 '로그인 정보'에 저장해 달라고 알리세요.` };
+      alive();
+      const answer = await ask({ kind: "login", reason: "저장해 둔 아이디와 비밀번호를 이 사이트에 넣어요. 비밀번호는 AI에게 보내지 않아요.", rows: [{ name: "사이트", value: form.host }, { name: "아이디", value: login.id }] });
+      alive();
+      log({ type: "ask", action: "log_in", kind: "login", app: win.app, answer: answer ? "허용" : "거절" });
+      if (!answer) return { ok: false, refused: true, text: "사용자가 거절했어요. 다른 방법으로 로그인하지 말고, 거절했다고 짧게 말하고 끝내세요." };
+      onStep(`${form.host}에 로그인하고 있어요`);
+
+      // 넣을 때마다 화면을 다시 읽어, 같은 사이트의 같은 칸일 때만 넣는다
+      const fill = async (which, value) => {
+        const now = await getWindow(win.id);
+        if (!now || now.pid !== win.pid) return "묻는 사이에 창이 바뀌었어요.";
+        const { snap } = await snapshot(now, { more: true });
+        const again = loginForm(snap);
+        if (again.many || again.host !== form.host || !again[which]) return "묻는 사이에 화면이 바뀌었어요.";
+        const spot = { ...base(win), element_token: pick(win, again[which].element_index).token };
+        const done = await deliver("set_value", { ...spot, value });
+        return done.ok ? null : "칸에 넣지 못했어요.";
+      };
+      let problem = null;
+      if (form.account) problem = await fill("account", login.id);
+      if (!problem && form.password) problem = await fill("password", login.password);
+      typed.delete(win.id);
+      log({ type: "log_in", host: form.host, ok: !problem });
+      if (problem) return { text: `로그인하지 못했어요. ${problem} 사용자가 직접 로그인해야 한다고 알리세요.` };
+      if (!form.password) return { text: await report(win, "아이디를 넣었어요. 다음 단추를 누르고, 비밀번호 칸이 나오면 log_in을 다시 부르세요.", known) };
+      const { snap } = await snapshot(win, { more: true });
+      const { host, button } = loginForm(snap);
+      if (host !== form.host || !button) return { text: await report(win, "아이디와 비밀번호를 넣었어요. 로그인 단추를 찾아 누르세요.", known) };
+      const pressed = await deliver("click", { ...base(win), element_token: pick(win, button.element_index).token, count: 1 });
+      if (!pressed.ok) return { text: "아이디와 비밀번호를 넣었지만 로그인 단추를 누르지 못했어요. 단추를 찾아 누르세요." };
+      await sleep(settleMs * 3);
+      return { text: await report(win, "저장된 정보로 로그인 단추를 눌렀어요. 로그인됐는지 아래에서 확인하세요. 안 됐으면 다시 시도하지 말고 사용자에게 알리세요.", known) };
+    },
+
     async scroll(args) {
       const { win, known, error } = await target(args);
       if (error) return { text: error };
@@ -591,4 +681,4 @@ const createDesk = ({ hand, hints = [], ask, readClipboard = () => "", ownPids =
   };
 };
 
-module.exports = { createDesk, sameTitle };
+module.exports = { createDesk, sameTitle, loginForm };

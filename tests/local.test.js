@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
-const { createLocal, hideThinking, homeOf, straighten } = require("../desktop/main/ai/local");
+const { createLocal, looping, hideThinking, homeOf, straighten } = require("../desktop/main/ai/local");
 const { createLocalFetch } = require("../desktop/main/net");
 
 const TOOLS = [{ name: "look", description: "보기", parameters: { type: "object", properties: { window: { type: "integer" }, more: { type: "boolean" } }, required: ["window"] } }];
@@ -138,4 +138,30 @@ test("모델이 도구의 값을 쓰다 만 오류는 한 번 더 시키고, 다
   broken = "something else";
   await assert.rejects(() => local.createConversation({ system: "", tools: TOOLS, model }).next(), /답하지 못했어요/);
   assert.equal(times, 3);
+});
+
+test("같은 말을 되풀이하다 끊기면 쓰던 글을 지우고 한 번 더 시킨다", async (t) => {
+  let turns = 0;
+  const { home, asked } = await serve(t, (path) => {
+    if (path === "/api/tags") return { models: [{ name: "qwen:4b" }] };
+    if (path === "/api/show") return { capabilities: ["completion", "tools"], model_info: { "qwen.context_length": 32768 } };
+    if (path !== "/api/chat") return undefined;
+    turns += 1;
+    if (turns === 1) return lines(...Array.from({ length: 60 }, () => ({ message: { content: "영상을 찾아보고 있어요. " } })), { done: true, done_reason: "stop" });
+    if (turns === 2) return lines({ message: { content: "찾았어요" } }, { done: true, done_reason: "stop" });
+    return lines({ message: { content: "길다" } }, { done: true, done_reason: "length" });
+  });
+  const local = createLocal({ fetch: createLocalFetch(), places: [home] });
+  const conversation = local.createConversation({ system: "지시", tools: TOOLS, model: (await local.listModels())[0].id, history: [] });
+  conversation.addUser("영상 찾아 줘");
+  let redo = 0;
+  assert.equal((await conversation.next({ onRedo: () => { redo += 1; } })).text, "찾았어요");
+  assert.equal(redo, 1);
+  const bodies = asked.filter((item) => item.path === "/api/chat").map((item) => item.body);
+  assert.deepEqual(bodies.map((body) => body.options.temperature), [0.2, 0.6]);
+  assert.equal(bodies[1].messages.length, bodies[0].messages.length, "되풀이한 글은 대화에 남기지 않는다");
+  await assert.rejects(() => conversation.next(), /너무 길어/);
+  assert.equal(turns, 4, "한 번만 더 한다");
+  assert.equal(looping(`| 1 | 귤 |\n${"| 품목 | 값 |\n".repeat(4)}${"가나다라 ".repeat(90)}끝`), false);
+  assert.equal(looping(Array.from({ length: 40 }, (_, i) => `- [ ] ${i}번째 할 일 적기\n`).join("")), false);
 });

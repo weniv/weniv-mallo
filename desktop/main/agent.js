@@ -83,7 +83,7 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
           size = memo.length;
         }
         onEvent({ type: "thinking" });
-        const answer = await ask({ onText: (text) => onEvent({ type: "delta", text }) });
+        const answer = await ask({ onText: (text) => onEvent({ type: "delta", text }), onRedo: () => onEvent({ type: "redo" }) });
         if (!answer.calls.length && own.small && !refused) {
           const advice = coach({ text: answer.text, steps: step, calls: trail.length, acts, wrote, left: desk.left?.() });
           if (advice?.again) {

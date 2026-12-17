@@ -45,10 +45,14 @@ const straighten = (args, tool) => {
   return args;
 };
 
+/** 작은 AI는 같은 말을 끝없이 되풀이할 때가 있다. 같은 글이 잇달아 여섯 번 넘게 나오면 멈춘다 */
+const looping = (text) => text.length > 400 && /([^]{12,200}?)\1{5,}$/.test(text.slice(-1400));
+
 /** 생각하는 글(<think>…</think>)은 보여 주지 않는다. 조각으로 나뉘어 와도 걸러 낸다 */
 const hideThinking = (onText = () => {}) => {
   let all = "";
   let shown = 0;
+  let checked = 0;
   const clean = (done) => {
     let text = all.replace(/<think>[\s\S]*?(<\/think>\s*|$)/g, "");
     if (!done) text = text.replace(/<[a-z]{0,5}$/, "");
@@ -62,6 +66,12 @@ const hideThinking = (onText = () => {}) => {
       shown = Math.max(shown, text.length);
     },
     text: () => clean(true),
+    /** 같은 말을 되풀이하고 있는지 (100자마다 한 번 본다) */
+    stuck() {
+      if (all.length - checked < 100) return false;
+      checked = all.length;
+      return looping(all);
+    },
   };
 };
 
@@ -159,21 +169,22 @@ const createLocal = ({ fetch, places = PLACES }) => {
       }
     };
 
-    const viaOllama = async ({ signal, plain, out }) => {
-      const response = await ask(`${chosen.home}/api/chat`, { signal, body: { model: chosen.name, messages, ...(plain ? {} : { tools: wireTools }), ...(chosen.thinking ? { think: false } : {}), options: { num_ctx: context, num_predict: ANSWER, temperature: 0.2 }, keep_alive: "10m", stream: true } });
+    const viaOllama = async ({ signal, plain, out, again }) => {
+      const response = await ask(`${chosen.home}/api/chat`, { signal, body: { model: chosen.name, messages, ...(plain ? {} : { tools: wireTools }), ...(chosen.thinking ? { think: false } : {}), options: { num_ctx: context, num_predict: ANSWER, temperature: again ? 0.6 : 0.2, ...(again ? { repeat_penalty: 1.2 } : {}) }, keep_alive: "10m", stream: true } });
       const calls = [];
       let end = null;
       for await (const event of readLines(response.body)) {
         if (event.error) throw new AIError(`이 컴퓨터의 AI가 답하지 못했어요. ${String(event.error).slice(0, 200)}`, "LOCAL");
         if (event.message?.content) out.add(event.message.content);
+        if (out.stuck()) return { calls: [], reason: "length" };
         for (const call of event.message?.tool_calls || []) calls.push({ name: call.function?.name || "", args: call.function?.arguments || {} });
         if (event.done) end = event;
       }
       if (end) tokens = (end.prompt_eval_count || 0) + (end.eval_count || 0);
       return { calls, reason: end?.done_reason || "" };
     };
-    const viaOpenAI = async ({ signal, plain, out }) => {
-      const response = await ask(`${chosen.home}/v1/chat/completions`, { signal, body: { model: chosen.model, messages, tools: wireTools, tool_choice: plain ? "none" : "auto", parallel_tool_calls: false, max_tokens: ANSWER, temperature: 0.2, stream: true, stream_options: { include_usage: true }, chat_template_kwargs: { enable_thinking: false } } });
+    const viaOpenAI = async ({ signal, plain, out, again }) => {
+      const response = await ask(`${chosen.home}/v1/chat/completions`, { signal, body: { model: chosen.model, messages, tools: wireTools, tool_choice: plain ? "none" : "auto", parallel_tool_calls: false, max_tokens: ANSWER, temperature: again ? 0.6 : 0.2, ...(again ? { frequency_penalty: 0.5 } : {}), stream: true, stream_options: { include_usage: true }, chat_template_kwargs: { enable_thinking: false } } });
       const calls = [];
       let reason = "";
       for await (const event of readEvents(response.body)) {
@@ -181,6 +192,7 @@ const createLocal = ({ fetch, places = PLACES }) => {
         if (event.usage) tokens = event.usage.total_tokens || 0;
         const choice = event.choices?.[0];
         if (choice?.delta?.content) out.add(choice.delta.content);
+        if (out.stuck()) return { calls: [], reason: "length" };
         for (const part of choice?.delta?.tool_calls || []) {
           const call = (calls[part.index ?? 0] ||= { id: "", name: "", args: "" });
           if (part.id) call.id = part.id;
@@ -207,11 +219,11 @@ const createLocal = ({ fetch, places = PLACES }) => {
       small: true, // 작은 AI를 거드는 규칙(coach.js)을 켠다
       /** 읽을 수 있는 길이를 거의 다 썼는지 (agent가 메모로 줄인다) */
       crowded: () => Math.max(tokens, guess()) > context - ROOM - ANSWER,
-      async next({ signal, onText, plain } = {}) {
+      async next({ signal, onText, onRedo, plain } = {}) {
         if (!chosen) await pick(signal);
         let out = hideThinking(onText);
         let result;
-        const run = () => (chosen.kind === "ollama" ? viaOllama : viaOpenAI)({ signal, plain, out });
+        const run = (again = false) => (chosen.kind === "ollama" ? viaOllama : viaOpenAI)({ signal, plain, out, again });
         try {
           result = await run().catch((error) => {
             // 모델이 도구의 값을 쓰다 만 것이면 프로그램이 오류를 낸다. 한 번 더 시키면 대개 된다
@@ -219,6 +231,12 @@ const createLocal = ({ fetch, places = PLACES }) => {
             out = hideThinking(onText);
             return run();
           });
+          // 같은 말을 되풀이하다 길이를 다 썼으면 쓰던 글을 지우고 조금 다르게 한 번 더 시킨다
+          if (result.reason === "length") {
+            if (out.text()) onRedo?.();
+            out = hideThinking(onText);
+            result = await run(true);
+          }
         } catch (error) {
           if (signal?.aborted) throw Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
           throw error instanceof AIError ? error : new AIError("이 컴퓨터의 AI가 답하다 멈췄어요. 다시 해 주세요.", "LOCAL");
@@ -248,4 +266,4 @@ const createLocal = ({ fetch, places = PLACES }) => {
   return { listModels, createConversation };
 };
 
-module.exports = { createLocal, homeOf, hideThinking, straighten, CONTEXT };
+module.exports = { createLocal, looping, homeOf, hideThinking, straighten, CONTEXT };

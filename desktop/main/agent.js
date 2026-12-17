@@ -16,6 +16,10 @@ const ORDER = (request) => /(줘|줘요|주세요|주라|해|해라|놔|둬|봐|
 const TO_SEND = /보내 ?(줘|주|놔|둬|고|서)|전송해|발송해|답장|남겨 ?(줘|주|놔|둬)/;
 const SENT = /보냈(어|습|다|고|네)|보내 ?(드렸|뒀|두었)|(전송|발송|답장)(했|해 ?(드렸|뒀|두었))|남겼(어|습|다)|남겨 ?(드렸|뒀|두었)/;
 const DID = /(적었|넣었|만들었|저장했|지웠|열었|작성했|정리했|첨부했|등록했)(어|습)|(적어|넣어|만들어|저장해|작성해|정리해|첨부해|등록해|열어) ?(드렸|뒀|두었)/;
+/** 글을 넣을 곳을 말한 부탁 */
+const PLACE = /(채팅|대화방|단톡방|[가-힣]방|메모장|카톡|메일|디스코드)에(다가|다)? .{0,30}(적어|써|정리해|남겨|넣어|올려)/;
+const WRITES = new Set(["type_text", "use_app", "press_keys", "attach_file"]);
+const UNWRITTEN = "사용자가 말한 곳에 아직 글을 넣지 않았다. 답으로만 말하지 말고, 정리한 글을 그곳에 넣는다. 사용자에게 먼저 물어야 하는 것이 있으면 그것만 묻고 끝낸다.";
 const NOTHING = "이 부탁에서 실제로 움직인 일이 없다. 하지 않은 일을 했다고 말하지 않는다. 지금 list_windows부터 불러서 실제로 한다. 답 안에 글로 써 주는 것이 전부인 부탁이면 그 글을 그대로 다시 답한다.";
 const UNSENT = "이 부탁에서 무엇을 보낸 기록이 앱에 없다. look으로 그 창을 확인해서, 이미 나갔으면 그대로 말하고, 안 나갔으면 지금 보내거나 보내지 못했다고 말한다.";
 const FALSE_CLAIM = "하지 못했어요. AI가 실제로는 움직이지 않고 했다고만 답했어요. 다시 부탁하거나, 설정에서 다른 모델을 골라 보세요.";
@@ -23,7 +27,9 @@ const NO_RECORD = "\n\n(앱에는 보낸 기록이 없어요. 그 창에서 한 
 
 /** 자주 하는 부탁에서 빠뜨리기 쉬운 것. 걸리는 부탁에만 한 줄씩 함께 준다 */
 const TIPS = [
-  [/할\s?일|해야 할 (일|것)/, /캘린더에|메일에서|메모에/, "할 일은 오늘 캘린더, 새 메일 목록, 카카오톡 채팅 목록 셋을 다 보고 모은다. 캘린더가 열려 있지 않으면 open_url로 연다(구글이면 https://calendar.google.com/calendar/r/day). 못 본 곳이 있으면 답에 말한다."],
+  [/할\s?일|해야 할 (일|것)/, /캘린더에|메일에서|메모에/, "할 일은 오늘 캘린더, 새 메일 목록, 카카오톡 채팅 목록 셋을 다 보고 모은다. 캘린더가 열려 있지 않으면 open_url로 연다(구글이면 https://calendar.google.com/calendar/r/day). 못 본 곳이 있으면 답에 말한다. 적을 곳을 말했으면(나와의 채팅·메모장 등) 거기에 글을 넣어야 끝난다."],
+  [/로그인/, /정보|저장|지워|비밀번호/, "로그인 화면이 열려 있지 않으면 open_url로 직접 연다(네이버면 https://nid.naver.com/nidlogin.login). 그다음 log_in을 부른다. 사용자에게 열어 달라고 하지 않는다."],
+  [/(카톡|카카오톡|메시지|문자).{0,12}(온 ?(거|것|게)|왔|새 ?(글|메시지)|안 ?읽)/, /답장|보내|작성|만들|적어|써 ?줘/, "목록 줄에 보이는 글만으로 답한다. 대화방은 열지 않는다(열면 상대에게 읽음으로 바뀐다)."],
   [/(오늘|내일|모레|오전|오후|이번 ?주|다음 ?주|주말|월요일|화요일|수요일|목요일|금요일|토요일|일요일).{0,12}(뭐 ?(가 )?있|일정|약속|스케줄|회의 ?(가 )?(있|몇))|일정 (알려|보여|뭐)/, /보내|잡아|등록|추가|넣어/, "사용자의 일정을 묻는 말이다. 되묻지 말고 캘린더를 보고 답한다(열려 있지 않으면 open_url, 구글이면 https://calendar.google.com/calendar/r/day)."],
   [/보고서|계획서|제안서|기획서|이력서|자기소개서|공문|안내문|문서|한글\s?파일|워드/, /메모장|어디|언제|찾아|열어|읽어|요약/, "문서는 메모장에 쓰지 않는다. app_tools로 wedocs의 쓰는 법을 읽고 use_app으로 파일을 만든다."],
   [/엑셀|스프레드시트|견적서|표로 (만들|정리)/, /메모장|어디|언제|찾아|열어|읽어|요약/, "표는 app_tools로 wesheet의 쓰는 법을 읽고 use_app으로 파일을 만든다."],
@@ -81,6 +87,7 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
       let nudges = 0;
       let acts = 0; // 읽기 말고 실제로 한 일의 수
       let doubted = false;
+      let wrote = false;
       /** 하려다 만 답을 지우고 이어서 하게 한다. 한 부탁에 두 번까지만 */
       const nudge = (text) => {
         nudges += 1;
@@ -130,6 +137,11 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
             nudge(unsent && acts ? UNSENT : NOTHING);
             continue;
           }
+          if (!wrote && !unsent && !doubted && PLACE.test(request) && answer.text.length > 60) {
+            doubted = true;
+            nudge(UNWRITTEN);
+            continue;
+          }
           if (unsent) return finish(acts ? answer.text + NO_RECORD : FALSE_CLAIM, step);
         }
         if (!answer.calls.length) return finish(answer.text || "끝났어요.", step);
@@ -144,6 +156,7 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
           else result = await desk.call(call.name, call.args);
           if (result.refused) refused = 1;
           if (!wrong && !READS.has(call.name) && !result.error && result.ok !== false) acts += 1;
+          if (WRITES.has(call.name)) wrote = true;
           const { label, title, app, tool, name: what, url, text: typed, keys } = call.args || {};
           trail.push(`- ${call.name} ${[app, tool, what, title, label, url, keys, typed].filter((value) => typeof value === "string").map((value) => value.slice(0, 60)).join(" · ")}${result.error ? " (안 됨)" : ""}`);
           // 같은 일을 했는데 결과도 같으면 헛도는 것이다

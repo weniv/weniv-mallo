@@ -562,6 +562,9 @@ test("할 일·문서 부탁에는 빠뜨리기 쉬운 것을 한 줄 함께 준
   assert.match(await sent("메일함에 온 메일 중에 작성해야 할 문서들 작성해 줘"), /wedocs/);
   assert.doesNotMatch(await sent("아까 그 보고서 어디에 저장했어?"), /지킬 것/);
   assert.match(await sent("나 오늘 오후에 뭐 있어?"), /캘린더/);
+  assert.match(await sent("네이버 로그인해 줘"), /open_url로 직접 연다/);
+  assert.match(await sent("카톡 온 거 뭐 있어?"), /대화방은 열지 않는다/);
+  assert.doesNotMatch(await sent("카톡 온 거 읽고 답장 써 줘"), /지킬 것/);
   assert.doesNotMatch(await sent("가족방에 늦는다고 보내 줘"), /지킬 것/);
 });
 
@@ -590,6 +593,11 @@ test("도구를 쓰지 않고 했다고 답하면 다시 시키고, 그래도 �
   const digest = await run("오늘 온 카톡 정리해 줘", [read, { text: told }], 0);
   assert.equal(digest.text, told);
   assert.equal(digest.told.length, 1);
+  // 적을 곳을 말했는데 답으로만 하면 한 번 되돌린다
+  const list = `오늘 할 일이에요.\n${"- 보고서 쓰기\n".repeat(10)}`;
+  const spoken = await run("카톡 나와의 채팅에 오늘 할 일 정리해 줘", [read, { text: list }, { text: list }], 0);
+  assert.match(spoken.told.at(-1), /아직 글을 넣지 않았다/);
+  assert.equal(spoken.text, list);
   // 답 안에 길게 써 준 글은 그대로 전한다
   const poem = `인사말을 작성했어요.\n${"반갑습니다. ".repeat(40)}`;
   assert.equal((await run("회의 인사말 만들어 줘", [{ text: poem }])).text, poem);

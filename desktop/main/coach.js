@@ -62,6 +62,12 @@ const DID = /(켰|껐|바꿨|줄였|높였|낮췄|적었|넣었|만들었|저장
 const NOTHING = "이 부탁에서 실제로 움직인 일이 없다. 하지 않은 일을 했다고 말하지 않는다. 지금 list_windows부터 불러서 실제로 한다. 답 안에 글로 써 주는 것이 전부인 부탁이면 그 글을 그대로 다시 답한다.";
 const UNSENT = "이 부탁에서 무엇을 보낸 기록이 앱에 없다. look으로 그 창을 확인해서, 이미 나갔으면 그대로 말하고, 안 나갔으면 지금 보내거나 보내지 못했다고 말한다.";
 /** 보내 달라고 했는데 창만 보고 끝낸 답. 되묻거나 못 한 까닭을 말한 것은 아니다 */
+/** 파일을 만들지 않고 만들었다고 하는 답 */
+const SAVED = /저장(했|해 ?(두었|뒀|드렸)|되었|됐)/;
+const MADE = /(만들|생성했|작성했|만들어 ?(두었|뒀|드렸))/;
+const saysFile = (text) => !/(못|않|없)[^.\n]{0,10}$/.test(text.trim()) && (SAVED.test(text) || (MADE.test(text) && DID.test(text) && /\.(xlsx|hwpx|docx|pptx|pdf|csv)\b/i.test(text)));
+const NO_FILE = "파일을 만든 기록이 없다. 했다고 말하지 말고, 지금 use_app으로 파일을 만든다(쓰는 법은 app_tools). 만들 수 없으면 만들지 못했다고 말한다.";
+const NO_FILE_SAY = "파일을 만들지 못했어요. 다시 부탁해 주시거나, 설정에서 다른 AI를 골라 보세요.";
 const STOPPED = /\?|못|없|안 |않|거절|직접|여럿|어느|누구/;
 const UNDONE = "부탁은 보내는 것인데 아직 아무것도 하지 않았다. 지금 이어서 한다: 받을 사람의 대화방을 열고, 글을 넣고, 보낸다. 할 수 없으면 그 까닭을 말한다.";
 const STILL = "아직도 아무 일도 하지 않았다. 글로 답하지 말고 지금 도구를 하나 부른다. 부탁한 일을 할 창을 look으로 보는 것부터 한다. 열린 창이 없으면 open_app으로 연다.";
@@ -102,6 +108,7 @@ const createCoach = (request) => {
       if (/\p{L}{3}/u.test(request) && !/[가-힣]|korean|hangul|translat/i.test(request) && (text.match(/[가-힣]/g) || []).length > text.length / 3) return retry("Give the same answer in the language of the request, not in Korean.");
     }
     if (!isOrder(request)) return null;
+    if (!wrote && !acts && /만들|작성|저장|엑셀|문서|표로/.test(request) && saysFile(text)) return doubted < 2 ? doubt(NO_FILE) : { say: NO_FILE_SAY };
     const unsent = (TO_SEND.test(request) || TO_WHOM.test(request)) && saidSent(text) && left === 0;
     const toSend = TO_SEND.test(request) || TO_WHOM.test(request);
     if (again < 2 && toSend && left === 0 && !acts && calls && !saidSent(text) && !STOPPED.test(text)) return retry(UNDONE);

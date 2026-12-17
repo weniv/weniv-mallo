@@ -184,3 +184,13 @@ test("때가 되면 알려 주겠다는 빈 약속을 되돌린다", () => {
   assert.equal(see("10분 뒤에 회의 간다고 나한테 알려 줘", "때가 되면 알려 드리는 기능은 없어요. 시계 앱의 알람을 쓰세요.", now), null);
   assert.equal(see("내일 3시에 누구 만나는지 알려 줘", "하늘상사 김대리와 만나요.", { ...now, calls: 2, looked: true }), null);
 });
+
+test("만들지 않은 파일을 만들었다고 하면 만들게 하고, 끝내 안 만들면 그렇게 알린다", () => {
+  const coach = createCoach("매출 메모에 있는 주별 매출을 엑셀로 만들어 줘");
+  const lie = { text: "주별 매출 데이터를 엑셀 표로 만들었습니다.\n파일을 `D:\\일\\12월_매출.xlsx`에 저장했습니다.", steps: 3, calls: 3, acts: 0, wrote: false, looked: true };
+  assert.match(coach(lie).again, /use_app/);
+  assert.match(coach(lie).again, /use_app/);
+  assert.match(coach(lie).say, /만들지 못했어요/);
+  assert.equal(see("매출을 엑셀로 만들어 줘", lie.text, { acts: 1, wrote: true }), null);
+  assert.equal(see("매출을 엑셀로 만들어 줘", "wesheet 앱이 없어 저장하지 못했어요.", { acts: 0, wrote: false }), null);
+});

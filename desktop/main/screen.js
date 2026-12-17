@@ -29,9 +29,21 @@ const parseRow = (row) => {
   return { depth: /^\s*/.exec(row)[0].length, text: text.trim(), numbered: !!match?.[1], number: match?.[1] ? Number(match[1]) : null, role: match?.[2] || "", name: match?.[3] || "", rest: match?.[4] || "" };
 };
 
+/** 주소 속 한글(%EC%A0%9C…)을 읽을 수 있게 바꾼다. 한글 한 자가 아홉 글자를 차지한다 */
+const readable = (address) => address.replace(/(%[89a-f][0-9a-f])+/gi, (code) => { try { return decodeURIComponent(code); } catch { return code; } });
+/** 링크의 주소를 짧게. 같은 사이트면 앞을 떼고, 지금 보는 쪽이면 #뒤만 남긴다 */
+const shortLink = (value, page) => {
+  const origin = /^https?:\/\/[^/]+/.exec(page)?.[0];
+  if (/^javascript:/i.test(value)) return "";
+  if (page && value.split("#")[0] === page.split("#")[0]) return value.includes("#") && !value.endsWith("#") ? value.slice(value.indexOf("#")) : "";
+  return clip(readable(origin && value.startsWith(`${origin}/`) ? value.slice(origin.length) : value), 90);
+};
+const MERGED = 400; // 이어 붙인 글 한 줄의 길이
+
 /**
  * 뜻 없는 칸·겹치는 글·긴 주소를 빼고 들여쓰기를 한 칸씩으로 만든다. 비밀번호 칸의 값은 지운다.
- * 번호가 붙은 것(누를 수 있는 것)은 빼지 않는다. 표의 빈 칸과, 안에 같은 글의 것이 또 든 칸만 뺀다 (안의 것을 누르면 된다). hidden에 든 번호(숨은 탭의 페이지)와 그 아래는 통째로 뺀다.
+ * 웹 페이지에서는 이름 없는 묶음을 빼고, 나란한 글 조각(굵은 글씨·숫자·단위가 따로 온다)을 한 줄로 잇는다.
+ * 그 밖에는 번호가 붙은 것(누를 수 있는 것)을 빼지 않는다. 표의 빈 칸과, 안에 같은 글의 것이 또 든 칸만 뺀다 (안의 것을 누르면 된다). hidden에 든 번호(숨은 탭의 페이지)와 그 아래는 통째로 뺀다.
  */
 const cleanTree = (markdown, hidden = null) => {
   let items = joinRows(markdown).map(parseRow);
@@ -46,7 +58,9 @@ const cleanTree = (markdown, hidden = null) => {
   const out = [];
   const stack = [];
   const longs = []; // 요즘 나온 긴 글. 메일함은 한 줄의 글을 확인란·칸·링크에 거듭 적는다
-  let origin = "";
+  let page = ""; // 지금 보는 쪽의 주소
+  let web = Infinity; // 이보다 깊으면 웹 페이지 안이다
+  let joining = null; // 바로 앞에 적은 글 조각
   items.forEach((item, index) => {
     while (stack.length && stack[stack.length - 1].depth >= item.depth) stack.pop();
     const hasChild = items[index + 1]?.depth > item.depth;
@@ -55,21 +69,38 @@ const cleanTree = (markdown, hidden = null) => {
     // 번호 없는 목록 줄의 이름은 아래 줄들을 이어 붙인 것이라 겹친다
     const joined = /^(ListItem|DataItem|Pane)$/.test(item.role) && hasChild;
     const cell = item.role === "DataItem" && (hasChild ? !!item.name && items[index + 1].name === item.name : empty);
-    const drop = cell || (!item.numbered && CONTAINER.test(item.role) && (empty || repeated || joined));
-    let text = item.text.replace(/^- /, "").replace(/ \[selected=false\]/, "");
+    if (item.depth <= web) web = item.role === "Document" && /value="[a-z][a-z0-9+.-]*:/i.test(item.rest) ? item.depth : Infinity;
+    const inWeb = item.depth > web;
+    const hollow = inWeb && empty && /^(Group|Pane|Custom|Text)$/.test(item.role) && !/[[(]/.test(item.rest);
+    const twice = !item.numbered && CONTAINER.test(item.role) && hasChild && !!item.name && items[index + 1].name === item.name;
+    // 단추 안에 같은 글이 또 있거나, 고르는 동그라미 옆에 같은 이름이 또 적힌 것
+    const echo = inWeb && item.role === "Text" && !hasChild && !!item.name && ((stack[stack.length - 1]?.kept && stack[stack.length - 1].name === item.name) || (/^(RadioButton|CheckBox)$/.test(items[index - 1]?.role) && items[index - 1].name === item.name));
+    const drop = cell || hollow || twice || echo || (!item.numbered && CONTAINER.test(item.role) && (empty || repeated || joined));
+    let text = item.text.replace(/^- /, "").replace(/ \[selected=false\]/, "").replace(/ ?\bhelp="([^"]*)"/, (whole, help) => (help && item.name.includes(help.trim()) ? "" : whole)).replace(/ ?\[\]/, "");
     if (!drop && item.name.length > 60) {
       if (longs.some((name) => name.includes(item.name.slice(0, 20)) || name.includes(item.name.slice(-40, -10)))) text = text.replace(item.name, () => clip(item.name, 50));
       else longs.push(item.name);
       if (longs.length > 4) longs.shift();
     }
-    if (item.role === "Document") origin = /value="(https?:\/\/[^/"]+)/.exec(text)?.[1] || origin;
+    if (item.role === "Document") page = /value="(https?:\/\/[^"]+)"/.exec(text)?.[1] || page;
     if (/^(Hyperlink|Link)$/.test(item.role)) {
       text = text.replace(/ ?\[value="([^"]*)"([^\]]*)\]$/, (_, value, more) => {
-        const short = origin && value.startsWith(`${origin}/`) ? value.slice(origin.length) : value;
-        return ` → ${clip(short, 90)}${more.trim() ? ` [${more.trim()}]` : ""}`;
+        const short = shortLink(value, page);
+        return `${short ? ` → ${short}` : ""}${more.trim() ? ` [${more.trim()}]` : ""}`;
       });
     }
-    if (!drop) out.push(`${" ".repeat(stack.filter((parent) => parent.kept).length)}${clip(text, 600)}`);
+    const piece = inWeb && item.role === "Text" && !hasChild && !!item.name && !item.rest.trim();
+    if (piece && !drop && joining?.depth === item.depth && joining.text.length + item.name.length < MERGED) {
+      const name = /^ |^[,.%°)\]]/.test(item.name) ? item.name : ` ${item.name}`;
+      joining.text = `${joining.text.slice(0, -1).trimEnd()}${name.trimEnd()}"`;
+      out[out.length - 1] = `${joining.indent}${joining.text}`;
+      return;
+    }
+    if (!drop) {
+      const indent = " ".repeat(stack.filter((parent) => parent.kept).length);
+      out.push(`${indent}${clip(text, 600)}`);
+      joining = piece && text.endsWith('"') ? { depth: item.depth, indent, text } : null;
+    } else if (!hollow || hasChild) joining = null;
     stack.push({ depth: item.depth, name: item.name, kept: !drop });
   });
   return out.join("\n");

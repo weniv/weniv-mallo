@@ -749,3 +749,29 @@ test("주소 안의 id=는 지우지 않고, 손이 붙인 id=만 지운다", ()
   assert.match(tree, /\[value="https:\/\/b\.kr\/\?id=5"\]/);
   assert.ok(!/RootWebArea|id=ok|view_1/.test(tree), tree);
 });
+
+test("웹 페이지는 이름 없는 묶음과 되풀이를 빼고, 조각난 글과 긴 주소를 줄인다", () => {
+  const tree = cleanTree([
+    '- Window "날씨"',
+    '  - [0] Document "날씨" [value="https://a.kr/s?q=%EB%82%A0%EC%94%A8"]',
+    '    - [1] Group [actions=[scroll]]',
+    '      - [2] Hyperlink "내일" [value="https://a.kr/s?q=%EB%82%A0%EC%94%A8#"]',
+    '      - [3] Hyperlink "본문" [value="https://a.kr/s?q=%EB%82%A0%EC%94%A8#main"]',
+    '      - [4] Hyperlink "제주" [value="https://a.kr/wiki/%EC%A0%9C%EC%A3%BC?x=%2F" help="제주"]',
+    '      - [5] Text "현재 "',
+    '      - [6] Text "6.1"',
+    '      - [7] Text "°"',
+    '      - [8] Text',
+    '      - [9] Text "흐림"',
+    '      - [10] Button "구독"',
+    '        - [11] Text "구독"',
+    '      - [12] RadioButton "크게"',
+    '      - [13] Text "크게"',
+    '      - [14] Button',
+    '- Group',
+    '  - [15] Group',
+    '    - [16] Text "밖"',
+    '    - [17] Text "글"',
+  ].join("\n"));
+  assert.equal(tree, ['Window "날씨"', ' [0] Document "날씨" [value="https://a.kr/s?q=%EB%82%A0%EC%94%A8"]', '  [2] Hyperlink "내일"', '  [3] Hyperlink "본문" → #main', '  [4] Hyperlink "제주" → /wiki/제주?x=%2F', '  [5] Text "현재 6.1° 흐림"', '  [10] Button "구독"', '  [12] RadioButton "크게"', '  [14] Button', '[15] Group', ' [16] Text "밖"', ' [17] Text "글"'].join("\n"));
+});

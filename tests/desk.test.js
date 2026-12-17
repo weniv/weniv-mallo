@@ -527,3 +527,23 @@ test("입력 칸이 빈 채로 전송을 누르면 묻지 않고 알려 준다",
   await desk.call("click", { window: 1, element: 1, label: "전송" });
   assert.equal(asked.length, 1);
 });
+
+test("부탁한 이름과 맞는 대화방이 여럿이면 열기 전에 알리고, 보낼 때도 알린다", async () => {
+  const row = (label) => ({ role: "ListItem", label });
+  const list = { id: 2, app: "KakaoTalk.exe", title: "카카오톡", elements: [row("하늘상사 김대리, 안녕하세요, 오후 2:10"), row("누리건설 김대리, 네, 어제"), row("가족방, 저녁, 오후 1:05")] };
+  const room = { ...written(), id: 3, app: "KakaoTalk.exe", title: "하늘상사 김대리" };
+  const { desk, asked } = setup([list, room], { answer: true });
+  const start = async (request) => { desk.begin(null, request); await desk.call("look", { window: 2 }); await desk.call("look", { window: 3 }); };
+  const openRoom = (element) => desk.call("click", { window: 2, element, label: "방", double: true });
+  await start("김대리한테 내일 회의 10시라고 카톡 보내 줘");
+  assert.match((await openRoom(0)).text, /하늘상사 김대리, 누리건설 김대리[\s\S]*묻고 끝내세요/);
+  assert.match((await openRoom(0)).text, /눌렀어요/);
+  await desk.call("look", { window: 3 });
+  await desk.call("click", { window: 3, element: 1, label: "전송" });
+  assert.match(asked[0].reason, /^이름이 비슷한 대화방이 또 있어요: 누리건설 김대리\./);
+  // 어느 쪽인지 적었으면 그냥 연다
+  await start("하늘상사 김대리한테 네 알겠습니다 보내 줘");
+  assert.match((await openRoom(0)).text, /눌렀어요/);
+  await start("가족방에 저녁 먹고 간다고 보내 줘");
+  assert.match((await openRoom(2)).text, /눌렀어요/);
+});

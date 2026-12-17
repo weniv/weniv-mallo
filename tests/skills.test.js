@@ -123,3 +123,12 @@ test("대화로 만든 스킬: 바로 앞에서 한 순서를 주고, 목록은 
   await agent.run("방금 한 일을 스킬로 만들어 줘");
   assert.match(sent[1], /네가 한 순서\]\n- click 전송/);
 });
+
+test("부탁에 맞는 스킬은 낱말이 둘 이상 맞고 하나로 정해질 때만 고른다", () => {
+  const { skillFor } = require("../desktop/main/skills");
+  const skills = [{ name: "월말-보고서", description: "거래처별 월말 보고서를 정해 둔 서식으로 쓴다" }, { name: "회의록", description: "녹취를 회의록으로 정리한다" }];
+  assert.equal(skillFor(skills, "12월 월말 보고서 제목이랑 머리말을 메모장에 적어 줘"), "월말-보고서");
+  assert.equal(skillFor(skills, "오늘 할 일 정리해 줘"), "");
+  assert.equal(skillFor(skills, "보고서 어디에 저장했어?"), "");
+  assert.equal(skillFor([skills[0], { ...skills[0], name: "월말-보고서-2" }], "월말 보고서 써 줘"), "");
+});

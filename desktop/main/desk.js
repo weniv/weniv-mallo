@@ -64,6 +64,24 @@ const siteOf = (snap) => {
   try { return /^https?:/i.test(snap?.page?.value || "") ? new URL(snap.page.value).host : ""; } catch { return ""; }
 };
 
+/** 첫 창이 대화방 목록인 프로그램 */
+const CHATS = /^(kakaotalk|kakaotalkui|line|telegram)$/;
+const rowName = (element) => String(element.label || "").split(",")[0].trim();
+/**
+ * 부탁에 적힌 이름만으로는 어느 대화방인지 모를 때, 이름이 겹치는 방들. 아니면 빈 목록
+ * (부탁이 '김대리한테'인데 '하늘상사 김대리'와 '누리건설 김대리'가 있을 때)
+ */
+const namesakes = (snap, name, wish) => {
+  const asked = wish.replace(/\s+/g, "");
+  const words = (text) => text.split(/\s+/).filter((word) => word.length >= 2);
+  const mine = words(name);
+  if (!mine.some((word) => asked.includes(word))) return [];
+  const rows = [...new Set([...(snap?.elements.values() || [])].filter((element) => /^(listitem|dataitem|treeitem)$/i.test(element.role || "")).map(rowName))].filter(Boolean);
+  const others = rows.filter((row) => row !== name && mine.some((word) => asked.includes(word) && words(row).includes(word)));
+  // 이 방에만 있는 낱말이 부탁에 있으면 어느 방인지 정해진 것이다
+  return others.length && !mine.some((word) => asked.includes(word) && !others.some((row) => words(row).includes(word))) ? [name, ...others] : [];
+};
+
 /** 어딘가로 보내거나 올려 달라는 부탁의 말 */
 const SENDING = /보내|보낼|답장|답해|답변|회신|전달|전송|발송|부쳐|부치|올려|올리|남겨|남기|알려|알리|말해|말하|물어|전해|한테|에게|께 |채팅|댓글|등록|게시|신청|제출|문자|메시지|초대|공유|안내|인사해|send|reply|post/i;
 
@@ -129,6 +147,9 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
   /** 이번 부탁의 글과, 부탁에 없는 보내기를 한 번 돌려보냈는지 (AI 앱이 시킬 때는 부탁을 모른다) */
   let wish = "";
   let held = false;
+  /** 이름이 겹치는 대화방들과, 그 사실을 AI에게 알렸는지 */
+  const alike = new Map();
+  let told = false;
   /** 빈 칸인데 보내기를 눌러 한 번 돌려보낸 창 */
   const emptied = new Set();
   /** 이번 부탁에서 묻지 않고 밖으로 나간 글자 수 */
@@ -378,9 +399,10 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
         [action.elementIndex] = same;
       }
     }
+    const twins = win && [...alike].find(([name]) => sameTitle(name, win.title))?.[1];
     const before = win ? stateOf(snaps.get(win.id)) : "";
     const clipboard = verdict.kind === "paste" ? readClipboard() : "";
-    const answer = await ask({ kind: verdict.kind, reason: unasked ? `부탁에는 보내 달라는 말이 없었어요. ${verdict.reason}` : verdict.reason, rows: approvalRows(action, verdict.kind) });
+    const answer = await ask({ kind: verdict.kind, reason: `${unasked ? "부탁에는 보내 달라는 말이 없었어요. " : ""}${["send", "file"].includes(verdict.kind) && twins ? `이름이 비슷한 대화방이 또 있어요: ${twins.filter((name) => !sameTitle(name, win.title)).join(", ")}. ` : ""}${verdict.reason}`, rows: approvalRows(action, verdict.kind) });
     alive();
     log({ type: "ask", action: action.type, kind: verdict.kind, app: win?.app, answer: answer ? "허용" : "거절" });
     if (!answer) return { ok: false, refused: true, text: "사용자가 거절했어요. 같은 일을 다른 방법으로 다시 하지 말고, 거절했다고 짧게 말하고 끝내세요." };
@@ -690,9 +712,17 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       else if (!snaps.get(win.id).scale) return { text: "x·y로 누르려면 먼저 look을 image: true로 부르세요." };
       const action = { type: "click", win, element: hit ? hit.element : elementAt(win, args.x, args.y), label: args.label, double: !!args.double };
       action.folder = isFolder(snaps.get(win.id), action.element);
+      const label = action.element?.label || args.label || "";
+      const twins = wish && action.element && CHATS.test(exeBase(win.app)) && /^(listitem|dataitem|treeitem)$/i.test(action.element.role || "") ? namesakes(snaps.get(win.id), rowName(action.element), wish) : [];
+      if (twins.length) {
+        twins.forEach((name) => alike.set(name, twins));
+        if (!told) {
+          told = true;
+          return { ok: false, text: `하지 않았어요. 이름이 맞는 대화방이 여럿이에요: ${twins.join(", ")}. 앞의 대화로도 누구인지 알 수 없으면 열지 말고, 사용자에게 어느 쪽인지 짧게 묻고 끝내세요.` };
+        }
+      }
       const gate = await pass(action);
       if (!gate.ok) return gate;
-      const label = action.element?.label || args.label || "";
       onStep(label ? `'${clip(label, 30)}' 누르는 중이에요` : "누르는 중이에요");
       await show("click", label ? `${clip(label, 16)} 누르기` : "누르기", win, [frameOf(win, args, action.element)]);
       const token = hit ? pick(win, action.elementIndex ?? args.element)?.token : null;
@@ -996,6 +1026,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     begin(nextSignal, request = "") {
       wish = request;
       held = false;
+      told = false;
+      alike.clear();
       emptied.clear();
       signal = nextSignal || null;
       sends = 0;

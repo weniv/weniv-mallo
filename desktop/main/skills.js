@@ -188,4 +188,15 @@ const createSkills = ({ folder }) => {
 /** AI에게 늘 주는 목록 */
 const skillIndex = (skills, limit = 5000) => clip(skills.map(({ name, description }) => `- ${name}: ${clip(description, 220)}`).join("\n"), limit);
 
-module.exports = { createSkills, parseSkill, unzip, skillIndex };
+/** 부탁의 낱말이 이름과 설명에 둘 이상 나오는 스킬 하나. 목록만 보고 지나치는 작은 AI에게 글을 바로 줄 때 쓴다 */
+const skillFor = (skills, request) => {
+  const asked = String(request).toLowerCase().replace(/\s+/g, "");
+  const scored = skills
+    .map(({ name, description }) => ({ name, hits: new Set(`${name} ${description}`.toLowerCase().split(/[^0-9a-z가-힣]+/).map((word) => word.replace(/(으로|에서|에게|까지|부터|하고|[을를이가은는의에로와과도])$/, "")).filter((word) => word.length >= 2 && !COMMON.test(word) && asked.includes(word))).size }))
+    .filter(({ hits }) => hits >= 2)
+    .sort((a, b) => b.hits - a.hits);
+  return scored.length && scored[0].hits > (scored[1]?.hits || 0) ? scored[0].name : "";
+};
+const COMMON = /^(작성|사용|만들|때|할|쓸|쓴|한다|해줘|요청|부탁|정리|사용자|스킬|오늘|내용)$/;
+
+module.exports = { createSkills, parseSkill, unzip, skillIndex, skillFor };

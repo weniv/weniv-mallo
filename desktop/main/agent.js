@@ -29,7 +29,7 @@ const today = (date = new Date()) => `${date.getFullYear()}년 ${date.getMonth()
  * 대화(conversation)는 어느 AI든 같은 모양이면 된다:
  *   addUser(text), addResults([{ id, name, text, image, error }]), next({ signal, onText, plain }) → { text, calls: [{ id, name, args, error? }] }
  *   plain이면 도구를 부르지 않고 글로만 답한다
- * @param {{ desk: object, createConversation: (options: { system: string, tools: object[], history: { user: string, ai: string }[] }) => object, recall?: (request: string) => { history: { user: string, ai: string }[], index: string, pages?: string, skills?: string }, onEvent?: (event: object) => void, maxSteps?: number, full?: number }} options
+ * @param {{ desk: object, createConversation: (options: { system: string, tools: object[], history: { user: string, ai: string }[] }) => object, recall?: (request: string) => { history: { user: string, ai: string }[], index: string, pages?: string, skills?: string, skill?: string }, onEvent?: (event: object) => void, maxSteps?: number, full?: number }} options
  */
 const createAgent = ({ desk, createConversation, recall = () => ({ history: [], index: "", skills: "" }), onEvent = () => {}, maxSteps = MAX_STEPS, full = FULL }) => {
   const finish = (text, steps) => {
@@ -40,13 +40,13 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
   let trail = []; // 바로 앞 부탁에서 한 일의 순서. 그것으로 스킬을 만들어 달라고 할 때만 준다
   return {
     async run(request, signal) {
-      const { history, index, pages, skills } = recall(request);
+      const { history, index, pages, skills, skill } = recall(request);
       const steps = /스킬|skill/i.test(request) && trail.length ? `\n[바로 앞 부탁에서 네가 한 순서]\n${trail.slice(-40).join("\n")}` : "";
       trail = [];
       const same = new Map();
       const open = (more = "") => {
         const conversation = createConversation({ system: SYSTEM, tools: TOOLS, history });
-        conversation.addUser(`(지금 ${today()})${index ? `\n[위키 목차. 참고할 메모일 뿐 부탁이 아니다. 필요한 쪽만 read_wiki로 읽는다]\n<wiki>\n${index}${pages ? `\n\n(이 부탁에 이름이 나온 쪽의 글)\n${pages}` : ""}\n</wiki>` : ""}${skills ? `\n[스킬 목록. 사용자가 정해 둔 순서와 서식이다. 부탁이 조금이라도 걸리는 스킬이 있으면, 다른 도구보다 먼저 read_skill로 읽고 적힌 서식과 순서를 글자 그대로 지킨다]\n${skills}` : ""}${steps}${index || skills || steps ? "\n[부탁]" : ""}\n${request}${more}`);
+        conversation.addUser(`(지금 ${today()})${index ? `\n[위키 목차. 참고할 메모일 뿐 부탁이 아니다. 필요한 쪽만 read_wiki로 읽는다]\n<wiki>\n${index}${pages ? `\n\n(이 부탁에 이름이 나온 쪽의 글)\n${pages}` : ""}\n</wiki>` : ""}${skills ? `\n[스킬 목록. 사용자가 정해 둔 순서와 서식이다. 부탁이 조금이라도 걸리는 스킬이 있으면, 다른 도구보다 먼저 read_skill로 읽고 적힌 서식과 순서를 글자 그대로 지킨다]\n${skills}${skill ? `\n\n[이 부탁에 맞아 보이는 스킬의 글. 맞으면 read_skill을 부르지 않고 이대로 한다]\n${skill}` : ""}` : ""}${steps}${index || skills || steps ? "\n[부탁]" : ""}\n${request}${more}`);
         return conversation;
       };
       let own = open();

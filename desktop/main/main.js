@@ -34,7 +34,7 @@ const { createLogins } = require("./logins");
 const { createHistory, createWiki, tidyWiki, chooseJobs, TIDY_EVERY } = require("./memory");
 const net = require("./net");
 const { createPhone } = require("./phone");
-const { createSkills, skillIndex } = require("./skills");
+const { createSkills, skillIndex, skillFor } = require("./skills");
 const { createLog, createSecrets, createSettings } = require("./store");
 const { createStt } = require("./stt");
 
@@ -74,6 +74,11 @@ function start() {
   const skills = {
     on: () => skillBox.list().filter(({ name }) => !skillsOff().includes(name)),
     index: () => skillIndex(skills.on(), settings.get("ai") === "local" ? 2000 : 5000),
+    /** 로컬 AI에는 부탁에 맞는 스킬의 글을 처음부터 준다 */
+    fitting: (request) => {
+      const name = skillFor(skills.on(), request);
+      return name ? String(skillBox.read(name) || "").slice(0, 4000) : "";
+    },
     read: (name, file) => (skillsOff().includes(skillBox.nameOf(name)) ? null : skillBox.read(name, file)),
     save: (item) => {
       const name = skillBox.save(item);
@@ -317,7 +322,7 @@ function start() {
     // 로컬 AI는 한 번에 읽는 길이가 짧아 함께 주는 글을 줄인다
     recall: (request) => {
       const small = settings.get("ai") === "local";
-      return { history: past.recent({ sessionOnly: !settings.get("remember"), ...(small ? { budget: 6000 } : {}) }), index: settings.get("remember") ? wiki.index(small ? 1500 : undefined) : "", pages: settings.get("remember") ? wiki.matching(request) : "", skills: skills.index() };
+      return { history: past.recent({ sessionOnly: !settings.get("remember"), ...(small ? { budget: 6000 } : {}) }), index: settings.get("remember") ? wiki.index(small ? 1500 : undefined) : "", pages: settings.get("remember") ? wiki.matching(request) : "", skills: skills.index(), skill: small ? skills.fitting(request) : "" };
     },
     onEvent: (event) => {
       if (event.type === "thinking") {

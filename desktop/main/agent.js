@@ -9,8 +9,12 @@ const STUCK = 5; // 같은 일이 같은 결과로 이만큼 되풀이되면 멈
 /** 할 수 있는 일인데 해 보지도 않고 못 한다고 하는 답 (작은 모델이 자주 그런다) */
 const CANNOT = /(할 수 (가 )?(는 )?없|수는 없|불가능|도와드릴 수 없|도와드리기 어렵|지원하지 않|직접 (열어|입력|보내|하셔))/;
 /** 여는 일·찾는 일은 물을 것이 없다. 무엇을 고를지 묻는 말은 그대로 둔다 */
-const MAY_I = /(열어|여어|찾아|확인해|검색해|시작해|진행해|실행해|로그인해|접속해|들어가) ?(드릴까요|줄까요|볼까요|드려도 될까요|봐도 될까요)\s*\?/;
+const MAY_I = /(열어|여어|찾아|확인해|검색해|시작해|진행해|실행해|로그인해|입력해|접속해|들어가) ?(드릴까요|줄까요|볼까요|드려도 될까요|봐도 될까요)\s*\?/;
 const WHICH = /어느|어떤|누구|몇|중에|중 |아니면|무엇을|뭘/;
+/** 하겠다고 말만 하고 도구를 부르지 않은 채 끝낸 답. 사용자에게 무엇을 달라는 말은 아니다 */
+const PROMISE = /(확인|검색|찾아|살펴|읽어|열어|정리|작성|시작|시도|진행|저장|이어서|계속)[^.?!\n]{0,10}(드릴게요|볼게요|할게요|드리겠습니다|보겠습니다|하겠습니다)[.!~\s]*$|잠시만 기다려/;
+const WAITS = /시면|면 (다시|바로|그)|다음부터|앞으로/;
+const DO = "하겠다는 말만 하고 끝내지 않는다. 남은 일이 있으면 지금 도구로 이어서 하고, 다 했으면 한 일과 결과만 말한다.";
 const GO = "열기·찾기·읽기는 허락을 묻지 않고 바로 한다. 주소를 알면 open_url로 연다. 보내기·지우기·로그인은 앱이 사용자에게 묻는다. 부탁한 일을 지금 이어서 한다.";
 /** 한국어로 부탁했는데 중국어로 답하는 작은 모델이 있다 */
 const foreign = (request, text) => /[가-힣]/.test(request) && /[\u4e00-\u9fff]{4}/.test(text) && (text.match(/[가-힣]/g) || []).length < (text.match(/[\u4e00-\u9fff]/g) || []).length;
@@ -51,7 +55,13 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
       desk.begin(signal, request);
       let refused = 0;
       let stuck = false;
-      let nudged = false;
+      let nudges = 0;
+      /** 하려다 만 답을 지우고 이어서 하게 한다. 한 부탁에 두 번까지만 */
+      const nudge = (text) => {
+        nudges += 1;
+        onEvent({ type: "redo" });
+        own.addUser(text);
+      };
       const ask = async (options) => {
         const answer = await own.next({ signal, ...options });
         if (signal?.aborted) throw Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
@@ -70,23 +80,20 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
         }
         onEvent({ type: "thinking" });
         const answer = await ask({ onText: (text) => onEvent({ type: "delta", text }) });
-        if (!answer.calls.length && step === 0 && !nudged && CANNOT.test(answer.text)) {
-          nudged = true;
-          onEvent({ type: "redo" });
-          own.addUser(CAN);
+        if (!answer.calls.length && step === 0 && !nudges && CANNOT.test(answer.text)) {
+          nudge(CAN);
           step -= 1;
           continue;
         }
-        if (!answer.calls.length && step <= 2 && !nudged && MAY_I.test(answer.text) && !WHICH.test(answer.text)) {
-          nudged = true;
-          onEvent({ type: "redo" });
-          own.addUser(GO);
-          continue;
+        if (!answer.calls.length && nudges < 2 && !refused) {
+          const held = step <= 3 && MAY_I.test(answer.text) && !WHICH.test(answer.text) ? GO : PROMISE.test(answer.text) && !WAITS.test(answer.text) ? DO : "";
+          if (held) {
+            nudge(held);
+            continue;
+          }
         }
-        if (!answer.calls.length && !nudged && foreign(request, answer.text)) {
-          nudged = true;
-          onEvent({ type: "redo" });
-          own.addUser("같은 내용을 한국어로 다시 답한다.");
+        if (!answer.calls.length && nudges < 2 && foreign(request, answer.text)) {
+          nudge("같은 내용을 한국어로 다시 답한다.");
           continue;
         }
         if (!answer.calls.length) return finish(answer.text || "끝났어요.", step);

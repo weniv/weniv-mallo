@@ -306,6 +306,8 @@ function start() {
   };
   // 답은 꾸밈 없는 글로 보여 준다: 링크는 이름만, 별표는 뺀다
   const plain = (text) => text.replace(/!?\[([^\]]+)\]\([^)\s]*\)?/g, "$1").replace(/\*\*/g, "");
+  const THINKING = "생각하고 있어요";
+  let warming = null;
   let reply = null;
   let raw = "";
   const desk = newDesk();
@@ -320,7 +322,10 @@ function start() {
     onEvent: (event) => {
       if (event.type === "thinking") {
         reply = null;
-        setStep("생각하고 있어요");
+        setStep(THINKING);
+        clearTimeout(warming);
+        // 로컬 AI는 처음 켤 때나 다른 모델이 메모리를 쥐고 있을 때 오래 걸린다. 멈춘 것이 아니라고 알린다
+        if (settings.get("ai") === "local") warming = setTimeout(() => state.busy && !reply && state.step === THINKING && setStep("아직 생각하고 있어요. 이 컴퓨터의 AI는 처음에 몇 분 걸릴 수 있어요"), 12_000);
       } else if (event.type === "delta") {
         if (!reply) {
           reply = { id: (lastMessage += 1), role: "ai", text: "" };

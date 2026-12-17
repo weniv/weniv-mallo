@@ -492,6 +492,10 @@ test("열까요 하고 되물으면 바로 하게 하고, 무엇을 고를지 �
   const opened = await run("네이버 로그인 페이지를 열어 드릴까요?");
   assert.equal(opened.text, "열었어요.");
   assert.match(opened.told.at(-1), /묻지 않고 바로/);
+  const promised = await run("네, 검색 결과를 확인해 드릴게요. 잠시만 기다려 주세요.");
+  assert.equal(promised.text, "열었어요.");
+  assert.match(promised.told.at(-1), /말만 하고 끝내지/);
+  for (const done of ["이름을 알려 주시면 바로 찾아 드릴게요.", "네이버에 로그인했어요.", "다음부터 이 순서로 정리할게요."]) assert.equal((await run(done)).text, done);
   assert.equal((await run("김대리가 둘이에요. 어느 방을 열어 드릴까요?")).text, "김대리가 둘이에요. 어느 방을 열어 드릴까요?");
 });
 

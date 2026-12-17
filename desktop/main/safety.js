@@ -296,5 +296,6 @@ const outgoing = (action, typed) => {
 const isSecretName = (label) => SECRET.test(label || "");
 
 const isFolderBar = (label) => FOLDER_BAR.test(label || "");
+const isOmnibox = (label) => OMNIBOX.test(label || "");
 
-module.exports = { judge, outgoing, checkSendPath, isFolderBar, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };
+module.exports = { judge, outgoing, checkSendPath, isFolderBar, isOmnibox, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };

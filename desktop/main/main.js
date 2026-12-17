@@ -213,6 +213,7 @@ function start() {
         models: models.map(({ id, name, program, tools }) => ({ id, name: `${name} (${program})`, tools })),
         model: chosen?.id || "",
         connected: !!chosen,
+        sees: !!chosen?.vision,
         error: !models.length ? "켜져 있는 AI 프로그램을 찾지 못했어요." : usable.length && !chosen ? "골라 둔 모델이 지금은 없어요. 그 프로그램을 켜거나 다른 모델을 골라 주세요." : !chosen ? "받아 둔 모델이 컴퓨터를 다루는 도구를 쓸 수 없어요. 도구(tools)를 쓰는 모델을 받아 주세요." : "",
       });
     } catch (error) {
@@ -294,7 +295,7 @@ function start() {
   } }, ask, ownPids, waitUntilFree, onFront, onStep: setStep, onAct: (act) => {
     if (state.guest && act.label) setStep(act.label);
     return cursors.act(act);
-  }, log: log.add, limit: () => (!state.guest && settings.get("ai") === "local" ? 8000 : 14000) });
+  }, log: log.add, limit: () => (!state.guest && settings.get("ai") === "local" ? 8000 : 14000), sees: () => state.guest || settings.get("ai") !== "local" || state.local.sees !== false });
 
   let runAi = ""; // 일하는 동안에는 설정에서 AI를 바꿔도 시작한 AI로 끝낸다
   const createConversation = (options) => {
@@ -328,6 +329,11 @@ function start() {
         }
         raw += event.text;
         reply.text = plain(raw);
+        push();
+      } else if (event.type === "redo") {
+        // 해 보지도 않고 못 한다고 한 답은 지우고 다시 시킨다
+        state.messages = state.messages.filter((message) => message !== reply);
+        reply = null;
         push();
       } else if (event.type === "done") {
         if (reply) reply.text = plain(event.text);

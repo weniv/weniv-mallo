@@ -901,3 +901,42 @@ test("숫자로 시작하거나 따옴표가 든 이름도 그 이름대로 누�
   for (const label of ["2 사진.jpg", '"보고서" 새로 고침(F5)', '[4] ListItem "자료"', "0 메모.txt"]) await desk.call("click", { window: 1, label });
   assert.deepEqual(hand.acts().map(([, args]) => args.element_token.split(":")[1]), ["3", "2", "4", "0"]);
 });
+
+test("음소거나 웹의 구독 단추처럼 부탁과 다른 켜고 끄기는 막지 않는다", async () => {
+  const press = async (wish, win, label, selected) => {
+    const { desk } = setup([{ id: 1, ...win, elements: [{ role: "Button", label, actions: ["toggle"], selected }] }], { answer: true });
+    desk.begin(null, wish);
+    await desk.call("look", { window: 1 });
+    return (await desk.call("click", { window: 1, element: 0, label })).text;
+  };
+  const settings = { app: "ApplicationFrameHost.exe", title: "설정" };
+  const web = { app: "chrome.exe", title: "뉴스" };
+  for (const [wish, win, label, selected] of [["소리 꺼 줘", settings, "볼륨 음소거", false], ["유튜브 켜서 정치 뉴스 보여 줘", web, "정치", true], ["네이버 날씨 기사 꺼내서 읽어 줘", web, "오늘 날씨", false], ["블루투스 꺼 줘", settings, "야간 모드", false]]) assert.match(await press(wish, win, label, selected), /눌렀어요/, wish);
+  assert.match(await press("블루투스 켜 줘", settings, "Bluetooth", true), /이미 켜져/);
+});
+
+test("파일 고르는 창, 보내 달라는 물음, 찾는 말을 잘못 막지 않는다", async () => {
+  const send = async (wish, title) => {
+    const { desk, asked } = setup([written({ title })], { answer: false });
+    desk.begin(null, wish);
+    await desk.call("look", { window: 1 });
+    await desk.call("click", { window: 1, element: 1, label: "전송" });
+    return asked.length;
+  };
+  for (const [wish, title] of [["엄마한테 사진 보내 줘", "열기"], ["팀원들한테 회의 늦는다고 보내 줘", "개발팀"], ["이 내용 카톡으로 공유해 줄래?", "개발팀"], ["단톡방에 인사해 줄래?", "개발팀"], ["팀 채널에 이 내용 알려 줄래?", "개발팀"]]) assert.equal(await send(wish, title), 1, wish);
+  assert.equal(await send("내가 답해야 하는 거 뭐야?", "개발팀"), 0);
+  const wish = "맛있는 김치찌개 레시피 알려 줘";
+  const web = { id: 1, app: "chrome.exe", title: "구글", elements: [{ role: "Edit", label: "검색", value: "" }] };
+  const { hand, desk } = setup([web], { answer: true });
+  desk.begin(null, wish);
+  await desk.call("look", { window: 1 });
+  await desk.call("type_text", { window: 1, element: 0, text: wish });
+  assert.equal(hand.acts().length, 1);
+});
+
+test("누를 수 있는 글은 앞뒤 글과 잇지 않고, 웹 단추에는 꺼짐을 적지 않는다", () => {
+  const tree = cleanTree('- [0] Document "가게" [value="https://a.kr/"]\n  - Text "가격"\n  - [5] Text "더보기" [actions=[invoke]]\n  - Text "끝"\n  - [6] Button "구독" [selected=false actions=[toggle]]\n  - [7] Button "좋아요" [selected=true actions=[toggle]]');
+  assert.match(tree, /\[5\] Text "더보기"/);
+  assert.match(tree, /\[6\] Button "구독"$/m);
+  assert.match(tree, /\[7\] Button "좋아요" \[켜짐\]/);
+});

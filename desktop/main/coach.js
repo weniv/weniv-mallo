@@ -7,7 +7,7 @@ const SECRET = /비밀\s*번호|비번|인증\s*번호|카드/;
 const last = (text) => text.trim().split(/\n+|(?<=[.!?~])\s+/).pop() || "";
 
 /** 할 수 있는 일인데 해 보지도 않고 못 한다고 하는 답 */
-const CANNOT = /(수 ?(가 |는 )?없|제공하지 ?(못|않)|불가능|도와드릴 수 없|도와드리기 어렵|지원하지 않|직접 (열어|보내|하셔))/;
+const CANNOT = /((?<![가-힣]|알 )수 ?(가 |는 )?없(?!이|을|는)|제공하지 ?(못|않)|불가능|도와드릴 수 없|도와드리기 어렵|지원하지 않|직접 (열어|보내|하셔))/;
 const CANNOT_EN = /(don['’]t|do not|no) (currently )?have (direct )?(access|the ability)|\b(unable|not able) to (access|check|open|see|view|control|send)|\bcan(no|['’])t (directly )?(access|check|open|see|view|control|send)/i;
 const CAN = "너는 이 컴퓨터를 도구로 직접 움직일 수 있다. 할 수 있는 일이면 지금 list_windows부터 불러서 하고, 정말 할 수 없는 일이면 그 까닭만 짧게 답한다.";
 
@@ -76,7 +76,7 @@ const createCoach = (request) => {
       if (isOrder(request) && ALL.test(request) && REST.test(text)) return retry(GO_ON);
       if ((PROMISE.test(end) || (!calls && isOrder(request) && WILL.test(end))) && !WAITS.test(end)) return retry(DO);
       if (foreign(request, text)) return retry("같은 내용을 한국어로 다시 답한다.");
-      if (/\p{L}{3}/u.test(request) && !/[가-힣]/.test(request) && (text.match(/[가-힣]/g) || []).length > text.length / 3) return retry("Give the same answer in the language of the request, not in Korean.");
+      if (/\p{L}{3}/u.test(request) && !/[가-힣]|korean|hangul|translat/i.test(request) && (text.match(/[가-힣]/g) || []).length > text.length / 3) return retry("Give the same answer in the language of the request, not in Korean.");
     }
     if (!isOrder(request)) return null;
     const unsent = (TO_SEND.test(request) || TO_WHOM.test(request)) && saidSent(text) && left === 0;
@@ -91,7 +91,7 @@ const createCoach = (request) => {
 };
 
 /** "오늘 할 일 정리해 줘". 어디서 찾을지 말했으면 그곳만 보면 된다 */
-const TODO = [/할\s?일|해야 할 (일|것)/, /캘린더에|메일에서|메모에/];
+const TODO = [/오늘.{0,12}(할\s?일|해야 할)/, /에서|캘린더에|메모에|첨부|파일|회의록|앱에|추가/];
 const SOURCES = [
   ["오늘 캘린더", /캘린더|calendar/i, "열려 있지 않으면 open_url로 https://calendar.google.com/calendar/r/day 를 열고 look으로 읽는다"],
   ["새 메일 목록", /받은 ?편지함|받은 ?메일함|inbox/i, "메일 창을 look으로 읽는다"],

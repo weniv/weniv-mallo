@@ -29,7 +29,7 @@ const parseRow = (row) => {
   const match = LINE.exec(text);
   // 비밀번호 표시가 없어도 이름이 인증번호·카드 번호인 칸의 값은 지운다
   if (/^(Edit|ComboBox)$/.test(match?.[2] || "") && isSecretName(match[3]) && !/\bpassword\b/.test(match[4])) text = text.replace(/value="[^"]*"/, 'value="(비밀 값)"');
-  return { depth: /^\s*/.exec(row)[0].length, text: text.trim(), numbered: !!match?.[1], number: match?.[1] ? Number(match[1]) : null, role: match?.[2] || "", name: match?.[3] || "", rest: match?.[4] || "" };
+  return { depth: /^\s*/.exec(row)[0].length, text: text.trim(), numbered: !!match?.[1], number: match?.[1] ? Number(match[1]) : null, presses: /\bactions=\[[^\]]*\b(invoke|toggle|select|expand)\b/.test(row), role: match?.[2] || "", name: match?.[3] || "", rest: match?.[4] || "" };
 };
 
 /** 주소 속 한글(%EC%A0%9C…)을 읽을 수 있게 바꾼다. 한글 한 자가 아홉 글자를 차지한다 */
@@ -103,6 +103,8 @@ const cleanTree = (markdown, hidden = null) => {
     const echo = (inWeb || /^(SplitButton|Button|TabItem)$/.test(up?.role)) && item.role === "Text" && !hasChild && !!item.name && ((stack[stack.length - 1]?.kept && stack[stack.length - 1].name === item.name) || (/^(RadioButton|CheckBox)$/.test(items[index - 1]?.role) && items[index - 1].name === item.name));
     const drop = cell || (item.role === "MenuBar" && /^(시스템|System)$/.test(item.name)) || (item.role === "MenuItem" && /^(시스템|System)$/.test(item.name) && stack[stack.length - 1]?.name === item.name) || hollow || twice || echo || (!item.numbered && CONTAINER.test(item.role) && (empty || repeated || joined));
     let text = item.text.replace(/^- /, "").replace(/ \[selected=false\]/, "").replace(/ ?\bhelp="([^"]*)"/, (whole, help) => (help && item.name.includes(help.trim()) ? "" : whole)).replace(/ ?\[\]/, "");
+    // 웹의 누르는 단추는 구독·기사 제목까지 거의 모두 "꺼짐"이라 뜻이 없다
+    if (inWeb && item.role === "Button") text = text.replace(/ ?꺼짐(?=\]$)/, "").replace(/ ?\[\]$/, "");
     // 나무·목록의 줄은 값이 이름과 같다
     if (/^(TreeItem|ListItem|DataItem|TabItem)$/.test(item.role) && item.name && valueOf(item) === item.name) text = text.replace(/value="[^"]*" ?/, "").replace(/ ?\[(selected=false)?\]/, "");
     if (!drop && item.name.length > 60) {
@@ -117,7 +119,7 @@ const cleanTree = (markdown, hidden = null) => {
         return `${short ? ` → ${short}` : ""}${more.trim() ? ` [${more.trim()}]` : ""}`;
       });
     }
-    const piece = inWeb && item.role === "Text" && !hasChild && !!item.name && !item.rest.trim();
+    const piece = inWeb && item.role === "Text" && !item.presses && !hasChild && !!item.name && !item.rest.trim();
     if (piece && !drop && joining?.depth === item.depth && joining.text.length + item.name.length < MERGED) {
       const name = /^ |^[,.%°)\]]/.test(item.name) ? item.name : ` ${item.name}`;
       joining.text = `${joining.text.slice(0, -1).trimEnd()}${name.trimEnd()}"`;

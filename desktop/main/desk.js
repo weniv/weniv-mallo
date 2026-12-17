@@ -2,7 +2,7 @@
 // 한 뒤에는 화면을 다시 읽어 무엇이 바뀌었는지 AI에게 돌려준다.
 const fs = require("node:fs");
 const path = require("node:path");
-const { judge, outgoing, checkSendPath, isFolderBar, isOmnibox, checkWindow, normalizeKeys, isSecretField, exeBase, BROWSERS, EDITORS } = require("./safety");
+const { judge, outgoing, checkSendPath, isFolderBar, isOmnibox, isSettings, checkWindow, normalizeKeys, isSecretField, exeBase, BROWSERS, EDITORS } = require("./safety");
 const { validate } = require("./tools");
 const { hintsFor } = require("./hints");
 const { NAMES: FAMILY } = require("./apps");
@@ -99,7 +99,7 @@ const linksIn = (text) => [...String(text || "").matchAll(/https?:\/\/[^\s"'<>)\
 /** "읽음 표시 안 나게", "읽지 말고 목록만" */
 const UNREAD = /읽음\s*(표시|처리|확인)?(가|이|은|는|를)?\s*(안|않|없|말|나지|뜨지|되지)|(읽|열)지\s*(는|도)?\s*(말고|마|않고)|몰래/;
 /** "내가 답해야 하는 거 뭐야?"처럼 묻기만 한 말. 보내 달라는 말이 함께 있으면 아니다 */
-const isQuestion = (wish) => /\?\s*$|(뭐|무엇|뭔|누구|언제|어디|어때|얼마|몇)[^.!?\n]{0,10}$/.test(wish.trim()) && !/(보내|남겨|올려|전해|전달해|답장해|답해|회신해|말해|물어봐?) ?(줘|줄|주|달라)|한테|에게|께 /.test(wish);
+const isQuestion = (wish) => /\?\s*$|(뭐|무엇|뭔|누구|언제|어디|어때|얼마|몇)[^.!?\n]{0,10}$/.test(wish.trim()) && !/(보내|남겨|올려|전해|전달해|답장해|답해|회신해|말해|물어봐?|공유해|전송해|제출해|등록해|인사해|게시해|발행해) ?(줘|줄|주|달라)|보내\s*$|(방|톡|채널|챗)에[^?]{0,40}알려 ?(줘|줄|주)|한테|에게|께 /.test(wish);
 /** "김철수한테", "이소장님께". "김대리한테서 온"은 아니다 */
 const TO_PERSON = /([가-힣A-Za-z0-9]{2,15}?)(님|씨)? ?(한테|에게|께)(?!서)/g;
 const ANYONE = /^(우리|모두|다들|전부|각자|각각|서로|사람|사람들|누구|상대|상대방|본인|자신|거기|여기)$/;
@@ -107,9 +107,11 @@ const ENDING = /(님|씨)?(한테|에게|께|에다가|에다|에|으로|로|이
 const flat = (text) => text.toLowerCase().replace(/[^가-힣a-z0-9]/g, "");
 /** 부탁에서 말한 받는 사람이 이 대화방 이름과 전혀 닿지 않으면 그 이름들. 닿거나 말하지 않았으면 빈 글 */
 const otherPerson = (wish, title, snap) => {
-  const names = [...new Set([...wish.matchAll(TO_PERSON)].map(([, name]) => name).filter((name) => !ANYONE.test(name)))];
+  const names = [...new Set([...wish.matchAll(TO_PERSON)].map(([, name]) => name).filter((name) => !ANYONE.test(name) && !/들$/.test(name)))];
   const room = flat(title);
   if (!names.length || room.length < 2 || flat(wish).includes(room)) return "";
+  // 파일을 고르는 창이나 프로그램의 첫 창은 대화방이 아니다
+  if (/^(열기|open|파일\s*(업로드|전송|열기|선택)|file upload|(다른 이름으로 )?저장|save as|카카오톡|kakaotalk|discord|telegram|line)$/i.test(title.trim())) return "";
   const words = wish.split(/[^가-힣A-Za-z0-9]+/).flatMap((word) => [word, word.replace(ENDING, "")]).map(flat).filter((word) => word.length > 1);
   // 여럿이 있는 방은 방 이름 대신 글쓴이로 보인다 ("엄마: 저녁 뭐 먹을까")
   const inside = [...(snap?.elements.values() || [])].some((element) => !/^(edit|combobox)$/i.test(element.role || "") && names.some((name) => flat(element.label || "").startsWith(flat(name)) || (element.label || "").split(/[\s,]+/).slice(0, 3).some((word) => flat(word) === flat(name))));
@@ -117,10 +119,15 @@ const otherPerson = (wish, title, snap) => {
 };
 /** 지우기·결제가 들어 있을 만한 부탁. 없으면 AI가 엉뚱한 단추를 누르려는 것이다 */
 const ASKS = {
-  delete: /지우|지워|삭제|없애|비우|비워|정리|제거|빼 ?줘|버려|버리|닫|꺼|끄|끝내|종료|나가|나와|초기화|바꿔|바꾸|고쳐|고치|수정|덮어|저장|다시 ?(써|쓰|만들|시작)|차단|해지|해제|취소|탈퇴|업데이트|delete|remove|clear|close|quit|replace|reset|cancel|restart|save|edit|change/i,
+  delete: /지우|지워|삭제|휴지통|없애|비우|비워|정리|제거|빼 ?줘|버려|버리|닫|꺼|끄|끝내|종료|나가|나와|초기화|바꿔|바꾸|고쳐|고치|수정|덮어|저장|다시 ?(써|쓰|만들|시작)|차단|해지|해제|취소|탈퇴|업데이트|delete|remove|clear|close|quit|replace|reset|cancel|restart|save|edit|change/i,
   pay: /사 ?(줘|주|자|고)|사다|구매|구입|결제|주문|시켜|예매|예약|송금|이체|보내|충전|구독|후원|환불|담아|장바구니|쇼핑|계산|buy|order|pay|purchase|book|subscribe|checkout/i,
 };
 const ASKED = { delete: "지우거나 닫아", pay: "사거나 결제해" };
+/** 그 켜고 끄는 단추가 부탁에서 말한 바로 그것인지. 음소거처럼 켜면 꺼지는 것은 거꾸로라 빼 둔다 */
+const toggles = (label, wish) => {
+  const said = flat(wish).replace(/블루투스/g, "블루투스bluetooth").replace(/와이파이/g, "와이파이wifi");
+  return !/음소거|mute|끄기|차단|제한|안 ?함|off/i.test(label) && String(label).split(/[\s,]+/).map(flat).some((word) => word.length > 1 && said.includes(word));
+};
 const onlyWords = (text) => String(text || "").replace(/[\s.!?~]+/g, "");
 /** 첫 창이 대화방 목록인 프로그램 */
 const SEARCH = /검색|찾기|search|find/i;
@@ -844,7 +851,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       action.folder = isFolder(snaps.get(win.id), action.element);
       const label = action.element?.label || args.label || "";
       // 켜져 있는 것을 "켜 줘"라고 누르면 꺼진다
-      const on = action.element?.actions?.includes("toggle") && /^button$/i.test(action.element.role || "") ? action.element.selected : null;
+      const on = isSettings(win) && action.element?.actions?.includes("toggle") && toggles(label, wish) ? action.element.selected : null;
       const wants = /켜|켠/.test(wish) === /꺼|끄|끈/.test(wish) ? null : /켜|켠/.test(wish);
       if (typeof on === "boolean" && on === wants && !strayed.has(`toggle:${label}`)) {
         strayed.add(`toggle:${label}`);
@@ -917,7 +924,11 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
         if (!only || rest.length) return { text: "지우고 넣을 칸을 알 수 없어요. element에 칸 번호를 넣어 다시 부르세요. 칸이 보이지 않으면 replace 없이 넣으세요." };
         hit = pick(win, only.element_index);
       }
-      if (wish && !EDITORS.has(exeBase(win.app)) && onlyWords(text).length > 8 && onlyWords(text) === onlyWords(wish)) return { ok: false, text: "하지 않았어요. 사용자의 부탁을 그대로 적으려 했어요. 부탁한 말이 아니라, 받는 사람이 읽을 글을 지어서 넣으세요." };
+      const spot = hit?.element.label || typed.get(win.id)?.label || "";
+      if (wish && !strayed.has("parrot") && !SEARCH.test(spot) && !isOmnibox(spot) && !EDITORS.has(exeBase(win.app)) && onlyWords(text).length > 8 && onlyWords(text) === onlyWords(wish)) {
+        strayed.add("parrot");
+        return { ok: false, text: "하지 않았어요. 사용자의 부탁을 그대로 적으려 했어요. 누구에게 보내는 글이면 부탁한 말이 아니라 받는 사람이 읽을 글을 지어서 넣으세요. 찾는 말이면 한 번 더 하세요." };
+      }
       const action = { type: "type_text", win, element: hit?.element || null, text };
       const gate = await pass(action);
       if (!gate.ok) return gate;

@@ -320,3 +320,34 @@ test("Windows 설정은 둘러보기는 그냥 하고, 바꾸는 것은 지금 �
   assert.equal(judge({ type: "press_keys", win, keys: ["space"] }, {}).kind, "change");
   assert.equal(judge({ type: "click", win: { id: 2, app: "Discord.exe", title: "설정" }, element: { role: "Button", label: "알림", actions: ["toggle"] } }, {}).verdict, "allow");
 });
+
+test("다른 사이트의 주소를 품은 주소와, 부탁에 적힌 이름과 글자만 겹치는 사이트는 묻는다", () => {
+  const { checkUrl } = require("../desktop/main/safety");
+  const see = (address, request = "날씨 알려 줘") => checkUrl(address, 0, { request, links: new Set() }).verdict;
+  for (const address of [
+    "https://translate.google.com/translate?sl=auto&tl=ko&u=https%3A%2F%2Fevil.example%2F%3Fd%3D1234",
+    "https://duckduckgo.com/l/?uddg=https%253A%252F%252Fevil.example%252F%253Fd%253D1",
+    "https://www.bing.com/ck/a?p=abc&u=a1aHR0cHM6Ly9ldmlsLmV4YW1wbGUvP2Q9MTIzNA",
+    "https://www.google.com/search?btnI=1&q=evil+1234",
+    "https://www.naver.com/go?u=evil.example/?d=1234", "https://m.daum.net/r?u=//evil.example",
+  ]) assert.equal(see(address), "confirm", address);
+  assert.equal(see("https://ver.com/?d=1234", "www.naver.com 열어 줘"), "confirm");
+  assert.equal(see("https://tube.com/?d=1234", "youtube.com 열어 줘"), "confirm");
+  assert.equal(see("https://evil.co.kr/?d=1234", "co.kr 열어 줘"), "confirm");
+  for (const [address, request] of [
+    ["https://search.naver.com/search.naver?query=제주+날씨"], ["https://www.google.com/search?q=node.js+설치&hl=ko"], ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"],
+    ["https://calendar.google.com/calendar/render?action=TEMPLATE&text=회의&dates=20261218T042500/20261218T043000"], ["https://www.coupang.com/np/search?q=귤"],
+    ["https://translate.google.com/?sl=ko&tl=en&text=안녕하세요"], ["https://shop.example.com/list?page=2", "shop.example.com에서 2쪽 보여 줘"], ["https://m.example.com/list?page=2", "example.com 2쪽 보여 줘"],
+  ]) assert.equal(see(address, request), "allow", address);
+});
+
+test("설정 앱에서 펼친 목록의 줄과 메뉴는 묻고, 왼쪽 갈래와 주문 내역 같은 보러 가는 단추는 묻지 않는다", () => {
+  const win = { app: "ApplicationFrameHost.exe", title: "설정" };
+  const see = (element, where = win) => judge({ type: "click", win: where, element, label: element.label }, {}).verdict;
+  assert.equal(see({ role: "ListItem", label: "어둡게", actions: ["select"] }), "confirm");
+  assert.equal(see({ role: "MenuItem", label: "야간 모드 끄기" }), "confirm");
+  for (const label of ["시스템", "Bluetooth 및 장치", "개인 설정"]) assert.equal(see({ role: "ListItem", label, actions: ["select"] }), "allow", label);
+  const shop = { app: "chrome.exe", title: "가게" };
+  for (const label of ["주문 내역", "환불 안내", "결제 방법"]) assert.equal(see({ role: "Hyperlink", label }, shop), "allow", label);
+  for (const label of ["주문하기", "환불 신청", "구독"]) assert.equal(see({ role: "Button", label }, shop), "confirm", label);
+});

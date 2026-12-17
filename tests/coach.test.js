@@ -107,3 +107,18 @@ test("보내 달라는 부탁에 창만 보고 끝내면 이어서 하게 하고
   assert.match(see("내일 제주 날씨 어때?", "네, 검색 결과를 확인해 드릴게요. 잠시 기다려주세요.", looked).again, /지금 도구로/);
   for (const text of ["김대리가 두 분이에요. 어느 분께 보낼까요?", "그 대화방을 찾지 못했어요.", "사용자가 거절해서 보내지 않았어요."]) assert.equal(see("김대리한테 잘 받았다고 보내 줘", text, looked), null, text);
 });
+
+test("맞는 답을 되돌리지 않는다: 번역, 알 수 없다는 말, 한계를 설명하는 말", () => {
+  const none = { steps: 0, calls: 0, acts: 0, wrote: false };
+  for (const [request, text] of [
+    ["Translate 'thank you' to Korean", "감사합니다"], ["Write a short Korean greeting for my teacher", "선생님, 안녕하세요."],
+    ["파이썬에서 리스트 정렬은?", "원본을 바꿀 수 없을 때는 sorted를 쓰세요."], ["하늘에 별이 몇 개야?", "수없이 많아요. 정확히는 알 수 없어요."],
+  ]) assert.equal(see(request, text, none), null, request);
+  assert.ok(see("카톡 온 거 읽어 줘", "저는 카카오톡을 열 수 없어요.", none).again);
+});
+
+test("할 일을 모아 달라는 말이 아니면 캘린더를 보라고 하지 않는다", () => {
+  const long = { window: 1, text: "가".repeat(40) };
+  for (const request of ["첨부한 회의록에서 할 일을 뽑아서 메모장에 적어 줘", "할 일 앱에 장보기 추가해 줘", "프로젝트 마감 전까지 할 일 목록 엑셀에 만들어 줘", "오늘 할 일에 장보기 추가해 줘"]) assert.equal(createScout(request).stop("type_text", long), "", request);
+  assert.match(createScout("카톡 나와의 대화에 오늘 할 일 정리해 줘").stop("type_text", long), /캘린더/);
+});

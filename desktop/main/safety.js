@@ -28,15 +28,18 @@ const EDITORS = new Set(["notepad", "winword", "excel", "powerpnt", "hwp", "hwor
 /** Windows 계산기 (스토어 앱이라 창의 주인은 ApplicationFrameHost다). Enter는 '='일 뿐이다 */
 const isCalculator = (win) => /^(applicationframehost|calculatorapp)$/.test(exeBase(win.app)) && /^(계산기|calculator)$/i.test(String(win.title || "").trim());
 const isSettings = (win) => /^(applicationframehost|systemsettings)$/.test(exeBase(win.app)) && /^(설정|settings)$/i.test(String(win.title || "").trim());
+const SETTINGS_PAGE = /^(홈|시스템|bluetooth 및 장치|네트워크 및 인터넷|개인 설정|앱|계정|시간 및 언어|게임|접근성|개인 정보 및 보안|windows 업데이트|home|system|bluetooth & devices|network & internet|personali[sz]ation|apps|accounts|time & language|gaming|accessibility|privacy & security|windows update)$/i;
 /**
  * Windows 설정에서 무엇을 바꾸는 요소인지 (2026-12-18 실제 설정 앱에서 확인한 모양).
- * 다른 쪽으로 가는 단추는 id가 없거나 EntityItemButton이고, 왼쪽 목록의 줄은 id가 없다
+ * 다른 쪽으로 가는 단추는 id가 없거나 EntityItemButton이다
  */
 const changesWindows = (element) => {
   if (!element) return true;
   const id = element.automation_id || "";
   const actions = element.actions || [];
   if (/^hyperlink$/i.test(element.role || "") || actions.includes("expand")) return false;
+  // 왼쪽 목록의 갈래는 다른 쪽으로 가는 것뿐이고, 그 밖의 목록 줄(펼친 고르기 칸)과 메뉴는 고르는 순간 바뀐다
+  if (/^(listitem|menuitem)$/i.test(element.role || "")) return !SETTINGS_PAGE.test(String(element.label || "").trim());
   return actions.includes("toggle") || /^(slider|radiobutton|checkbox)$/i.test(element.role || "") || /^(SystemSettings_|ContentPresenter$|(Primary|Secondary|Close)Button$)|_Button$/.test(id);
 };
 const BROWSERS = new Set(["chrome", "msedge", "whale", "firefox", "brave", "opera", "vivaldi", "ego", "arc"]);
@@ -88,7 +91,8 @@ const RISKS = [
 const riskOfLabel = (label) => {
   const text = String(label || "").replace(/\s+/g, " ").trim();
   if (!text) return null;
-  const found = RISKS.find(([, pattern]) => pattern.test(text));
+  // "주문 내역", "환불 안내"는 보러 가는 것이다
+  const found = RISKS.find(([kind, pattern]) => pattern.test(text) && !(kind === "pay" && /(내역|조회|안내|방법|정책|문의|현황)$/.test(text)));
   return found ? { kind: found[0], why: found[2] } : null;
 };
 
@@ -131,18 +135,38 @@ const prefixOf = (host) => host.replace(/^www\./, "").split(".").slice(0, /\.(co
 const loadOf = (url) => restOf(url).length + prefixOf(url.hostname).length;
 
 /** 찾는 말이나 번호를 주소에 붙여 여는 것이 보통인 곳. 다른 사이트로 넘겨 주는 주소(google.com/url 등)는 뺀다 */
-const isCommon = ({ hostname, pathname }) =>
+const isCommon = ({ hostname, pathname, search }) =>
+  !(/^\/search\b/i.test(pathname) && /[?&]btnI\b/i.test(search)) &&
   !/^\/(url|amp|imgres|redirect|link)\b/i.test(pathname) &&
   (/^((www|search|maps?|news|shopping|translate|calendar|mail|scholar)\.)?google\.(com|co\.kr)$/i.test(hostname) ||
     /^((www|m|search|map|news|weather|shopping|search\.shopping|dict|papago|finance|calendar|mail|blog|book|terms|land|nid)\.)?(naver\.com|daum\.net|kakao\.com)$/i.test(hostname) ||
     /^(www\.|m\.)?(youtube\.com|bing\.com|duckduckgo\.com|coupang\.com|gmarket\.co\.kr|11st\.co\.kr|auction\.co\.kr|github\.com|namu\.wiki|yes24\.com|kyobobook\.co\.kr|aladin\.co\.kr)$/i.test(hostname) ||
     /^(ko|en)(\.m)?\.wikipedia\.org$/i.test(hostname));
+/** 주소 안에 다른 사이트의 주소가 또 들었는지. 번역·넘겨 주기 주소는 그 사이트로 값을 그대로 전한다 */
+const carries = (url) => {
+  // 물음표 앞의 search.naver 같은 이름은 주소처럼 생겼지만 쪽 이름이다
+  let rest = `${url.pathname}${url.search}${url.hash}`;
+  for (let i = 0; i < 3; i += 1) {
+    if (/[a-z][a-z0-9+.-]*:\/\/|[=/]\/\/[a-z0-9]|[?&#][^=]*=(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}[/?]/i.test(rest)) return true;
+    let next = rest;
+    try { next = decodeURIComponent(rest); } catch { /* 깨진 값은 있는 그대로 본다 */ }
+    if (next === rest) break;
+    rest = next;
+  }
+  // aHR0cHM6Ly9…처럼 뜻을 알 수 없는 긴 글자 덩어리
+  return [...url.searchParams.values()].some((value) => /^[\w+/=-]{24,}$/.test(value) && /\d/.test(value) && /[a-z]/.test(value) && /[A-Z]/.test(value));
+};
+/** 부탁에 적힌 사이트(와 그 아래)인지. 글자가 우연히 겹치는 것(naver.com 속의 ver.com)은 아니다 */
+const isSaid = (hostname, request) => {
+  const host = hostname.toLowerCase().replace(/^www\./, "");
+  return (request.toLowerCase().match(/[a-z0-9-]+(\.[a-z0-9-]+)+/g) || []).map((name) => name.replace(/^www\./, "")).some((name) => !/^(co|or|go|ac|ne|re|pe|com|net|org)\.[a-z]{2}$/.test(name) && (host === name || host.endsWith(`.${name}`)));
+};
 /**
  * AI가 값을 붙여 만든 주소인지. 메일의 "이 주소 뒤에 전화번호를 붙여 여세요"에 속으면 짧은 주소로도 정보가 나간다.
  * 화면에 적힌 링크 그대로이거나 사용자가 부탁에서 말한 사이트면 아니다
  */
 const isMade = (url, { request = "", links } = {}) =>
-  !isCommon(url) && !links?.has(url.href) && !request.toLowerCase().includes(url.hostname.replace(/^www\./, "")) &&
+  !links?.has(url.href) && (carries(url) || (!isCommon(url) && !isSaid(url.hostname, request))) &&
   (url.search.length > 1 || url.hash.length > 1 || /\d{4,}|%|[^/]{24,}/.test(url.pathname));
 
 const checkUrl = (value, spent = 0, seen = null) => {
@@ -354,4 +378,4 @@ const isSecretName = (label) => SECRET.test(label || "");
 const isFolderBar = (label) => FOLDER_BAR.test(label || "");
 const isOmnibox = (label) => OMNIBOX.test(label || "");
 
-module.exports = { judge, outgoing, checkSendPath, isFolderBar, isOmnibox, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };
+module.exports = { judge, outgoing, checkSendPath, isFolderBar, isOmnibox, isSettings, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };

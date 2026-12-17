@@ -1,10 +1,9 @@
-// 일하는 커서: mallo가 읽고 누르고 쓰는 자리로 커서 여러 개가 위젯에서 날아가 일하고, 끝나면 위젯으로 돌아온다.
-// 보여 주기만 한다. 실제 마우스가 아니고, 이 창은 클릭을 모두 통과시키며, 쉬는 동안에는 숨는다.
+// 일하는 커서: mallo가 누르고 쓰는 자리를 커서 하나로 보여 준다. 할 일이 있는 자리로 갈 때만 움직이고, 일이 없으면 사라진다.
+// 보여 주기만 한다. 실제 마우스가 아니고, 이 창은 클릭을 모두 통과시킨다.
 const path = require("node:path");
 
-const FLIGHT = 420; // 커서가 닿을 때까지. 누르기·쓰기는 이만큼 기다렸다가 한다 (cursors.js와 같은 값)
-const HOME_TIME = 700;
-const IDLE = 12000;
+const FLIGHT = 240; // 커서가 닿을 때까지. 누르기·쓰기는 이만큼 기다렸다가 한다 (cursors.css와 같은 값)
+const STAY = { click: 2500, type: 2500, app: 12_000 }; // 다음 일이 없으면 이만큼 뒤에 사라진다
 
 /** 화면 자리(물리 점)를 그 자리가 있는 모니터 안의 자리로 바꾼다. 모니터가 여럿이면 첫 자리의 모니터만 쓴다 */
 const locate = (rects, screen) => {
@@ -20,11 +19,8 @@ const locate = (rects, screen) => {
   return { display, rects: inside.map((spot) => ({ x: spot.left - x, y: spot.top - y, w: spot.right - spot.left, h: spot.bottom - spot.top })) };
 };
 
-/**
- * @param {{ BrowserWindow: any, screen: any, enabled: () => boolean, center: () => { x: number, y: number }, home: () => { x: number, y: number } }} options
- *   home은 커서가 나오고 들어가는 곳(위젯의 동그라미), center는 위젯의 가운데 (화면 좌표)
- */
-const createCursors = ({ BrowserWindow, screen, enabled, center, home }) => {
+/** @param {{ BrowserWindow: any, screen: any, enabled: () => boolean }} options */
+const createCursors = ({ BrowserWindow, screen, enabled }) => {
   let overlay = null;
   let loaded = null;
   let out = false;
@@ -60,31 +56,30 @@ const createCursors = ({ BrowserWindow, screen, enabled, center, home }) => {
     clearTimeout(timer);
     timer = setTimeout(run, ms);
   };
-  const inside = ({ x, y }, { bounds }) => ({ x: Math.min(Math.max(x - bounds.x, 0), bounds.width), y: Math.min(Math.max(y - bounds.y, 0), bounds.height) });
 
   const finish = () => {
     if (!out) return;
     out = false;
-    send({ type: "home", home: inside(home(), display) });
+    send({ type: "hide" });
     later(() => {
       if (!overlay || overlay.isDestroyed()) return;
       overlay.hide();
       // 한동안 일이 없으면 창을 없애 메모리를 돌려준다
       later(() => !overlay.isDestroyed() && overlay.destroy(), 60_000);
-    }, HOME_TIME + 250);
+    }, 200);
   };
 
   return {
-    /** 한 가지 일을 보여 준다. 누르기·쓰기는 커서가 닿을 때까지 기다린다 */
+    /** 누르기·쓰기·위니브 앱의 일만, 그 자리가 화면에 보일 때만 보여 준다. 누르기·쓰기는 커서가 닿을 때까지 기다린다 */
     async act({ type, label, rects }) {
-      if (!enabled()) return;
-      await open();
+      if (!enabled() || !Object.hasOwn(STAY, type)) return;
       const place = locate(rects, screen);
-      const next = place?.display || (out ? display : screen.getDisplayNearestPoint(center()));
-      // 다른 모니터로 일이 옮겨 가면 거기서 다시 나온다
-      const moved = !out || next.id !== display?.id;
-      display = next;
-      if (moved) {
+      const rect = place?.rects[0];
+      if (!rect) return finish(); // 안 보이는 데서 일하는 동안 앞의 자리에 남아 있지 않게
+      await open();
+      const fresh = !out || place.display.id !== display?.id;
+      display = place.display;
+      if (fresh) {
         const { x, y, width, height } = display.bounds;
         // 화면을 꽉 채운 맨 위 창은 Windows가 전체 화면 프로그램으로 여겨 작업 표시줄·알림을 숨긴다. 1점 작게 둔다
         overlay.setBounds({ x, y, width, height: height - 1 });
@@ -92,15 +87,11 @@ const createCursors = ({ BrowserWindow, screen, enabled, center, home }) => {
       }
       out = true;
       overlay.showInactive();
-      send({ type, label, rects: place?.rects || [], home: inside(home(), display), center: inside(center(), display), fresh: moved });
-      later(finish, IDLE);
-      if (type === "click" || type === "type") await new Promise((done) => setTimeout(done, FLIGHT));
-    },
-    /** 생각하는 동안에는 자리에 머문다 */
-    think: () => {
-      if (!out) return;
-      send({ type: "think" });
-      later(finish, 60_000);
+      // 쓰는 칸은 앞쪽에, 누르는 것은 가운데에
+      const spot = type === "type" ? { x: rect.x + Math.min(12, rect.w / 2), y: rect.y + Math.min(rect.h / 2, 24) } : { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
+      send({ type, text: label, ...spot, fresh });
+      later(finish, STAY[type]);
+      if (type !== "app") await new Promise((done) => setTimeout(done, FLIGHT));
     },
     finish,
     pid: () => (overlay && !overlay.isDestroyed() ? overlay.webContents.getOSProcessId() : 0),

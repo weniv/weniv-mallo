@@ -202,8 +202,24 @@ const receive = async (here, data) => {
     here.own.pending = left;
     remember();
   }
-  if (here.hearing?.sent && !body.voice) here.hearing = null;
-  else if (here.hearing && body.voice?.id === here.hearing.id) here.hearing.text = body.voice.text;
+  if (here.hearing?.sent && !body.voice) {
+    // 알아듣지 못했거나, 옛 판 컴퓨터가 바로 시작했다. 적어 두던 글만 남긴다
+    here.hearing.text = "";
+    draw();
+    here.hearing = null;
+  } else if (here.hearing && body.voice?.id === here.hearing.id) {
+    const own = here.hearing;
+    own.text = body.voice.text;
+    if (body.voice.ready) {
+      draw();
+      here.hearing = null;
+      send({ t: "vx", v: own.id }).catch(() => {});
+      draw();
+      // 말하다가 보내기를 눌렀으면 다 바꾼 글로 보낸다. 아니면 보고 고칠 수 있게 둔다
+      if (own.go) $("#composer").requestSubmit();
+      return;
+    }
+  }
   draw();
 };
 
@@ -304,7 +320,7 @@ const drawAsk = (ask) => {
   navigator.vibrate?.(60);
 };
 
-let draft = null;
+let draft = null; // 말하기 전에 적혀 있던 글
 const draw = () => {
   if (!app) return;
   const { linked, host, hearing, own } = app;
@@ -336,22 +352,21 @@ const draw = () => {
   $("#step-text").textContent = step;
   show($("#stop"), busy);
   show($("#composer"), !ask);
-  $("#send").disabled = busy || !!hearing || linked === "refused" || linked === "parked";
+  $("#send").disabled = busy || !!hearing?.sent || linked === "refused" || linked === "parked";
   $("#mic").disabled = !listening && (busy || !!hearing || !online || !view?.ai);
   $("#mic").classList.toggle("on", !!listening);
   $("#mic").setAttribute("aria-label", listening ? "그만 듣기" : "말하기");
   show($("#level"), !!listening);
-  input.placeholder = listening ? "듣고 있어요. 말하면 여기에 적혀요" : "부탁할 일을 적으세요";
-  // 듣는 동안 알아들은 글을 보여 주고, 끝나면 적어 두던 글을 되돌린다
+  input.placeholder = listening ? "듣고 있어요. 다 말하고 보내기를 누르세요" : "부탁할 일을 적으세요";
+  // 듣는 동안 알아들은 글을 적어 두던 글 뒤에 보여 준다. 끝나도 그대로 두어 고치거나 보낼 수 있게 한다
   if (hearing) {
-    if (draft === null) draft = input.value;
+    if (draft === null) draft = input.value.trim();
     input.readOnly = true;
-    input.value = hearing.text;
+    input.value = [draft, hearing.text].filter(Boolean).join(" ");
     input.scrollTop = input.scrollHeight;
     grow();
   } else if (draft !== null) {
     input.readOnly = false;
-    input.value = draft;
     draft = null;
     grow();
   }
@@ -362,7 +377,7 @@ const draw = () => {
 const listen = async () => {
   const here = app;
   const id = b64(random(9));
-  const own = { id, text: "", sent: false };
+  const own = { id, text: "", sent: false, go: false };
   here.hearing = own;
   here.problem = "";
   draw();
@@ -382,7 +397,7 @@ const listen = async () => {
           drop();
           return;
         }
-        send({ t: "v1", v: id })
+        send({ t: "v1", v: id, hold: true })
           .then(() => {
             own.sent = true;
             setTimeout(drop, 30_000);
@@ -438,6 +453,11 @@ $("#paste").addEventListener("submit", (event) => {
 });
 $("#composer").addEventListener("submit", (event) => {
   event.preventDefault();
+  if (app.hearing && !app.hearing.sent) {
+    app.hearing.go = true;
+    globalThis.voice.stop();
+    return;
+  }
   const text = input.value.trim();
   if (!text || $("#send").disabled) return;
   input.value = "";
@@ -456,7 +476,6 @@ input.addEventListener("keydown", (event) => {
 // 듣는 동안 입력 칸을 누르면 듣기를 멈추고, 알아들은 글을 고칠 수 있게 둔다
 input.addEventListener("pointerdown", () => {
   if (!app?.hearing || app.hearing.sent) return;
-  draft = app.hearing.text || draft;
   globalThis.voice.cancel();
 });
 $("#mic").addEventListener("click", () => (app.hearing ? globalThis.voice.stop() : listen()));

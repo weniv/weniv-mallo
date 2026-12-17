@@ -115,7 +115,7 @@ const createPhone = ({ fetch, origin, hostName, load, save, view, act, hear, war
     }
     const ids = list.map((message) => message.id);
     for (const id of own.shown.keys()) if (!ids.includes(id)) own.shown.delete(id);
-    const body = { t: "view", now: now(), host: hostName, ids, fresh, ...rest, voice: own.voice ? { id: own.voice.id, text: own.voice.text } : null, got: device.rids || [] };
+    const body = { t: "view", now: now(), host: hostName, ids, fresh, ...rest, voice: own.voice ? { id: own.voice.id, text: own.voice.text, ready: !!own.voice.ready } : null, got: device.rids || [] };
     if (own.hello) body.hello = own.hello;
     own.hello = null;
     return body;
@@ -167,7 +167,8 @@ const createPhone = ({ fetch, origin, hostName, load, save, view, act, hear, war
         hearLive(own);
       });
   };
-  const endVoice = async (own, device) => {
+  /** hold: 부탁하지 않고 다 바꾼 글만 돌려준다 (휴대폰에서 보고 보내기를 누른다). 옛 휴대폰 화면은 hold 없이 보낸다 */
+  const endVoice = async (own, device, hold) => {
     const { voice } = own;
     voice.done = true;
     let text = "";
@@ -178,6 +179,11 @@ const createPhone = ({ fetch, origin, hostName, load, save, view, act, hear, war
       problem = error.message;
     }
     if (own.voice !== voice) return;
+    if (text && hold) {
+      Object.assign(voice, { text, ready: true, parts: [] });
+      changed();
+      return;
+    }
     own.voice = null;
     if (text) act.run({ text, device: device.name });
     else act.tell(problem || "말소리를 알아듣지 못했어요. 다시 말해 주세요.", problem ? "error" : "note");
@@ -222,8 +228,8 @@ const createPhone = ({ fetch, origin, hostName, load, save, view, act, hear, war
       own.voice.size += bytes.length;
       hearLive(own);
     },
-    v1(device, own, { v }) {
-      if (own.voice?.id === v && !own.voice.done) endVoice(own, device);
+    v1(device, own, { v, hold }) {
+      if (own.voice?.id === v && !own.voice.done) endVoice(own, device, hold === true);
     },
     vx: (device, own) => dropVoice(own),
     /** 휴대폰에서 연결을 끊었다 */

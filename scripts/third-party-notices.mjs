@@ -67,6 +67,7 @@ const out = [
   "- Crates under MPL-2.0 are used unmodified. Their source is at the repository listed next to each name and on https://crates.io.",
   "",
   "The OpenAI logo (desktop/renderer/chatgpt.svg) is a trademark of OpenAI, shown to mark the ChatGPT sign-in. It is not covered by the MIT License.",
+  "The Claude logo (desktop/renderer/claude.svg) is a trademark of Anthropic, shown to mark the choice of Claude. It is not covered by the MIT License.",
 ];
 for (const [title, file] of [
   ["Pretendard", "licenses/pretendard-LICENSE.txt"],

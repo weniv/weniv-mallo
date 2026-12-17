@@ -81,6 +81,7 @@ body {
 .only-ask .bar,
 .only-ask .messages,
 .only-ask #start,
+.only-ask #start-claude,
 .only-ask #empty,
 .only-ask .plan {
   display: none;
@@ -89,16 +90,23 @@ body {
   display: flex;
   flex: none;
   align-items: flex-end;
-  align-self: center;
+  align-self: flex-start;
   width: 100%;
   min-height: 56px;
   overflow: hidden;
   border-radius: 28px;
-  transition: width 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: width 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .small .pill {
   width: 56px;
-  transform: translateX(var(--lean, 0));
+}
+/* 화면 오른쪽 가장자리에서는 동그라미를 오른쪽에 두고 왼쪽으로 편다 */
+.flip .pill {
+  flex-direction: row-reverse;
+  align-self: flex-end;
+}
+.flip .pill-body {
+  padding: 0 0 9px 18px;
 }
 /* 쓰는 동안에는 글이 또렷하게 보이도록 덜 비친다 */
 .pill:hover,
@@ -170,6 +178,7 @@ body {
   user-select: text;
 }
 .pill textarea::placeholder {
+  white-space: nowrap;
   color: #d3d7e0;
 }
 .pill textarea,
@@ -195,6 +204,11 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 듣는 동안: 다 말하고 누를 키 */
+.enter {
+  flex: none;
+  margin: 0 4px 7px 0;
 }
 .mic.on {
   color: #fff;
@@ -407,6 +421,44 @@ kbd {
 .start {
   align-items: center;
   text-align: center;
+}
+.pick {
+  display: grid;
+  gap: 8px;
+  width: 240px;
+}
+.start-claude {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 18px 16px;
+}
+.start-claude h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.start-claude h2 img {
+  width: 20px;
+  height: 20px;
+}
+.start-claude h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.way {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--grayLv2);
+  border-radius: 12px;
+}
+.way .hint:empty {
+  display: none;
+}
+.start-claude > .text-button {
+  align-self: center;
 }
 .slogan {
   margin-bottom: 12px;

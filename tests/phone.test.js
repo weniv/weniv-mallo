@@ -214,6 +214,13 @@ test("말소리는 컴퓨터가 글로 바꿔 부탁으로 한다", async (t) =>
   await device.say({ t: "v1", v: "s1" });
   await until(() => pc.done.length, "말로 한 부탁");
   assert.deepEqual(pc.done, [["run", "소리 48000"]]);
+  // 다 바꾼 글만 달라고 하면(hold) 부탁하지 않고 돌려준다
+  await device.say({ t: "v0", v: "s3" });
+  await device.say({ t: "v", v: "s3" }, { bytes: new Uint8Array(16000) });
+  await device.say({ t: "v1", v: "s3", hold: true });
+  await until(() => device.views.some((view) => view.voice?.id === "s3" && view.voice.ready && view.voice.text === "소리 16000"), "다 바꾼 글");
+  assert.equal(pc.done.length, 1);
+  await device.say({ t: "vx", v: "s3" });
   // 그만둔 말은 하지 않는다
   await device.say({ t: "v0", v: "s2" });
   await device.say({ t: "v", v: "s2" }, { bytes: new Uint8Array(16000) });

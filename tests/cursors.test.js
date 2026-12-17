@@ -19,9 +19,28 @@ test("물리 점을 그 모니터 안의 자리로 바꾸고, 다른 모니터�
 });
 
 test("설정에서 끄면 커서 창을 만들지 않는다", async () => {
-  const cursors = createCursors({ BrowserWindow: class { constructor() { throw new Error("만들면 안 된다"); } }, screen, enabled: () => false, center: () => ({ x: 0, y: 0 }), home: () => ({ x: 0, y: 0 }) });
+  const cursors = createCursors({ BrowserWindow: class { constructor() { throw new Error("만들면 안 된다"); } }, screen, enabled: () => false });
   await cursors.act({ type: "click", label: "누르기", rects: [] });
   cursors.finish();
+  cursors.close();
+});
+
+test("누르고 쓰는 자리에서만, 커서 하나가 바로 나타난다", async () => {
+  const sent = [];
+  class Overlay {
+    constructor() { this.webContents = { setWindowOpenHandler() {}, on() {}, send: (channel, message) => sent.push(message), getOSProcessId: () => 1 }; }
+    setIgnoreMouseEvents() {} setMenu() {} async loadFile() {} setBounds() {} setAlwaysOnTop() {} showInactive() {} hide() {} destroy() {} isDestroyed() { return false; }
+  }
+  const cursors = createCursors({ BrowserWindow: Overlay, screen, enabled: () => true });
+  const spot = { x: 300, y: 150, w: 150, h: 30 };
+  for (const type of ["near", "read", "stay"]) await cursors.act({ type, label: "읽는 중", rects: [spot] });
+  await cursors.act({ type: "click", label: "누르기", rects: [] });
+  assert.deepEqual(sent, []);
+  await cursors.act({ type: "click", label: "전송 누르기", rects: [spot] });
+  assert.deepEqual(sent, [{ type: "click", text: "전송 누르기", x: 250, y: 110, fresh: true }]);
+  // 보이지 않는 곳에서 일하면 앞의 자리에 남지 않는다
+  await cursors.act({ type: "type", label: "글 쓰는 중", rects: [] });
+  assert.deepEqual(sent[1], { type: "hide" });
   cursors.close();
 });
 

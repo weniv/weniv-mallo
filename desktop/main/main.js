@@ -118,7 +118,7 @@ function start() {
     sttReady: stt.ready(),
     settings: settings.all(),
     side: "up",
-    lean: 0,
+    flip: false,
     autoStart: false,
   };
   let panel = null;
@@ -227,7 +227,7 @@ function start() {
     fronting = active;
     applyMouse();
   };
-  const cursors = createCursors({ BrowserWindow, screen, enabled: () => settings.get("cursors") && !locked, center: () => spot, home: () => ({ x: spot.x - (state.lean || 0) - WIDGET.width / 2 + WIDGET.pad + WIDGET.pill / 2, y: spot.y }) });
+  const cursors = createCursors({ BrowserWindow, screen, enabled: () => settings.get("cursors") && !locked });
   const ownPids = () => [process.pid, hand.pid(), ...app.getAppMetrics().map((item) => item.pid)].filter(Boolean);
   /** 켜져 있는 프로그램이면 사용자가 두 번 누른 것처럼 연다. 꺼져 있으면 null (손이 뒤에서 연다) */
   const reopen = async (file) => {
@@ -256,7 +256,6 @@ function start() {
       if (event.type === "thinking") {
         reply = null;
         setStep("생각하고 있어요");
-        cursors.think();
       } else if (event.type === "delta") {
         if (!reply) {
           reply = { id: (lastMessage += 1), role: "ai", text: "" };
@@ -458,7 +457,7 @@ function start() {
   });
 
   // ── 창 ──
-  /** 알약의 가운데 (화면 좌표). 끌어서 옮긴 자리를 기억한다 */
+  /** 동그라미의 가운데 (화면 좌표). 펴고 접어도 동그라미는 이 자리에 있다. 끌어서 옮긴 자리를 기억한다 */
   let spot = { x: 0, y: 0 };
   const place = () => {
     const [x, y] = settings.get("spot").split(",").map(Number);
@@ -469,15 +468,16 @@ function start() {
     const bar = area.y + area.height === bounds.y + bounds.height ? 48 : 0;
     spot = saved
       ? { x: Math.min(Math.max(x, area.x + gap), area.x + area.width - gap), y: Math.min(Math.max(y, area.y + gap), area.y + area.height - gap) }
-      : { x: Math.round(area.x + area.width / 2), y: area.y + area.height - gap - 12 - bar };
+      : { x: Math.round(area.x + (area.width - WIDGET.width) / 2 + WIDGET.pad + WIDGET.pill / 2), y: area.y + area.height - gap - 12 - bar };
     // 위쪽 절반에 두면 아래로, 아래쪽 절반에 두면 위로 편다
     state.side = spot.y < area.y + area.height / 2 ? "down" : "up";
     const edge = WIDGET.pill / 2 + WIDGET.pad;
     const room = state.side === "up" ? spot.y + edge - area.y : area.y + area.height - spot.y + edge;
     const height = Math.min(WIDGET.height, room);
-    // 창은 화면 안에 두고, 그만큼 알약을 창 안에서 옮긴다 (가장자리에 두어도 펴면 다 보인다)
-    const left = Math.min(Math.max(spot.x - WIDGET.width / 2, area.x - WIDGET.pad), area.x + area.width - WIDGET.width + WIDGET.pad);
-    state.lean = Math.round(spot.x - left - WIDGET.width / 2);
+    // 동그라미 오른쪽으로 편다. 오른쪽에 자리가 없으면 왼쪽으로 편다 (어디에 두어도 펴면 다 보인다)
+    const side = WIDGET.pill / 2 + WIDGET.pad;
+    state.flip = spot.x - side + WIDGET.width - WIDGET.pad > area.x + area.width;
+    const left = state.flip ? spot.x + side - WIDGET.width : spot.x - side;
     panel.setBounds({ width: WIDGET.width, height: Math.round(height), x: Math.round(left), y: Math.round(state.side === "up" ? spot.y + edge - height : spot.y - edge) });
     push();
   };
@@ -500,13 +500,13 @@ function start() {
       place();
     }
   };
-  const showPanel = ({ focus = true } = {}) => {
+  const showPanel = ({ focus = true, open = true } = {}) => {
     if (!panel || panel.isDestroyed()) return;
     if (!panel.isVisible()) place();
     if (focus) {
       panel.show();
       panel.focus();
-      panel.webContents.send("shown");
+      if (open) panel.webContents.send("shown");
     } else panel.showInactive();
     panel.setAlwaysOnTop(true, "floating");
   };
@@ -555,7 +555,8 @@ function start() {
       showPanel();
       return;
     }
-    showPanel({ focus: false });
+    // 다 말하고 누르는 Enter가 다른 창이 아니라 여기로 와야 한다
+    showPanel({ open: false });
     panel.webContents.send(state.listening ? "listen-stop" : "listen-start", settings.get("microphone"));
   };
   const onHotkey = () => {
@@ -655,6 +656,7 @@ function start() {
     live = [job];
     return job.text;
   });
+  /** 말을 글로 바꿔 돌려준다. 일은 시작하지 않는다 (사용자가 글을 보고 Enter를 눌러야 시작한다) */
   on("voice", async (pcm, lastLoud) => {
     // 말이 끝난 자리까지 이미 바꾸고 있으면 그것을 그대로 쓴다 (다시 하지 않아 빠르다)
     const ready = live.find((job) => Number.isInteger(lastLoud) && job.samples >= lastLoud + 4000);
@@ -672,8 +674,8 @@ function start() {
     state.hearing = false;
     setTrayMenu();
     setStep("");
-    if (text) await run(text);
-    else if (!state.messages.length || state.messages[state.messages.length - 1].role !== "error") say("note", "말소리를 알아듣지 못했어요. 다시 말해 주세요.");
+    if (!text && (!state.messages.length || state.messages[state.messages.length - 1].role !== "error")) say("note", "말소리를 알아듣지 못했어요. 다시 말해 주세요.");
+    return text;
   });
 
   on("settings", (changes) => {

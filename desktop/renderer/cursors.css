@@ -10,23 +10,19 @@ body {
   font: 600 14px/26px Pretendard, sans-serif;
   user-select: none;
 }
-/* 가로와 세로를 다른 빠르기로 움직여 낮은 곡선을 그린다: cursor(가로) > lift(세로) > body(크기) */
-.cursor,
-.lift,
-.body {
+/* 움직이는 때는 다음 자리로 갈 때뿐이다. 빠르기는 desktop/main/cursors.js의 FLIGHT와 같은 값 */
+.cursor {
   position: absolute;
   top: 0;
   left: 0;
-  will-change: transform;
+  opacity: 0;
+  transition: transform 0.24s cubic-bezier(0.3, 0.7, 0.3, 1), opacity 0.12s;
 }
-.cursor {
-  visibility: hidden;
+.cursor.jump {
+  transition: opacity 0.12s;
 }
 .cursor.out {
-  visibility: visible;
-}
-.body {
-  transform-origin: 0 0;
+  opacity: 1;
 }
 .arrow {
   position: absolute;
@@ -49,8 +45,6 @@ body {
   background: #2e6ff2;
   border-radius: 6px;
   white-space: nowrap;
-  opacity: 0;
-  transition: opacity 0.18s;
 }
 .label.left {
   right: 4px;
@@ -58,9 +52,6 @@ body {
 }
 .label.up {
   top: -30px;
-}
-.label.on {
-  opacity: 1;
 }
 /* 누른 자리에서 퍼지는 고리 */
 .ring {
@@ -73,4 +64,24 @@ body {
   border: 3px solid #2e6ff2;
   border-radius: 50%;
   opacity: 0;
+}
+.ring.on {
+  animation: ring 0.4s 0.24s ease-out;
+}
+@keyframes ring {
+  from {
+    opacity: 1;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cursor {
+    transition: none;
+  }
+  .ring.on {
+    animation: none;
+  }
 }

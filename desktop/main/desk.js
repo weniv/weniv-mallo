@@ -172,20 +172,12 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
     } catch { /* 커서는 없어도 된다 */ }
   };
   const frameOf = (win, args, element) => element?.frame || (Number.isFinite(args.x) && snaps.get(win.id)?.scale && win.bounds ? { x: win.bounds.x + args.x / snaps.get(win.id).scale, y: win.bounds.y + args.y / snaps.get(win.id).scale, w: 1, h: 1 } : null);
-  /** 읽는 모습에 쓸 글 자리 몇 곳. 창 안의 글을 위에서 아래로 고르게 고른다 */
-  const readingSpots = (win) => {
-    const lines = [...(snaps.get(win.id)?.elements.values() || [])].map(({ label, value, frame }) => ({ text: String(label || value || ""), ...frame })).filter(({ text, w, h }) => text.length > 3 && w > 60 && h > 8 && h < 120 && w < (win.bounds?.width || 0) * 0.98).sort((a, b) => a.y - b.y);
-    return [0.12, 0.38, 0.62, 0.88].map((part) => lines[Math.floor(part * lines.length)]).filter((line, index, all) => line && all.indexOf(line) === index).map(({ x, y, w, h }) => ({ x, y, w, h }));
-  };
-  /** 위니브 앱이 일하는 창과, 그 안에서 커서가 차례로 앉을 자리 */
-  let turn = 0;
-  const SEATS = [[0.34, 0.4], [0.62, 0.34], [0.46, 0.6], [0.7, 0.68], [0.3, 0.76]];
+  /** 위니브 앱은 어디를 고치는지 알려 주지 않는다. 글을 덜 가리는 창 가장자리 한 곳에 머문다 (가려졌으면 다음 곳) */
+  const SEATS = [[0.86, 0.32], [0.86, 0.66], [0.14, 0.5], [0.5, 0.5]];
   const showApp = async (name, label) => {
     try { await readWindows(); } catch { return; }
     const win = [...windows.values()].filter((item) => exeBase(item.app) === name && item.visible && !item.minimized && item.bounds).sort((a, b) => b.z - a.z)[0];
-    turn += 1;
-    const seats = [0, 2, 3, 1, 4].map((step) => SEATS[(turn + step) % SEATS.length]);
-    await show("app", label, win, win ? seats.map(([x, y]) => ({ x: win.bounds.x + win.bounds.width * x, y: win.bounds.y + win.bounds.height * y, w: 1, h: 1 })) : []);
+    await show("app", label, win, win ? SEATS.map(([x, y]) => ({ x: win.bounds.x + win.bounds.width * x, y: win.bounds.y + win.bounds.height * y, w: 1, h: 1 })) : []);
   };
 
   // ── 화면 읽기 ──
@@ -532,7 +524,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
         alive();
         ({ snap, image } = await snapshot(win, options));
       }
-      void show("read", "읽는 중", win, readingSpots(win));
+      void show("read", "읽는 중");
       const guides = hintsFor(hints, win).filter((hint) => !hinted.has(hint.name));
       guides.forEach((hint) => hinted.add(hint.name));
       const shown = fit(snap.tree, args.more ? TREE_LIMIT * 3 : TREE_LIMIT);
@@ -698,7 +690,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       const gate = await pass({ type: "press_keys", win, keys });
       if (!gate.ok) return gate;
       onStep(`${keys.join("+")} 누르는 중이에요`);
-      void show("stay", `${keys.join("+")} 키`, win);
+      void show("stay", `${keys.join("+")} 키`);
       const mods = keys.filter((key) => ["ctrl", "shift", "alt"].includes(key));
       const main = keys.find((key) => !mods.includes(key));
       const done = mods.length
@@ -764,7 +756,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       const gate = await pass({ type: "scroll", win });
       if (!gate.ok) return gate;
       onStep("화면을 넘기고 있어요");
-      void show("stay", "화면 넘기기", win);
+      void show("stay", "화면 넘기기");
       const spot = Number.isFinite(args.x) && Number.isFinite(args.y) && snaps.get(win.id).scale ? { x: args.x, y: args.y } : {};
       const amount = Math.min(Math.max(Math.round(args.amount || 5), 1), 30);
       const wheel = { ...base(win), ...spot, direction: args.direction, amount, by: "line" };

@@ -71,7 +71,14 @@ const createPlaces = (places = {}, may = () => true) => {
     return { text: `그 파일을 찾지 못했어요. 바탕 화면·다운로드·문서·동영상 폴더와 그 바로 아래 폴더에 이런 이름의 파일이 없어요. 주소를 바꿔 가며 다시 부르지 말고, 없다고 알리고 어디에 있는지 물으세요. 만든 파일이면 먼저 저장했는지 확인하세요.${folders ? `\n\n[이 컴퓨터의 폴더]\n${folders}` : ""}` };
   };
 
-  return { find };
+  /** "바탕 화면", "다운로드 폴더"처럼 폴더를 부른 말이면 [이름, 실제 자리] */
+  const folder = (words) => {
+    const word = String(words || "").trim().replace(/\s*(폴더|folder)$/i, "");
+    const at = folderOf(word);
+    return at ? { name: Object.keys(places).find((key) => places[key] === at), at } : null;
+  };
+
+  return { find, folder };
 };
 
 module.exports = { createPlaces };

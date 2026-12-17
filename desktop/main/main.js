@@ -295,7 +295,7 @@ function start() {
   };
 
   let used = []; // 지금 부탁에서 AI가 읽은 위키 쪽 (답 아래에 보여 준다)
-  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), keepClipboard: () => keepClipboard(clipboard, ClipboardItem), reopen, hints: hints(), logins, places, apps: family, skills, wiki: { on: () => settings.get("remember"), index: wiki.index, read: (title) => {
+  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), keepClipboard: () => keepClipboard(clipboard, ClipboardItem), reopen, openFolder: (folder) => shell.openPath(folder), hints: hints(), logins, places, apps: family, skills, wiki: { on: () => settings.get("remember"), index: wiki.index, read: (title) => {
     const text = wiki.read(title);
     if (text !== null && !used.includes(title)) used.push(title);
     return text;

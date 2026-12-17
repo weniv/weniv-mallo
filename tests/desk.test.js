@@ -954,3 +954,13 @@ test("설정의 막대를 누르려 하면 알려 주고, 번호 없이 숫자�
   assert.match(args.element_token, /:2$/);
   assert.equal(args.value, "80");
 });
+
+test("폴더 이름으로 부르면 탐색기로 그 폴더를 연다", { skip: process.platform !== "win32" }, async () => {
+  const windows = [written({ id: 1 })];
+  const opened = [];
+  const { desk, asked } = setup(windows, { desk: { places: { 다운로드: "C:\\Users\\x\\Downloads" }, openFolder: async (folder) => { opened.push(folder); windows.push({ id: 7, app: "explorer.exe", title: "다운로드 - 파일 탐색기", elements: [] }); return ""; } } });
+  const { text } = await desk.call("open_app", { name: "다운로드 폴더" });
+  assert.deepEqual(opened, ["C:\\Users\\x\\Downloads"]);
+  assert.match(text, /폴더를 열었어요[\s\S]*7 \| explorer\.exe/);
+  assert.equal(asked.length, 0);
+});

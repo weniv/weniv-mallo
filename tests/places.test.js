@@ -18,7 +18,7 @@ const quote = put(desk, "견적", "견적서.xlsx");
 const twice = [put(desk, "회의록.docx"), put(down, "회의록.docx")];
 put(desk, "계약서 비밀번호.txt");
 put(desk, "id_rsa");
-const { find } = createPlaces({ "바탕 화면": desk, 다운로드: down }, (file) => checkSendPath(file).verdict === "allow");
+const { find, folder } = createPlaces({ "바탕 화면": desk, 다운로드: down }, (file) => checkSendPath(file).verdict === "allow");
 
 test("폴더 이름으로 부르거나 사용자 폴더를 짐작해도 진짜 자리에서 찾는다", onWindows, () => {
   for (const value of ["바탕 화면\\2026 임대 계약서.pdf", "바탕화면/2026 임대 계약서.pdf", "C:\\Users\\user\\Desktop\\2026 임대 계약서.pdf", "~\\Desktop\\2026 임대 계약서.pdf", "%USERPROFILE%\\OneDrive\\바탕 화면\\2026 임대 계약서.pdf", "2026 임대 계약서.pdf", deal]) assert.equal(find(value).file, deal, value);
@@ -40,4 +40,10 @@ test("열쇠나 비밀번호가 들었을 파일의 이름은 알리지 않고, 
   put(root, "밖.txt");
   assert.equal(find("바탕 화면\\..\\..\\밖.txt").file, undefined);
   assert.equal(find("D:\\일\\2026 임대 계약서.pdf").file, undefined); // 다른 드라이브를 말했으면 고쳐 쓰지 않고 묻게 한다
+});
+
+test("폴더를 부르는 말을 알아듣는다", onWindows, () => {
+  for (const word of ["바탕 화면", "바탕화면", "바탕 화면 폴더", "Desktop"]) assert.deepEqual(folder(word), { name: "바탕 화면", at: desk }, word);
+  assert.equal(folder("다운로드 폴더").at, down);
+  for (const word of ["메모장", "문서 작성기", "한글", ""]) assert.equal(folder(word), null, word);
 });

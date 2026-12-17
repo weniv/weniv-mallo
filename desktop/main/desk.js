@@ -223,7 +223,7 @@ const selectedNames = (snap) => {
   return files.length ? files : chosen(/^treeitem$/i);
 };
 
-const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null, wiki = null, skills = null, ask, readClipboard = async () => "", keepClipboard = async () => async () => {}, reopen = async () => null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, limit = () => TREE_LIMIT, sees = () => true, settleMs = 450 }) => {
+const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null, wiki = null, skills = null, ask, readClipboard = async () => "", keepClipboard = async () => async () => {}, reopen = async () => null, openFolder = null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, limit = () => TREE_LIMIT, sees = () => true, settleMs = 450 }) => {
   const beat = Math.round((settleMs * 10) / 9); // 새 창이 떴는지 다시 볼 때까지 (보통 0.5초)
   const files = createPlaces(places, (file) => checkSendPath(file).verdict === "allow");
   const windows = new Map();
@@ -793,6 +793,23 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       const gate = await pass({ type: "open_app", name: args.name });
       if (!gate.ok) return gate;
       const name = String(args.name).trim();
+      const place = openFolder && files.folder(name);
+      if (place) {
+        onStep(`${place.name} 여는 중이에요`);
+        const before = new Set((await readWindows()).map((win) => win.id));
+        const problem = await openFolder(place.at);
+        if (problem) return { text: `열지 못했어요: ${clip(problem, 300)}` };
+        log({ type: "open_app", app: "folder" });
+        const last = path.basename(place.at);
+        const isThere = (win) => exeBase(win.app) === "explorer" && (!before.has(win.id) || win.title.startsWith(last) || win.title.startsWith(place.name));
+        let there = [];
+        for (let i = 0; i < 12 && !there.length; i += 1) {
+          await sleep(beat);
+          alive();
+          there = usable(await readWindows()).filter(isThere);
+        }
+        return { text: there.length ? `${place.name} 폴더를 열었어요 (${place.at}).\n${there.map(describe).join("\n")}` : `${place.name} 폴더(${place.at})를 열라고 했지만 창이 아직 보이지 않아요. wait 뒤 list_windows로 확인하세요.` };
+      }
       onStep(`${name} 여는 중이에요`);
       void show("near", `${clip(name, 14)} 열기`);
       const listed = (await hand.call("list_apps", {}, 30000)).structuredContent?.apps || [];

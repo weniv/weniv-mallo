@@ -85,7 +85,7 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
         onEvent({ type: "thinking" });
         const answer = await ask({ onText: (text) => onEvent({ type: "delta", text }), onRedo: () => onEvent({ type: "redo" }) });
         if (!answer.calls.length && own.small && !refused) {
-          const advice = coach({ text: answer.text, steps: step, calls: trail.filter((line) => !/^- read_(wiki|skill)/.test(line)).length, acts, wrote, left: desk.left?.() });
+          const advice = coach({ text: answer.text, steps: step, calls: trail.filter((line) => !/^- read_(wiki|skill)/.test(line)).length, looked: trail.some((line) => line.startsWith("- look")), acts, wrote, left: desk.left?.() });
           if (advice?.again) {
             // 하려다 만 답을 지우고 이어서 하게 한다
             onEvent({ type: "redo" });

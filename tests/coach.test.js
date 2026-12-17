@@ -122,3 +122,11 @@ test("할 일을 모아 달라는 말이 아니면 캘린더를 보라고 하지
   for (const request of ["첨부한 회의록에서 할 일을 뽑아서 메모장에 적어 줘", "할 일 앱에 장보기 추가해 줘", "프로젝트 마감 전까지 할 일 목록 엑셀에 만들어 줘", "오늘 할 일에 장보기 추가해 줘"]) assert.equal(createScout(request).stop("type_text", long), "", request);
   assert.match(createScout("카톡 나와의 대화에 오늘 할 일 정리해 줘").stop("type_text", long), /캘린더/);
 });
+
+test("보면 알 수 있는 부탁을 보지도 않고 되물으면 먼저 보게 한다", () => {
+  const blind = { steps: 1, calls: 1, acts: 1, wrote: false, looked: false };
+  const text = "카카오톡이 이미 열려 있네요. 어떤 내용을 정리해 드릴까요? (예: 오늘 할 일)";
+  assert.match(see("카톡 정리", text, blind).again, /look으로 읽는다/);
+  assert.equal(see("카톡 정리", text, { ...blind, looked: true }), null);
+  assert.equal(see("김대리한테 카톡 보내 줘", "뭐라고 보낼까요?", blind), null);
+});

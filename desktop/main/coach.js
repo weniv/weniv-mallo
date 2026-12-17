@@ -14,6 +14,9 @@ const CAN = "너는 이 컴퓨터를 도구로 직접 움직일 수 있다. 할 
 /** 여는 일·찾는 일은 물을 것이 없다. 무엇을 고를지 묻거나 다 하고 더 할지 묻는 말은 그대로 둔다 */
 const MAY_I = /(읽어|살펴|열어|여어|찾아|확인해|검색해|작성해|만들어|정리해|적어|써|시작해|진행해|실행해|로그인해|입력해|접속해|들어가) ?(드릴까요|줄까요|볼까요|드려도 될까요|봐도 될까요)\s*\?|(확인|검색|작성|정리|시작|진행|실행|로그인|입력|접속)(을 |를 )?할까요\s*\?|(열어|들어가) ?주시겠어요\s*\?/;
 const WHICH = /어느|어떤|누구|몇|중에|중 |아니면|무엇을|뭘/;
+/** 창을 보면 알 수 있는 부탁인데 보지도 않고 되묻는 답 ("카톡 정리" → "어떤 내용을 정리할까요?") */
+const SEEN_THERE = /카톡|카카오톡|메일|디스코드|메모장|캘린더/;
+const LOOK = "묻기 전에 그 창을 look으로 읽는다. 읽어서 알 수 있으면 묻지 말고 바로 한다. 읽고도 정할 수 없을 때만 무엇을 보았는지 말하며 묻는다.";
 const MORE = /[가-힣]도 |더 |다른|추가|원하/;
 /** 여럿을 부탁했는데 하나만 하고 "다른 것도 할까요?"라고 묻는 답 */
 const ALL = /[가-힣]들(을|은|도)?\s|모두|전부|다 (해|만들|작성|정리)/;
@@ -34,11 +37,11 @@ const foreign = (request, text) => /[가-힣]/.test(request) && !TALK.test(reque
 /** "엄마한테 김치찌개"처럼 받을 사람만 말한 부탁. "김대리한테 온 글"은 아니다 */
 const TO_WHOM = /[가-힣](한테|에게|께)\s+(?!온|왔|받|보낸)/;
 /** 무엇을 해 달라는 부탁. 묻는 말이면 아니다 */
-const ORDER = /(줘|줘요|주세요|주라|해|해라|놔|둬|봐|하고|하자)[.!~:\s]*$/;
+const ORDER = /(정리|확인|작성|삭제|줘|줘요|주세요|주라|해|해라|놔|둬|봐|하고|하자)[.!~:\s]*$/;
 const ASKING = /\?|어디|언제|누구|왜|얼마|뭐|무엇|몇|알려|말해|설명|번역|요약/;
 const isOrder = (request) => (TO_WHOM.test(request) || request.split(/(?<=[.!?~:])\s+/).some((line) => ORDER.test(line))) && !ASKING.test(request);
 /** 밖으로 보내 달라는 부탁. "답장해야 하는 메일 정리해 줘"는 아니다 */
-const TO_SEND = /보내 ?(줘|주(?!신|시던)|놔|둬|고)|전송해|발송해|답장 ?(을 |좀 )?(해 ?(줘|주)|보내|남겨)|남겨 ?(줘|주|놔|둬)/;
+const TO_SEND = /[가-힣][다라자냐]고 (좀 |꼭 |잘 )?해 ?(줘|주|라|$)|보내 ?(줘|주(?!신|시던)|놔|둬|고)|전송해|발송해|답장 ?(을 |좀 )?(해 ?(줘|주)|보내|남겨)|남겨 ?(줘|주|놔|둬)/;
 const SENT = /보냈(어|습|다|고|네)|보내 ?(드렸|뒀|두었)|답(변을?)? ?했(어|습)|(전송|발송|답장)(했|해 ?(드렸|뒀|두었))|(제안|전달|말|추천|안내|권)했(어|습)|전했(어|습)|알렸(어|습)|남겼(어|습|다)|남겨 ?(드렸|뒀|두었)/;
 /** "김대리가 견적서를 보냈어요"는 남이 한 일이다 */
 const OTHERS = /(님|씨|대리|과장|차장|부장|팀장|대표|선생)[이가]\s/;
@@ -67,13 +70,14 @@ const createCoach = (request) => {
    * @param {{ text: string, steps: number, calls: number, acts: number, wrote: boolean, left?: number }} now calls: 부른 도구, acts: 읽기 말고 한 일, wrote: 글을 넣었나, left: 밖으로 나갔을 일의 수
    * @returns {{ again?: string, say?: string } | null} again: 되돌리며 할 말, say: 답 대신 전할 말
    */
-  return ({ text, steps, calls, acts, wrote, left }) => {
+  return ({ text, steps, calls, acts, wrote, left, looked = true }) => {
     const short = text.length < 160;
     if (!calls && again < 2 && text.length < 500 && CANNOT_EN.test(text) && !SECRET.test(request + text)) return retry(CAN);
     if (!calls && again < 2 && (short || isOrder(request)) && text.length < 500 && CANNOT.test(text) && !TALK.test(request) && !SECRET.test(request + text)) return retry(CAN);
     if (again < 2) {
       const end = last(text);
       if (steps <= 3 && short && MAY_I.test(end) && !WHICH.test(text) && !MORE.test(end)) return retry(GO);
+      if (!looked && short && /까요\s*\?|주세요\s*[.?]?\s*$|\?\s*(\([^)]*\))?\s*$/.test(text) && SEEN_THERE.test(request) && !TO_SEND.test(request) && !TO_WHOM.test(request) && !TALK.test(request) && !SECRET.test(request + text)) return retry(LOOK);
       if (isOrder(request) && ALL.test(request) && REST.test(text)) return retry(GO_ON);
       if ((PROMISE.test(end) || (!calls && isOrder(request) && WILL.test(end))) && !WAITS.test(end)) return retry(DO);
       if (foreign(request, text)) return retry("같은 내용을 한국어로 다시 답한다.");

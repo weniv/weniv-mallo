@@ -79,8 +79,11 @@ const createChatGPT = ({ fetch, auth }) => {
     return (body.models || []).filter((model) => model.visibility === "list").map((model) => ({ id: model.slug, name: model.display_name || model.slug }));
   };
 
-  const createConversation = ({ system, tools, model, effort = "low" }) => {
-    const input = [];
+  const createConversation = ({ system, tools, model, effort = "low", history = [] }) => {
+    const input = history.flatMap(({ user, ai }) => [
+      { role: "user", content: [{ type: "input_text", text: user }] },
+      { role: "assistant", content: [{ type: "output_text", text: ai }] },
+    ]);
     const wireTools = [{
       type: "namespace",
       name: NAMESPACE,
@@ -88,7 +91,7 @@ const createChatGPT = ({ fetch, auth }) => {
       tools: tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, parameters: tool.parameters, strict: false })),
     }];
 
-    const once = async ({ signal, onText }) => {
+    const once = async ({ signal, onText, plain }) => {
       const response = await request("/responses", {
         method: "POST",
         signal,
@@ -99,6 +102,7 @@ const createChatGPT = ({ fetch, auth }) => {
           input,
           tools: wireTools,
           parallel_tool_calls: false,
+          ...(plain ? { tool_choice: "none" } : {}),
           reasoning: { effort },
           include: ["reasoning.encrypted_content"],
           store: false,
@@ -136,11 +140,11 @@ const createChatGPT = ({ fetch, auth }) => {
           });
         }
       },
-      async next({ signal, onText } = {}) {
+      async next({ signal, onText, plain } = {}) {
         let output;
         for (let attempt = 0; ; attempt += 1) {
           try {
-            output = await once({ signal, onText });
+            output = await once({ signal, onText, plain });
             break;
           } catch (error) {
             const temporary = error.status === 503 || error.status === 502 || error.status === 500 || /usage_unavailable|user_unavailable|server_error|INTERRUPTED/.test(error.code || "");

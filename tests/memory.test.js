@@ -1,0 +1,153 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { createAgent } = require("../desktop/main/agent");
+const { createHistory, createWiki, tidyWiki, scrub, RECENT } = require("../desktop/main/memory");
+const { createChatGPT } = require("../desktop/main/ai/chatgpt");
+
+const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), "mallo-memory-"));
+const flip = (buffer) => Buffer.from(buffer.map((byte) => byte ^ 0x5a));
+const safeStorage = { isEncryptionAvailable: () => true, encryptString: (text) => flip(Buffer.from(text)), decryptString: (buffer) => flip(buffer).toString() };
+
+test("지난 대화는 잠가 두고 다시 켜도 이어지며, 최근 50개 이상을 늘 준다", () => {
+  const file = path.join(folder(), "history.bin");
+  const past = createHistory({ file, safeStorage });
+  for (let n = 1; n <= 64; n += 1) past.add({ user: `부탁 ${n}`, ai: `답 ${n}`, files: n === 64 ? ["C:\\문서\\보고서.hwpx"] : [] });
+  assert.ok(!fs.readFileSync(file).includes("부탁"), "암호화하지 않고 적었다");
+  const again = createHistory({ file, safeStorage });
+  const recent = again.recent();
+  assert.ok(recent.length >= RECENT && recent.length < RECENT + 10, String(recent.length));
+  assert.match(recent.at(-1).user, /부탁 64$/);
+  assert.match(recent.at(-1).ai, /보고서\.hwpx/);
+  // 부탁이 하나 늘어도 앞부분은 그대로다 (AI가 읽어 둔 것을 다시 쓴다)
+  again.add({ user: "부탁 65", ai: "답 65" });
+  assert.equal(again.recent()[0].user, recent[0].user);
+});
+
+test("지난 대화 찾기·더 보기·지우기, 기억하지 않기", () => {
+  const file = path.join(folder(), "history.bin");
+  const past = createHistory({ file, safeStorage });
+  for (let n = 1; n <= 5; n += 1) past.add({ user: `엑셀 ${n}`, ai: "했어요" });
+  const first = past.list({ count: 2 });
+  assert.deepEqual([first.turns.map((turn) => turn.user), first.more], [["엑셀 5", "엑셀 4"], true]);
+  assert.deepEqual(past.list({ before: first.turns[1].id, count: 5 }).turns.map((turn) => turn.user), ["엑셀 3", "엑셀 2", "엑셀 1"]);
+  past.remove(past.list({ query: "엑셀 3" }).turns[0].id);
+  past.add({ user: "남기지 마", ai: "네" }, { save: false });
+  assert.equal(past.after(0).length, 4, "기억하지 않을 대화는 위키로도 가지 않는다");
+  const again = createHistory({ file, safeStorage });
+  assert.deepEqual(again.list().turns.map((turn) => turn.user), ["엑셀 5", "엑셀 4", "엑셀 2", "엑셀 1"]);
+  // 꺼 두면 켠 뒤의 대화만, 새 대화를 누르면 그 뒤만
+  assert.equal(again.recent({ sessionOnly: true }).length, 0);
+  again.add({ user: "이번", ai: "네" }, { save: false });
+  assert.equal(again.recent({ sessionOnly: true }).length, 1);
+  again.begin();
+  assert.equal(again.recent({ sessionOnly: true }).length, 0);
+  again.clear();
+  assert.ok(!fs.existsSync(file));
+});
+
+test("잠글 수 없는 컴퓨터에서는 파일에 적지 않는다", () => {
+  const file = path.join(folder(), "history.bin");
+  const past = createHistory({ file, safeStorage: { isEncryptionAvailable: () => false } });
+  past.add({ user: "안녕", ai: "네" });
+  assert.equal(past.recent().length, 1);
+  assert.ok(!fs.existsSync(file));
+});
+
+test("비밀 값은 남기지 않는다", () => {
+  for (const [text, secret] of [["비밀번호는 abc1234! 이야", "abc1234!"], ["인증번호 482913 넣어", "482913"], ["카드 1234 5678 9012 3456", "5678"], ["900101-1234567", "1234567"], ["키는 sk-ant-abcdefghijklmnop", "abcdefghijklmnop"]]) assert.ok(!scrub(text).includes(secret), scrub(text));
+  for (const text of ["비밀번호 바꾸는 화면 열어 줘", "2026-12-18 14:00 회의", "전화 010-1234-5678", "견적 12,500,000원"]) assert.equal(scrub(text), text);
+});
+
+test("위키 쪽은 폴더 밖으로 나가지 않고, 고치기 전 글을 남긴다", () => {
+  const root = folder();
+  const wiki = createWiki({ folder: path.join(root, "wiki") });
+  wiki.write("거래처", "# 거래처\n자주 연락하는 곳.\n- 하늘상사: 카카오톡 '하늘상사 김대리'");
+  wiki.write("../../밖", "나가면 안 된다");
+  assert.deepEqual(fs.readdirSync(root), ["wiki"]);
+  assert.match(wiki.index(), /- 거래처: 자주 연락하는 곳\./);
+  wiki.write("거래처", "바뀐 글");
+  assert.match(fs.readFileSync(path.join(root, "wiki", ".이전", "거래처.md"), "utf8"), /하늘상사/);
+  assert.equal(wiki.count(), 2);
+  for (const title of ["", "..", "con"]) assert.throws(() => wiki.write(title, "글"));
+});
+
+const scripted = (answers, seen = []) => (options) => {
+  seen.push({ options, sent: [] });
+  const { sent } = seen.at(-1);
+  return {
+    addUser: (text) => sent.push(text),
+    addResults: (results) => sent.push(results),
+    next: async (given) => {
+      const answer = answers.shift() || { text: "끝" };
+      return { text: "", calls: [], ...(typeof answer === "function" ? answer(given, sent) : answer) };
+    },
+  };
+};
+
+test("정리: 있는 쪽은 읽은 뒤에만 고치고, 위키 도구만 준다", async () => {
+  const wiki = createWiki({ folder: path.join(folder(), "wiki") });
+  wiki.write("거래처", "사용자가 적은 글");
+  const seen = [];
+  const write = (id) => ({ id, name: "write_page", args: { title: "거래처", text: "사용자가 적은 글\n- 새 내용" } });
+  const pages = await tidyWiki({
+    wiki,
+    turns: [{ id: 1, at: Date.now(), user: "하늘상사에 보내 줘", ai: "보냈어요" }],
+    createConversation: scripted([
+      { calls: [write("1")] },
+      { calls: [{ id: "2", name: "read_page", args: { title: "거래처" } }, { id: "x", name: "open_url", args: { url: "https://a.b" } }] },
+      { calls: [write("3")] },
+      { text: "적었어요" },
+    ], seen),
+  });
+  assert.deepEqual(seen[0].options.tools.map((tool) => tool.name), ["read_page", "write_page", "remove_page"]);
+  assert.match(seen[0].sent[0], /하늘상사에 보내 줘/);
+  assert.equal(seen[0].sent[1][0].error, true);
+  assert.equal(seen[0].sent[2][1].error, true);
+  assert.deepEqual(pages, ["거래처"]);
+  assert.match(wiki.read("거래처"), /새 내용/);
+});
+
+const fakeDesk = (calls = []) => ({ calls, begin: () => calls.push("begin"), reset: () => calls.push("reset"), forget: () => calls.push("forget"), call: async (name) => ({ text: name === "look" ? "가".repeat(600) : "했어요" }) });
+
+test("부탁마다 새로 시작하고 지난 부탁·답·위키 목차만 준다", async () => {
+  const seen = [];
+  const agent = createAgent({ desk: fakeDesk(), createConversation: scripted([{ calls: [{ id: "1", name: "look", args: { window: 1 } }] }, { text: "답" }, { text: "답2" }], seen), recall: () => ({ history: [{ user: "앞 부탁", ai: "앞 답" }], index: "- 거래처: 자주 연락하는 곳" }) });
+  await agent.run("하나");
+  await agent.run("둘");
+  assert.equal(seen.length, 2);
+  assert.deepEqual(seen[1].options.history, [{ user: "앞 부탁", ai: "앞 답" }]);
+  assert.match(seen[1].sent[0], /거래처[\s\S]*\[부탁\]\n둘$/);
+  assert.ok(!JSON.stringify(seen[1].sent).includes("가가가"), "앞 부탁에서 읽은 화면이 남았다");
+});
+
+test("긴 일은 메모로 줄여 이어 가고, 보내기 세기는 처음으로 돌리지 않는다", async () => {
+  const seen = [];
+  const desk = fakeDesk();
+  const look = { calls: [{ id: "1", name: "look", args: { window: 1 } }] };
+  const agent = createAgent({ desk, full: 1000, createConversation: scripted([look, look, (given) => {
+    assert.equal(given.plain, true);
+    return { text: "보고서를 C:\\a.hwpx로 저장함. 남은 일: 보내기" };
+  }, { text: "보냈어요" }], seen) });
+  const result = await agent.run("보고서 써서 보내 줘");
+  assert.equal(result.text, "보냈어요");
+  assert.equal(seen.length, 2);
+  assert.match(seen[1].sent[0], /보고서 써서 보내 줘[\s\S]*C:\\a\.hwpx/);
+  assert.ok(seen[1].sent[0].length < 1000);
+  assert.deepEqual(desk.calls, ["reset", "begin", "forget"]);
+});
+
+test("ChatGPT에 지난 대화를 답의 모양으로 넣는다", async () => {
+  let body = null;
+  const client = createChatGPT({ auth: { accessToken: async () => "t", status: () => ({}) }, fetch: async (url, options) => {
+    body = JSON.parse(options.body);
+    throw new Error("그만");
+  } });
+  const conversation = client.createConversation({ system: "s", tools: [], model: "m", history: [{ user: "앞", ai: "답" }] });
+  conversation.addUser("지금");
+  await conversation.next({ plain: true }).catch(() => {});
+  assert.deepEqual(body.input.map((item) => [item.role, item.content[0].type]), [["user", "input_text"], ["assistant", "output_text"], ["user", "input_text"]]);
+  assert.equal(body.tool_choice, "none");
+});

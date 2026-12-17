@@ -38,18 +38,22 @@ const createClaude = ({ fetch, getKey }) => {
     }
   };
 
-  const createConversation = ({ system, tools, model = MODELS[0].id, effort = "medium" }) => {
-    const messages = [];
+  const createConversation = ({ system, tools, model = MODELS[0].id, effort = "medium", history = [] }) => {
+    // 지난 대화는 부탁이 바뀌어도 앞부분이 같다. 그 끝에 표시를 두어 읽어 둔 것을 다시 쓰게 한다
+    const messages = history.flatMap(({ user, ai }, index) => [
+      { role: "user", content: user },
+      { role: "assistant", content: index === history.length - 1 ? [{ type: "text", text: ai.trim(), cache_control: { type: "ephemeral" } }] : ai.trim() },
+    ]);
     const wireTools = tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.parameters, eager_input_streaming: true }));
 
-    const once = ({ signal, onText }) => {
+    const once = ({ signal, onText, plain }) => {
       const stream = client().beta.messages.stream(
         {
           model: typeof model === "function" ? model() : model,
           max_tokens: 32000,
           system,
           tools: wireTools,
-          tool_choice: { type: "auto", disable_parallel_tool_use: true },
+          tool_choice: plain ? { type: "none" } : { type: "auto", disable_parallel_tool_use: true },
           thinking: { type: "adaptive" },
           output_config: { effort },
           cache_control: { type: "ephemeral" },
@@ -79,11 +83,11 @@ const createClaude = ({ fetch, getKey }) => {
           })),
         });
       },
-      async next({ signal, onText } = {}) {
+      async next({ signal, onText, plain } = {}) {
         let message;
         for (let attempt = 0; ; attempt += 1) {
           try {
-            message = await once({ signal, onText });
+            message = await once({ signal, onText, plain });
             break;
           } catch (error) {
             // 도구 값을 끝까지 읽지 못했거나 중간에 끊긴 때(SDK의 API 오류가 아닌 것)만 다시 묻는다

@@ -7,6 +7,7 @@ const HOTKEY_NAME = (value) => value.replace("Control", "Ctrl").replace(/\+/g, "
 
 let state = null;
 let showSettings = false;
+let showPast = false;
 let shownAsk = null;
 /** 펴 둔 상태. 쓰는 동안 펴고, 일을 시키면 알약만 남기고, 답이 오면 다시 편다 */
 let open = false;
@@ -42,8 +43,9 @@ const drawMessages = () => {
       list.append(item);
     }
     item.className = message.phone ? `${message.role} phone` : message.role;
-    if (item.dataset.text !== message.text) {
-      item.dataset.text = message.text;
+    const key = `${message.text}\n${(message.wiki || []).join()}`;
+    if (item.dataset.text !== key) {
+      item.dataset.text = key;
       item.textContent = message.text;
       if (message.link) {
         const button = document.createElement("button");
@@ -52,6 +54,14 @@ const drawMessages = () => {
         button.dataset.link = message.link;
         button.textContent = message.linkText;
         item.append(document.createElement("br"), button);
+      }
+      if (message.wiki) {
+        const from = Object.assign(document.createElement("button"), { type: "button", className: "text-button from-wiki", textContent: `참고한 위키: ${message.wiki.join(", ")}` });
+        from.addEventListener("click", () => {
+          pastKind = "wiki";
+          openPast(true);
+        });
+        item.append(document.createElement("br"), from);
       }
     }
   });
@@ -187,6 +197,13 @@ const drawPhone = () => {
 };
 
 const drawSettings = () => {
+  $("#remember").checked = state.settings.remember;
+  setText("memoryCount", `지난 대화 ${state.memory.turns}개 · 위키 ${state.memory.pages}쪽`);
+  setText("memoryMessage", state.memory.tidying ? "정리하고 있어요…" : state.memory.message);
+  $("#wiki-tidy").disabled = state.memory.tidying;
+  toggle($("#past-talk"), pastKind === "talk");
+  toggle($("#past-wiki"), pastKind === "wiki");
+  $$("[data-past]").forEach((button) => button.setAttribute("aria-checked", String(button.dataset.past === pastKind)));
   drawPhone();
   drawLogins();
   drawFamily();
@@ -259,7 +276,8 @@ const draw = () => {
   toggle($("#sheet"), sheet);
   $("#sheet").classList.toggle("only-ask", asking && !open);
   toggle($("#settings"), showSettings && !asking);
-  toggle($("#chat"), !showSettings || asking);
+  toggle($("#past"), showPast && !asking);
+  toggle($("#chat"), !(showSettings || showPast) || asking);
   const starting = !connected && !state.messages.length;
   toggle($("#start"), starting && state.settings.ai === "chatgpt");
   toggle($("#start-claude"), starting && state.settings.ai === "claude");
@@ -353,8 +371,9 @@ window.mallo.on("speak", (text) => window.voice.speak(text));
 window.mallo.on("state", (next) => {
   const before = state;
   state = next;
+  if (showPast && before && (before.memory.turns !== next.memory.turns || before.memory.pages !== next.memory.pages || before.memory.tidying !== next.memory.tidying)) loadPast();
   // 일이 시작되면 시트를 접어 화면과 커서가 보이게 하고, 끝나면 답을 펴서 보여 준다
-  if (before && !showSettings) {
+  if (before && !showSettings && !showPast) {
     const last = next.messages[next.messages.length - 1];
     const was = before.messages[before.messages.length - 1];
     if (!before.busy && next.busy) open = false;
@@ -390,12 +409,13 @@ const wake = () => {
 const shrink = () => {
   open = false;
   showSettings = false;
+  showPast = false;
   small = true;
   draw();
 };
 window.addEventListener("blur", () => {
   // 답을 펴 둔 채 다른 창을 누르면 접는다. 설정은 브라우저에 다녀올 일이 많아 그대로 둔다
-  if (!showSettings && state && state[state.settings.ai].connected && !state.ask) open = false;
+  if (!showSettings && !showPast && state && state[state.settings.ai].connected && !state.ask) open = false;
   rest();
   draw();
 });
@@ -465,12 +485,188 @@ $("#orb").addEventListener("click", () => {
 // ── 누르기 ──
 const openSettings = (open) => {
   showSettings = open;
+  if (open) showPast = false;
   if (open) {
     call("refresh-apps");
     loadMicrophones();
   }
   draw();
 };
+
+// ── 지난 대화와 위키 ──
+let pastKind = "talk";
+let pastLast = null;
+let pastTurn = 0;
+const textButton = (text, name = "text-button") => Object.assign(document.createElement("button"), { type: "button", className: name, textContent: text });
+const DAY = { month: "long", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false };
+const loadTalk = async (more = false) => {
+  const turn = (pastTurn += 1);
+  const query = $("#past-query").value.trim();
+  const found = await call("past", { query, before: more ? pastLast : 0 });
+  if (turn !== pastTurn) return;
+  const rows = found.turns.map(({ id, at, user, ai, files = [] }) => {
+    const row = document.createElement("li");
+    const head = document.createElement("p");
+    head.className = "row";
+    const when = Object.assign(document.createElement("time"), { textContent: new Date(at).toLocaleString("ko-KR", DAY) });
+    const remove = textButton("지우기");
+    remove.setAttribute("aria-label", `${when.textContent} 대화 지우기`);
+    remove.addEventListener("click", async () => {
+      await call("past-remove", id);
+      row.remove();
+      if (!$("#past-list").children.length) loadTalk();
+    });
+    head.append(when, remove);
+    row.append(head, Object.assign(document.createElement("p"), { className: "said", textContent: user }), Object.assign(document.createElement("p"), { className: "done", textContent: ai }));
+    for (const file of files) row.append(Object.assign(document.createElement("p"), { className: "hint", textContent: file }));
+    return row;
+  });
+  if (more) $("#past-list").append(...rows);
+  else $("#past-list").replaceChildren(...rows);
+  if (found.turns.length) pastLast = found.turns[found.turns.length - 1].id;
+  const none = !$("#past-list").children.length;
+  $("#past-none").textContent = query ? "찾는 대화가 없어요." : "아직 지난 대화가 없어요.";
+  toggle($("#past-none"), none);
+  toggle($("#past-more"), found.more);
+  toggle($("#past-clear-row"), !none || !!query);
+};
+const goPage = (title) => [...$("#wiki-list").children].find((row) => row.dataset.page === title)?.scrollIntoView({ block: "start" });
+/** 글 속의 [[쪽 이름]]은 누르면 그 쪽으로 간다 */
+const linked = (text, titles) =>
+  text.split(/(\[\[[^\]]+\]\])/).map((part) => {
+    const name = /^\[\[([^\]|#]+)/.exec(part)?.[1].trim();
+    if (!name) return part;
+    if (!titles.includes(name)) return name;
+    const button = textButton(name);
+    button.addEventListener("click", () => goPage(name));
+    return button;
+  });
+/** 쪽은 점, 글 속의 [[쪽 이름]]은 선. 많이 이어진 쪽을 가운데에 둔다. 적힌 것만 그린다 */
+const drawMap = (pages) => {
+  const map = $("#wiki-map");
+  map.toggleAttribute("hidden", pages.length < 2); // SVG에는 hidden 값이 없다
+  if (pages.length < 2) return;
+  const make = (name, values, text) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [key, value] of Object.entries(values)) node.setAttribute(key, value);
+    if (text) node.textContent = text;
+    return node;
+  };
+  const at = new Map(pages.map(({ title }, index) => [title, index]));
+  const lines = new Map();
+  pages.forEach(({ text }, from) => {
+    for (const [, name] of text.matchAll(/\[\[([^\]|#]+)/g)) {
+      const to = at.get(name.trim());
+      if (to !== undefined && to !== from) lines.set([from, to].sort((a, b) => a - b).join(), [from, to]);
+    }
+  });
+  const ties = pages.map((page, index) => [...lines.values()].filter((line) => line.includes(index)).length);
+  const order = pages.map((page, index) => index).sort((a, b) => ties[b] - ties[a] || pages[b].text.length - pages[a].text.length);
+  // 이어진 쪽끼리 옆에 놓이게 선을 따라가며 차례를 정한다
+  const walk = [];
+  const visit = (page) => {
+    if (walk.includes(page)) return;
+    walk.push(page);
+    for (const line of lines.values()) if (line.includes(page)) visit(line[0] === page ? line[1] : line[0]);
+  };
+  order.forEach(visit);
+  const rings = [1, 7, 14, 38];
+  const places = [];
+  let done = 0;
+  rings.forEach((room, ring) => {
+    const here = order.slice(done, done + room).sort((a, b) => walk.indexOf(a) - walk.indexOf(b));
+    done += room;
+    here.forEach((page, index) => {
+      const angle = (index / here.length) * Math.PI * 2 - Math.PI / 2 + ring * 0.4;
+      places[page] = [200 + Math.cos(angle) * ring * (pages.length > 8 ? 56 : 120), 122 + Math.sin(angle) * ring * (pages.length > 8 ? 36 : 78)];
+    });
+  });
+  const named = new Set(order.slice(0, 12));
+  map.replaceChildren(
+    ...[...lines.values()].map(([a, b]) => make("line", { x1: places[a][0], y1: places[a][1], x2: places[b][0], y2: places[b][1] })),
+    ...pages.map(({ title, text }, index) => {
+      const [x, y] = places[index];
+      const size = 6 + Math.min(8, text.length / 180);
+      const dot = make("g", { tabindex: "0", role: "button", "aria-label": `${title} 보기` });
+      dot.append(make("title", {}, title), make("circle", { cx: x, cy: y, r: size }));
+      if (named.has(index)) dot.append(make("text", { x, y: y + size + 14 }, title.length > 10 ? `${title.slice(0, 9)}…` : title));
+      dot.addEventListener("click", () => goPage(title));
+      dot.addEventListener("keydown", (event) => event.key === "Enter" && goPage(title));
+      return dot;
+    }),
+  );
+};
+const loadWiki = async () => {
+  const pages = await call("wiki");
+  drawMap(pages);
+  $("#wiki-list").replaceChildren(...pages.map(({ title, text }) => {
+    const row = document.createElement("li");
+    const head = document.createElement("p");
+    head.className = "row";
+    const buttons = document.createElement("span");
+    const edit = textButton("고치기");
+    const remove = textButton("지우기");
+    edit.setAttribute("aria-label", `${title} 고치기`);
+    remove.setAttribute("aria-label", `${title} 지우기`);
+    edit.addEventListener("click", () => call("wiki-open", title));
+    remove.addEventListener("click", async () => {
+      await call("wiki-remove", title);
+      loadWiki();
+    });
+    buttons.append(edit, remove);
+    head.append(Object.assign(document.createElement("b"), { textContent: title }), buttons);
+    row.dataset.page = title;
+    const body = Object.assign(document.createElement("p"), { className: "done" });
+    body.append(...linked(text.trim(), pages.map((page) => page.title)));
+    row.append(head, body);
+    return row;
+  }));
+  toggle($("#wiki-none"), !pages.length);
+  toggle($("#wiki-clear-row"), pages.length > 0);
+};
+const loadPast = () => (pastKind === "wiki" ? loadWiki() : loadTalk());
+const openPast = (value) => {
+  showPast = value;
+  if (value) {
+    showSettings = false;
+    loadPast();
+  }
+  draw();
+};
+$("#open-past").addEventListener("click", () => openPast(!showPast));
+$("#see-past").addEventListener("click", () => openPast(true));
+$("#close-past").addEventListener("click", () => openPast(false));
+$("#past-query").addEventListener("input", () => loadTalk());
+$("#past-more").addEventListener("click", () => loadTalk(true));
+$("#wiki-tidy").addEventListener("click", () => call("wiki-tidy"));
+$("#remember").addEventListener("change", (event) => call("settings", { remember: event.target.checked }));
+for (const button of $$("[data-past]")) button.addEventListener("click", () => {
+  pastKind = button.dataset.past;
+  loadPast();
+  draw();
+});
+// 한꺼번에 지우는 것은 한 번 더 눌러야 한다
+for (const button of $$("[data-sure]")) {
+  const name = button.textContent;
+  let sure = null;
+  const calm = () => {
+    clearTimeout(sure);
+    sure = null;
+    button.textContent = name;
+  };
+  button.addEventListener("click", async () => {
+    if (!sure) {
+      button.textContent = "한 번 더 누르면 모두 지워요";
+      sure = setTimeout(calm, 4000);
+      return;
+    }
+    calm();
+    await call(button.dataset.sure);
+    loadPast();
+  });
+}
+// 편집기에서 고치고 돌아오면 고친 글을 보여 준다
+window.addEventListener("focus", () => showPast && loadPast());
 $("#composer").addEventListener("submit", (event) => {
   event.preventDefault();
   if (state.listening) {

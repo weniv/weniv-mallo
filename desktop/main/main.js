@@ -30,6 +30,7 @@ const { createDesk } = require("./desk");
 const { createHand } = require("./hand");
 const { loadHints } = require("./hints");
 const { createLogins } = require("./logins");
+const { createHistory, createWiki, tidyWiki, TIDY_EVERY } = require("./memory");
 const net = require("./net");
 const { createPhone } = require("./phone");
 const { createLog, createSecrets, createSettings } = require("./store");
@@ -61,6 +62,9 @@ function start() {
   const secrets = createSecrets(path.join(USER_DATA, "secrets.bin"), safeStorage);
   const logins = createLogins({ file: path.join(USER_DATA, "logins.bin"), safeStorage });
   const log = createLog(path.join(USER_DATA, "logs"), () => settings.get("keepLogDays"));
+  // 기억은 문서 폴더가 아니라 여기에 둔다 (문서 폴더는 OneDrive로 올라가는 컴퓨터가 많다)
+  const past = createHistory({ file: path.join(USER_DATA, "history.bin"), safeStorage });
+  const wiki = createWiki({ folder: path.join(USER_DATA, "wiki") });
   const hints = () => loadHints([path.join(ROOT, "hints"), path.join(USER_DATA, "hints")]);
 
   // ── 귀·손 ──
@@ -117,6 +121,7 @@ function start() {
     hotkeyOk: true,
     sttReady: stt.ready(),
     settings: settings.all(),
+    memory: { turns: past.count(), pages: wiki.count(), tidying: false, message: "" },
     side: "up",
     flip: false,
     autoStart: false,
@@ -235,7 +240,12 @@ function start() {
     return list.toLowerCase().includes(`"${path.basename(file).toLowerCase()}"`) ? { problem: await shell.openPath(file) } : null;
   };
 
-  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), writeClipboard: (text) => (text ? clipboard.writeText(text) : clipboard.clear()), reopen, hints: hints(), logins, apps: family, ask, ownPids, waitUntilFree, onFront, onStep: setStep, onAct: (act) => {
+  let used = []; // 지금 부탁에서 AI가 읽은 위키 쪽 (답 아래에 보여 준다)
+  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), writeClipboard: (text) => (text ? clipboard.writeText(text) : clipboard.clear()), reopen, hints: hints(), logins, apps: family, wiki: { on: () => settings.get("remember"), index: wiki.index, read: (title) => {
+    const text = wiki.read(title);
+    if (text !== null && !used.includes(title)) used.push(title);
+    return text;
+  } }, ask, ownPids, waitUntilFree, onFront, onStep: setStep, onAct: (act) => {
     if (state.guest && act.label) setStep(act.label);
     return cursors.act(act);
   }, log: log.add });
@@ -252,6 +262,7 @@ function start() {
   const agent = createAgent({
     desk,
     createConversation,
+    recall: () => ({ history: past.recent({ sessionOnly: !settings.get("remember") }), index: settings.get("remember") ? wiki.index() : "" }),
     onEvent: (event) => {
       if (event.type === "thinking") {
         reply = null;
@@ -271,6 +282,63 @@ function start() {
       }
     },
   });
+
+  // ── 기억 ──
+  const refreshMemory = (message) => {
+    Object.assign(state.memory, { turns: past.count(), pages: wiki.count() }, message === undefined ? {} : { message });
+    push();
+  };
+  const remember = (user, ai) => {
+    try {
+      past.add({ user, ai, files: family.takeFresh() }, { save: settings.get("remember") });
+      if (settings.get("remember") && !settings.get("told")) {
+        settings.set({ told: true });
+        say("note", "부탁과 답은 이 컴퓨터에 기억해 두고 다음 부탁 때 참고해요. 위의 시계 단추에서 보고 지울 수 있고, 설정에서 끌 수 있어요.");
+      }
+      refreshMemory();
+      planTidy(/기억해|기억 해|잊지 마/.test(user));
+    } catch (error) {
+      log.add({ type: "memory-error", message: error.code || "ERROR" });
+    }
+  };
+  let tidying = null;
+  let tidyTimer = null;
+  const tidy = async ({ force = false } = {}) => {
+    const turns = past.after(settings.get("tidied")).slice(0, 60);
+    if (tidying || !settings.get("remember")) return;
+    if (!turns.length) {
+      if (force) refreshMemory("새로 정리할 대화가 없어요.");
+      return;
+    }
+    if (!(settings.get("ai") === "claude" ? state.claude : state.chatgpt).connected) {
+      if (force) refreshMemory("먼저 AI를 연결해 주세요.");
+      return;
+    }
+    const stopTidy = new AbortController();
+    tidying = stopTidy;
+    state.memory.tidying = true;
+    refreshMemory("");
+    try {
+      const pages = await tidyWiki({ wiki, turns, createConversation, signal: stopTidy.signal });
+      settings.set({ tidied: turns[turns.length - 1].id });
+      state.settings = settings.all();
+      state.memory.message = pages.length ? `정리했어요: ${pages.join(", ")}` : "새로 적을 것이 없었어요.";
+      log.add({ type: "tidy", turns: turns.length, pages: pages.length });
+    } catch (error) {
+      state.memory.message = stopTidy.signal.aborted ? "" : `정리하지 못했어요: ${error.message}`;
+      log.add({ type: "tidy-failed", code: error.code || "ERROR" });
+    } finally {
+      tidying = null;
+      state.memory.tidying = false;
+      refreshMemory();
+    }
+  };
+  /** 부탁이 쌓이면 쉬는 동안 정리한다. 기억해 달라고 했으면 곧 한다 */
+  const planTidy = (soon) => {
+    clearTimeout(tidyTimer);
+    if (!settings.get("remember") || (!soon && past.after(settings.get("tidied")).length < TIDY_EVERY)) return;
+    tidyTimer = setTimeout(() => (state.busy || state.guest ? planTidy(soon) : void tidy()), soon ? 20_000 : 120_000);
+  };
 
   let stopper = null;
   const stop = () => {
@@ -304,10 +372,15 @@ function start() {
     // 휴대폰에서 부탁한 일도 이 컴퓨터 앞에 있는 사람이 보고 멈출 수 있어야 한다
     if (byPhone) showPanel({ focus: false });
     push();
+    family.takeFresh();
+    used = [];
     log.add({ type: "request", length: text.length, ai: settings.get("ai"), phone: byPhone });
     try {
       const result = await agent.run(text, stopper.signal);
+      const answer = state.messages.findLast((message) => message.role === "ai");
+      if (answer && used.length) answer.wiki = [...used];
       if (settings.get("speak")) panel?.webContents.send("speak", result.text);
+      remember(text, plain(result.text));
       log.add({ type: "done", steps: result.steps });
     } catch (error) {
       if (stopper.signal.aborted || error.code === "STOPPED") say("note", "멈췄어요.");
@@ -315,6 +388,7 @@ function start() {
         say("error", error.message, error.manageUrl ? { link: "usage", linkText: "사용량 관리" } : {});
         if (error.code === "SIGNED_OUT") refreshAccounts();
       }
+      remember(text, stopper.signal.aborted || error.code === "STOPPED" ? "(사용자가 중간에 멈췄다)" : "(문제가 생겨 끝내지 못했다)");
       log.add(stopper.signal.aborted ? { type: "stopped" } : { type: "failed", code: error.code || "ERROR" });
     } finally {
       reply = null;
@@ -338,7 +412,7 @@ function start() {
   };
   const newChat = () => {
     if (state.busy) return;
-    agent.newConversation();
+    past.begin();
     state.messages = [];
     push();
   };
@@ -683,8 +757,11 @@ function start() {
     const before = settings.all();
     settings.set(changes || {});
     if (before.hotkey !== settings.get("hotkey")) applyHotkey();
-    // AI나 모델을 바꾸면 이어 온 대화는 새 AI가 읽을 수 없다
-    if (["ai", "chatgptModel", "claudeModel"].some((key) => before[key] !== settings.get(key))) agent.newConversation();
+    if (before.remember && !settings.get("remember")) {
+      tidying?.abort();
+      clearTimeout(tidyTimer);
+      past.begin();
+    }
     if (before.phoneAwake !== settings.get("phoneAwake")) applyAwake();
     state.settings = settings.all();
     push();
@@ -721,7 +798,6 @@ function start() {
   on("chatgpt-cancel", () => chatgptAuth.cancel());
   on("chatgpt-disconnect", async () => {
     const { revoked } = await chatgptAuth.signOut();
-    agent.newConversation();
     state.chatgpt.models = [];
     state.chatgpt.error = revoked ? "" : "이 컴퓨터에서는 지웠지만 ChatGPT에는 알리지 못했어요. ChatGPT 설정의 보안에서 weniv mallo 연결을 끊어 주세요.";
     refreshAccounts();
@@ -749,7 +825,6 @@ function start() {
         state.claude.error = error.message;
       }
     }
-    agent.newConversation();
     state.settings = settings.all();
     refreshAccounts();
     push();
@@ -818,6 +893,30 @@ function start() {
     shell.openPath(log.folder);
   });
   on("clear-logs", () => log.clear());
+  // 지난 대화와 위키
+  on("past", (options = {}) => past.list({ query: String(options.query || "").slice(0, 100), before: Number(options.before) || Infinity }));
+  on("past-remove", (id) => {
+    past.remove(Number(id));
+    refreshMemory();
+  });
+  on("past-clear", () => {
+    tidying?.abort();
+    past.clear();
+    refreshMemory();
+  });
+  on("wiki", () => wiki.list());
+  on("wiki-open", (title) => shell.openPath(title ? wiki.fileOf(String(title)) : (fs.mkdirSync(wiki.folder, { recursive: true }), wiki.folder)));
+  // 사용자가 직접 고쳤을 수 있는 글이라 휴지통으로 보낸다
+  on("wiki-remove", async (title) => {
+    await shell.trashItem(wiki.fileOf(String(title))).catch(() => {});
+    refreshMemory("");
+  });
+  on("wiki-clear", async () => {
+    tidying?.abort();
+    if (fs.existsSync(wiki.folder)) await shell.trashItem(wiki.folder).catch((error) => refreshMemory(`지우지 못했어요: ${error.message}`));
+    refreshMemory();
+  });
+  on("wiki-tidy", () => tidy({ force: true }));
   on("open-hints", () => {
     const folder = path.join(USER_DATA, "hints");
     fs.mkdirSync(folder, { recursive: true });

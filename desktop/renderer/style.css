@@ -623,6 +623,7 @@ kbd {
 }
 select,
 input[type="text"],
+input[type="search"],
 input[type="password"] {
   height: 32px;
   min-width: 0;
@@ -635,6 +636,7 @@ select {
   max-width: 220px;
 }
 input[type="text"],
+input[type="search"],
 input[type="password"] {
   flex: 1;
   user-select: text;
@@ -769,5 +771,78 @@ input[type="checkbox"] {
   display: block;
   color: var(--grayLv3A11y);
   content: "휴대폰에서";
+  font-size: 12px;
+}
+
+/* 지난 대화와 위키 */
+#past-query {
+  width: 100%;
+}
+.past-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.past-list li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0;
+  border-top: 1px solid var(--grayLv2);
+}
+.past-list time {
+  color: var(--grayLv4);
+  font-size: 12px;
+}
+.past-list .said,
+.past-list .done {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.past-list .said {
+  font-weight: 500;
+}
+.past-list .done {
+  color: var(--grayLv4);
+  font-size: 13px;
+}
+.past-list .done .text-button {
+  height: auto;
+  padding: 0;
+  font-size: inherit;
+}
+.past-list .hint {
+  overflow-wrap: anywhere;
+}
+.wiki-map {
+  width: 100%;
+  border: 1px solid var(--grayLv2);
+  border-radius: 12px;
+}
+.wiki-map line {
+  stroke: var(--grayLv3A11y);
+  stroke-width: 1.2;
+}
+.wiki-map circle {
+  fill: var(--primary);
+}
+.wiki-map text {
+  fill: currentColor;
+  stroke: var(--solid);
+  stroke-width: 4;
+  paint-order: stroke;
+  font-size: 12px;
+  text-anchor: middle;
+}
+.wiki-map g {
+  cursor: pointer;
+}
+.wiki-map g:focus-visible circle {
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.from-wiki {
+  margin-top: 4px;
   font-size: 12px;
 }

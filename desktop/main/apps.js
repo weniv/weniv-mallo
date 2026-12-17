@@ -148,6 +148,7 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
   const open = new Map();
   /** 이번에 켠 동안 mallo가 새로 만든 파일. 덮어쓸 원래 내용이 없으니 저장할 때 묻지 않는다 */
   const made = new Set();
+  let fresh = []; // 지금 부탁에서 새로 만든 파일 (대화에 함께 적어 둔다)
   const keyOf = (file) => (path.isAbsolute(String(file || "")) ? path.normalize(String(file)).toLowerCase() : "");
   /** "tab:번호"로 부른 문서가 지금 어느 파일인지 앱에 묻는다. 앱을 다시 켜면 같은 번호가 다른 문서일 수 있어 외워 두지 않는다 */
   const fileOf = async (name, entry, target, signal) => {
@@ -308,7 +309,10 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
       const words = content.filter((item) => item.type === "text").map((item) => item.text).join("\n");
       // 앱의 만들기 도구는 있는 파일에 덮어쓰지 않는다. 답의 첫 줄에 새로 만든 파일의 자리가 있다
       const created = /^create_/.test(toolName) && !result.isError && /^[^\n]*만들었어요: ([a-z]:\\[^\n]+?)(?: \(시트 \d+개\))?\s*(?:\n|$)/i.exec(words)?.[1];
-      if (created) made.add(keyOf(created));
+      if (created) {
+        made.add(keyOf(created));
+        fresh.push(created);
+      }
       const dressed = created && APPS[app].dress && design !== false ? await clothe(app, entry, created, signal) : "";
       return {
         text: `${words || (pictures.length ? "그림을 받았어요." : "했어요.")}${pictures.length > 1 ? `\n(그림 ${pictures.length}장 중 첫 장만 보여요. 한 장씩 부르세요.)` : ""}${dressed}`,
@@ -326,6 +330,12 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
     titleOf: (app, tool) => {
       const found = open.get(app)?.tools?.find((item) => item.name === tool);
       return clip((found?.title || found?.annotations?.title || "").replace(/\s*\(.*\)$/, ""), 16);
+    },
+    /** 지금 부탁에서 새로 만든 파일을 꺼내 간다 */
+    takeFresh() {
+      const files = fresh;
+      fresh = [];
+      return files;
     },
     close() {
       for (const { link } of open.values()) link.kill();

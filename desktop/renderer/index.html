@@ -11,7 +11,8 @@
     <section id="sheet" class="sheet" aria-label="weniv mallo" hidden>
     <header class="bar">
       <h1 class="bar-title">weniv mallo</h1>
-      <button class="icon-button" id="new-chat" type="button" aria-label="새 대화" title="새 대화"><svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" /></svg></button>
+      <button class="icon-button" id="new-chat" type="button" aria-label="새 대화" title="새 대화 (화면을 비워요)"><svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" /></svg></button>
+      <button class="icon-button" id="open-past" type="button" aria-label="지난 대화" title="지난 대화"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" /><path d="M10 6v4.2l2.8 1.8" /></svg></button>
       <button class="icon-button" id="open-settings" type="button" aria-label="설정" title="설정"><svg viewBox="0 0 20 20"><path d="M3 6h7M14 6h3M3 14h3M10 14h7" /><circle cx="12" cy="6" r="2" /><circle cx="8" cy="14" r="2" /></svg></button>
       <button class="icon-button" id="fold" type="button" aria-label="최소화" title="최소화"><svg viewBox="0 0 20 20"><path d="M5 8l5 5 5-5" /></svg></button>
       <button class="icon-button" id="hide" type="button" aria-label="숨기기" title="숨기기 (알림 영역에서 다시 열어요)"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15" /></svg></button>
@@ -68,6 +69,32 @@
         </div>
       </section>
       <p id="plan" class="plan"></p>
+    </main>
+
+    <main id="past" class="page settings past" hidden>
+      <button class="text-button back" id="close-past" type="button">← 돌아가기</button>
+      <div class="choice" role="radiogroup" aria-label="볼 것">
+        <button type="button" role="radio" data-past="talk">지난 대화</button>
+        <button type="button" role="radio" data-past="wiki">위키</button>
+      </div>
+      <section id="past-talk">
+        <input id="past-query" type="search" autocomplete="off" spellcheck="false" placeholder="대화에서 찾기" aria-label="대화에서 찾기" />
+        <p class="hint">최근 50개는 부탁할 때마다 AI가 함께 봐요. 암호화해 이 컴퓨터에만 둬요.</p>
+        <ol id="past-list" class="past-list"></ol>
+        <p class="hint" id="past-none" hidden></p>
+        <p class="card-buttons"><button class="text-button" id="past-more" type="button" hidden>더 보기</button></p>
+        <p class="row" id="past-clear-row"><span>지난 대화 모두</span><button class="text-button" data-sure="past-clear" type="button">지우기</button></p>
+      </section>
+      <section id="past-wiki" hidden>
+        <p class="hint">지난 대화에서 앞으로도 쓸 내용만 골라 AI가 주제별로 적어 둬요. 마크다운 파일이라 열어서 고칠 수 있고, 고친 내용은 다음 부탁부터 따라요.</p>
+        <svg id="wiki-map" class="wiki-map" viewBox="0 0 400 260" role="group" aria-label="위키 지도" hidden></svg>
+        <ul id="wiki-list" class="past-list"></ul>
+        <p class="hint" id="wiki-none" hidden>아직 적어 둔 것이 없어요. 대화가 10개쯤 쌓이거나 "기억해 줘"라고 하면 정리해요.</p>
+        <p class="hint" data-text="memoryMessage" aria-live="polite"></p>
+        <p class="row"><span>새 대화 정리하기</span><button class="text-button" id="wiki-tidy" type="button">지금 하기</button></p>
+        <p class="row"><span>위키 폴더</span><button class="text-button" data-call="wiki-open" type="button">열기</button></p>
+        <p class="row" id="wiki-clear-row"><span>위키 모두</span><button class="text-button" data-sure="wiki-clear" type="button">휴지통으로</button></p>
+      </section>
     </main>
 
     <main id="settings" class="page settings" hidden>
@@ -160,6 +187,13 @@
       </section>
 
       <section>
+        <h2>기억</h2>
+        <label class="row">지난 대화를 기억하기<input id="remember" type="checkbox" /></label>
+        <p class="hint">부탁과 답을 이 컴퓨터에 두고, 부탁할 때 최근 50개와 위키를 지금 고른 AI가 함께 봐요. 일하며 읽은 화면은 남기지 않아요. 끄면 켜 둔 동안의 대화만 이어져요.</p>
+        <p class="row"><span data-text="memoryCount"></span><button class="text-button" id="see-past" type="button">보기</button></p>
+      </section>
+
+      <section>
         <h2>말하기</h2>
         <label class="row">단축키<select id="hotkey"></select></label>
         <p class="hint error" id="hotkey-error" hidden>다른 프로그램이 이 단축키를 쓰고 있어요. 다른 것을 골라 주세요.</p>
@@ -183,7 +217,7 @@
 
       <section>
         <h2>내 데이터</h2>
-        <p class="hint">설정·열쇠·로그인 정보·기록은 이 컴퓨터에만 있어요. 밖으로 보내는 곳은 고른 AI뿐이에요. 부탁한 말과, 그 일에 필요한 창·파일의 글과 그림이 AI로 가요. 위니브 앱을 설치할 때만 GitHub에서 설치 파일을 받고, 휴대폰에서 쓰기를 켰을 때만 암호화한 말이 위니브 서버를 지나가요.</p>
+        <p class="hint">설정·열쇠·로그인 정보·지난 대화·기록은 이 컴퓨터에만 있어요. 밖으로 보내는 곳은 고른 AI뿐이에요. 부탁한 말과 지난 대화 최근 50개, 위키, 그 일에 필요한 창·파일의 글과 그림이 AI로 가요. 위니브 앱을 설치할 때만 GitHub에서 설치 파일을 받고, 휴대폰에서 쓰기를 켰을 때만 암호화한 말이 위니브 서버를 지나가요.</p>
         <details id="traffic">
           <summary>켠 뒤로 밖에 보낸 곳 보기</summary>
           <ol></ol>

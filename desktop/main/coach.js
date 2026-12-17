@@ -58,7 +58,7 @@ const SENT = /보냈(어|습|다|고|네)|보내 ?(드렸|뒀|두었)|답(변을
 /** "김대리가 견적서를 보냈어요"는 남이 한 일이다 */
 const OTHERS = /(님|씨|대리|과장|차장|부장|팀장|대표|선생)[이가]\s/;
 const saidSent = (text) => text.split(/\n+|(?<=[.!?~])\s+/).some((line) => SENT.test(line) && !OTHERS.test(line));
-const DID = /(켰|껐|바꿨|줄였|높였|낮췄|적었|넣었|만들었|저장했|지웠|열었|작성했|정리했|첨부했|등록했)(어|습)|(적어|넣어|만들어|저장해|작성해|정리해|첨부해|등록해|열어|켜|꺼|바꿔|줄여|높여|낮춰|올려|내려) ?(드렸|뒀|두었)/;
+const DID = /(켰|껐|바꿨|줄였|높였|낮췄|적었|넣었|만들었|저장했|지웠|열었|작성했|정리했|첨부했|등록했|추가했)(어|습)|(추가해|적어|넣어|만들어|저장해|작성해|정리해|첨부해|등록해|열어|켜|꺼|바꿔|줄여|높여|낮춰|올려|내려) ?(드렸|뒀|두었)/;
 const NOTHING = "이 부탁에서 실제로 움직인 일이 없다. 하지 않은 일을 했다고 말하지 않는다. 지금 list_windows부터 불러서 실제로 한다. 답 안에 글로 써 주는 것이 전부인 부탁이면 그 글을 그대로 다시 답한다.";
 const UNSENT = "이 부탁에서 무엇을 보낸 기록이 앱에 없다. look으로 그 창을 확인해서, 이미 나갔으면 그대로 말하고, 안 나갔으면 지금 보내거나 보내지 못했다고 말한다.";
 /** 보내 달라고 했는데 창만 보고 끝낸 답. 되묻거나 못 한 까닭을 말한 것은 아니다 */
@@ -99,7 +99,7 @@ const createCoach = (request, said = request) => {
       const end = last(text);
       if (!acts && REMIND.test(request) && VOW.test(text) && !/(기능이|수 ?(가 |는 )?) ?없/.test(text)) return retry(NO_CLOCK);
       if (gap && again < 2 && steps <= 12) return retry(`아직 ${gap}`);
-      if (said.length < 20 && said !== request && AGREED.test(said) && /까요\s*\?/.test(end) && !DID.test(text)) return retry(GO_AHEAD);
+      if (said.length < 20 && said !== request && AGREED.test(said) && /(까요|까|겠어요|겠습니까|실래요)\s*\?/.test(end) && (!DID.test(text) || (left === 0 && /보내|전송/.test(end)))) return retry(GO_AHEAD);
       if (steps <= 3 && short && MAY_I.test(end) && !WHICH.test(text) && !MORE.test(end)) return retry(GO);
       // 검색이나 페이지를 열어만 놓고 "확인해 보세요"라고 하는 답
       if (opened && !looked && !isOrder(request) && /\?|어때|뭐|몇|얼마|언제|알려/.test(request)) return retry(READ);

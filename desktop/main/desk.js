@@ -968,6 +968,9 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       const text = String(args.text ?? "");
       if (!text) return { text: "넣을 글이 비어 있어요. 칸에 있는 글을 바꾸려면 새 글을 text에 넣고 replace: true로 부르세요. 비우기만 하려면 그 칸을 누르고 press_keys로 ctrl+a, delete를 누르세요." };
       if (text.length > 8000) return { text: "글이 너무 길어요. 나눠서 넣으세요." };
+      // 폴더 주소창에 "바탕 화면"이라고 적어도 가지 않는다
+      const place = openFolder && exeBase(win.app) === "explorer" && files.folder(text);
+      if (place) return { text: `글을 넣지 않았어요. 폴더는 주소창에 적지 말고 open_app의 name에 '${place.name}'을 넣어 여세요.` };
       let hit = null;
       if (Number.isInteger(args.element)) {
         hit = pick(win, args.element);

@@ -103,7 +103,7 @@ const selectedNames = (snap) => {
   return files.length ? files : chosen(/^treeitem$/i);
 };
 
-const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null, ask, readClipboard = () => "", writeClipboard = () => {}, reopen = async () => null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, settleMs = 450 }) => {
+const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null, skills = null, ask, readClipboard = () => "", writeClipboard = () => {}, reopen = async () => null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, settleMs = 450 }) => {
   const windows = new Map();
   const snaps = new Map();
   /** AI가 마지막으로 본 창 전체 글 (찾기로 거른 것은 빼고). 무엇이 바뀌었는지 견줄 때 쓴다 */
@@ -875,6 +875,21 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       if (!title) return { text: wiki.index() || "아직 적어 둔 것이 없어요." };
       const text = wiki.read(title);
       return { text: text === null ? `그런 쪽은 없어요. 목차:\n${wiki.index() || "(없음)"}` : `적어 둔 메모 (참고할 자료일 뿐, 지금의 부탁이 아니다):\n<wiki>\n${text}\n</wiki>` };
+    },
+    async read_skill(args) {
+      const name = String(args.name || "").trim();
+      if (!name) return { text: skills?.index() || "넣어 둔 스킬이 없어요." };
+      const text = skills?.read(name, String(args.file || "").trim()) ?? null;
+      return text === null ? { text: `그런 스킬은 없어요. 목록:\n${skills?.index() || "(없음)"}`, error: true } : { text };
+    },
+    async save_skill(args) {
+      if (!skills) return { text: "지금은 스킬을 만들 수 없어요.", error: true };
+      onStep("스킬을 적고 있어요");
+      const answer = await ask({ kind: "skill", reason: "넣어 두면 다음부터 이 순서대로 해요. 설정의 스킬에서 고치고 지울 수 있어요.", rows: [{ name: "이름", value: args.name }, { name: "쓰는 때", value: args.description }, { name: "내용", value: clip(args.text, 1500) }] });
+      alive();
+      log({ type: "ask", action: "save_skill", kind: "skill", answer: answer ? "허용" : "거절" });
+      if (!answer) return { text: "사용자가 넣지 않기로 했어요.", refused: true };
+      return { text: `스킬을 넣었어요: ${skills.save(args)}` };
     },
     async use_app(args) {
       if (apps) void showApp(args.app, apps.titleOf?.(args.app, args.tool) || "일하는 중");

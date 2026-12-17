@@ -8,7 +8,7 @@ const os = require("node:os");
 const { execFile } = require("node:child_process");
 const path = require("node:path");
 const fs = require("node:fs");
-const { app, BrowserWindow, Menu, Tray, clipboard, globalShortcut, ipcMain, nativeImage, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell } = require("electron");
 
 // 시험할 때 실제 설정을 건드리지 않게 다른 폴더를 쓴다
 if (process.env.MALLO_USER_DATA) app.setPath("userData", process.env.MALLO_USER_DATA);
@@ -23,6 +23,7 @@ const { startBridge } = require("./bridge");
 const { createChatGPT, USAGE_URL } = require("./ai/chatgpt");
 const { createChatGPTAuth } = require("./ai/chatgptAuth");
 const { createClaude, MODELS: CLAUDE_MODELS } = require("./ai/claude");
+const { createLocal } = require("./ai/local");
 const { createClaudeConfig, serverEntry } = require("./claudeConfig");
 const claudeCode = require("./claudeCode");
 const { createCursors } = require("./cursors");
@@ -33,6 +34,7 @@ const { createLogins } = require("./logins");
 const { createHistory, createWiki, tidyWiki, chooseJobs, TIDY_EVERY } = require("./memory");
 const net = require("./net");
 const { createPhone } = require("./phone");
+const { createSkills, skillIndex } = require("./skills");
 const { createLog, createSecrets, createSettings } = require("./store");
 const { createStt } = require("./stt");
 
@@ -45,6 +47,8 @@ const LINKS = {
   store: "https://weniversity.co.kr/store/",
   claudeKey: "https://platform.claude.com/settings/keys",
   claudeCode: "https://claude.com/claude-code",
+  ollama: "https://ollama.com/download",
+  lmstudio: "https://lmstudio.ai/download",
 };
 const HOTKEYS = ["Control+Alt+H", "Control+Alt+Space", "Control+Shift+Space", "F9"];
 const ASK_TIMEOUT = 3 * 60_000;
@@ -65,6 +69,18 @@ function start() {
   // 기억은 문서 폴더가 아니라 여기에 둔다 (문서 폴더는 OneDrive로 올라가는 컴퓨터가 많다)
   const past = createHistory({ file: path.join(USER_DATA, "history.bin"), safeStorage });
   const wiki = createWiki({ folder: path.join(USER_DATA, "wiki") });
+  const skillBox = createSkills({ folder: path.join(USER_DATA, "skills") });
+  const skillsOff = () => settings.get("skillsOff").split("\n").filter(Boolean);
+  const skills = {
+    on: () => skillBox.list().filter(({ name }) => !skillsOff().includes(name)),
+    index: () => skillIndex(skills.on(), settings.get("ai") === "local" ? 2000 : 5000),
+    read: (name, file) => (skillsOff().includes(name) ? null : skillBox.read(name, file)),
+    save: (item) => {
+      const name = skillBox.save(item);
+      refreshSkills();
+      return name;
+    },
+  };
   const hints = () => loadHints([path.join(ROOT, "hints"), path.join(USER_DATA, "hints")]);
 
   // ── 귀·손 ──
@@ -75,6 +91,7 @@ function start() {
   const chatgptAuth = createChatGPTAuth({ fetch: net.createFetch("chatgpt"), secrets, openBrowser: (url) => shell.openExternal(url) });
   const chatgpt = createChatGPT({ fetch: net.createFetch("chatgpt"), auth: chatgptAuth });
   const claude = createClaude({ fetch: net.createFetch("claude"), getKey: () => secrets.get("claudeKey") });
+  const local = createLocal({ fetch: net.createLocalFetch() });
   const claudeDesktop = createClaudeConfig({ serverName: "weniv-mallo" });
   const connectionEntry = () =>
     serverEntry({
@@ -111,6 +128,7 @@ function start() {
     welcome: false,
     chatgpt: { connected: false, email: "", planEnabled: false, signing: false, models: [], error: "" },
     claude: { connected: false, models: CLAUDE_MODELS, error: "" },
+    local: { connected: false, models: [], model: "", looking: false, error: "" },
     apps: { desktopInstalled: false, desktop: false, codeInstalled: false, code: false, message: "" },
     family: family.list(),
     familyStep: "",
@@ -123,6 +141,8 @@ function start() {
     settings: settings.all(),
     memory: { turns: past.count(), pages: wiki.count(), tidying: false, message: "" },
     jobs: [],
+    skills: [],
+    skillMessage: "",
     side: "up",
     flip: false,
     autoStart: false,
@@ -174,6 +194,29 @@ function start() {
       state.chatgpt.error = error.message;
     }
     refreshAccounts();
+    push();
+  };
+  /** 지금 고른 AI */
+  const provider = () => state[settings.get("ai")] || state.chatgpt;
+  const PROVIDER_NAMES = { chatgpt: "ChatGPT", claude: "Claude", local: "로컬 AI" };
+  /** 이 컴퓨터에 켜져 있는 AI 프로그램을 찾는다. 로컬 AI를 골랐거나 설정에서 볼 때만 찾는다 */
+  const findLocal = async () => {
+    state.local.looking = true;
+    push();
+    try {
+      const models = await local.listModels(settings.get("localUrl"));
+      const usable = models.filter((model) => model.tools);
+      const chosen = usable.find((model) => model.id === settings.get("localModel")) || usable[0];
+      Object.assign(state.local, {
+        models: models.map(({ id, name, program, tools }) => ({ id, name: `${name} (${program})`, tools })),
+        model: chosen?.id || "",
+        connected: !!chosen,
+        error: !models.length ? "켜져 있는 AI 프로그램을 찾지 못했어요." : !chosen ? "받아 둔 모델이 컴퓨터를 다루는 도구를 쓸 수 없어요. 도구(tools)를 쓰는 모델을 받아 주세요." : "",
+      });
+    } catch (error) {
+      Object.assign(state.local, { models: [], model: "", connected: false, error: error.message });
+    }
+    state.local.looking = false;
     push();
   };
   /** 고르지 않았으면 빠른 쪽(sol)의 가장 새 모델, 없으면 목록의 첫째 */
@@ -242,7 +285,7 @@ function start() {
   };
 
   let used = []; // 지금 부탁에서 AI가 읽은 위키 쪽 (답 아래에 보여 준다)
-  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), writeClipboard: (text) => (text ? clipboard.writeText(text) : clipboard.clear()), reopen, hints: hints(), logins, apps: family, wiki: { on: () => settings.get("remember"), index: wiki.index, read: (title) => {
+  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), writeClipboard: (text) => (text ? clipboard.writeText(text) : clipboard.clear()), reopen, hints: hints(), logins, apps: family, skills, wiki: { on: () => settings.get("remember"), index: wiki.index, read: (title) => {
     const text = wiki.read(title);
     if (text !== null && !used.includes(title)) used.push(title);
     return text;
@@ -253,6 +296,7 @@ function start() {
 
   const createConversation = (options) => {
     if (settings.get("ai") === "claude") return claude.createConversation({ ...options, model: () => settings.get("claudeModel") });
+    if (settings.get("ai") === "local") return local.createConversation({ ...options, model: () => state.local.model });
     return chatgpt.createConversation({ ...options, model: chatgptModel });
   };
   // 답은 꾸밈 없는 글로 보여 준다: 링크는 이름만, 별표는 뺀다
@@ -263,7 +307,7 @@ function start() {
   const agent = createAgent({
     desk,
     createConversation,
-    recall: () => ({ history: past.recent({ sessionOnly: !settings.get("remember") }), index: settings.get("remember") ? wiki.index() : "" }),
+    recall: () => ({ history: past.recent({ sessionOnly: !settings.get("remember"), ...(settings.get("ai") === "local" ? { budget: 8000 } : {}) }), index: settings.get("remember") ? wiki.index() : "", skills: skills.index() }),
     onEvent: (event) => {
       if (event.type === "thinking") {
         reply = null;
@@ -285,12 +329,18 @@ function start() {
   });
 
   // ── 기억 ──
+  const refreshSkills = (message = "") => {
+    state.skills = skillBox.list().map(({ name, description }) => ({ name, description, on: !skillsOff().includes(name) }));
+    state.skillMessage = message;
+    push();
+  };
   const refreshJobs = () => {
     state.settings = settings.all();
     const { jobsMine, jobsPicked, jobsAuto, remember: on } = state.settings;
     state.jobs = chooseJobs({ mine: jobsMine, picked: on ? jobsPicked : "", auto: jobsAuto });
   };
   refreshJobs();
+  refreshSkills();
   const refreshMemory = (message) => {
     Object.assign(state.memory, { turns: past.count(), pages: wiki.count() }, message === undefined ? {} : { message });
     push();
@@ -311,13 +361,14 @@ function start() {
   let tidying = null;
   let tidyTimer = null;
   const tidy = async ({ force = false } = {}) => {
-    const turns = past.after(settings.get("tidied")).slice(0, 60);
+    const small = settings.get("ai") === "local"; // 로컬 AI는 한 번에 읽는 길이가 짧다
+    const turns = past.after(settings.get("tidied")).slice(0, small ? 12 : 60);
     if (tidying || !settings.get("remember")) return;
     if (!turns.length) {
       if (force) refreshMemory("새로 정리할 대화가 없어요.");
       return;
     }
-    if (!(settings.get("ai") === "claude" ? state.claude : state.chatgpt).connected) {
+    if (!provider().connected) {
       if (force) refreshMemory("먼저 AI를 연결해 주세요.");
       return;
     }
@@ -326,7 +377,7 @@ function start() {
     state.memory.tidying = true;
     refreshMemory("");
     try {
-      const pages = await tidyWiki({ wiki, turns, requests: past.requests(), onJobs: (jobsPicked) => settings.set({ jobsPicked }), createConversation, signal: stopTidy.signal });
+      const pages = await tidyWiki({ wiki, turns, requests: past.requests().slice(small ? -50 : 0), onJobs: (jobsPicked) => settings.set({ jobsPicked }), createConversation, signal: stopTidy.signal });
       settings.set({ tidied: turns[turns.length - 1].id });
       refreshJobs();
       state.memory.message = pages.length ? `정리했어요: ${pages.join(", ")}` : "새로 적을 것이 없었어요.";
@@ -366,10 +417,16 @@ function start() {
       say("note", "지금 하는 일이 끝나면 다시 부탁해 주세요. 멈추려면 멈추기를 누르세요.");
       return;
     }
-    const provider = settings.get("ai") === "claude" ? state.claude : state.chatgpt;
     say("user", text, from.phone ? { phone: true, rid: from.rid } : {});
-    if (!provider.connected) {
-      say("error", settings.get("ai") === "claude" ? "설정에서 Claude API 키를 먼저 넣어 주세요." : "먼저 ChatGPT에 연결해 주세요.");
+    // 로컬 AI 프로그램은 부탁하는 사이에 켜지거나 꺼질 수 있다
+    if (settings.get("ai") === "local") {
+      state.busy = true; // 찾는 사이에 다른 부탁이 들어오지 않게
+      await findLocal();
+      state.busy = false;
+    }
+    if (!provider().connected) {
+      say("error", { claude: "설정에서 Claude API 키를 먼저 넣어 주세요.", local: "이 컴퓨터의 AI 프로그램(Ollama·LM Studio)을 먼저 켜 주세요." }[settings.get("ai")] || "먼저 ChatGPT에 연결해 주세요.");
+      push();
       return;
     }
     state.busy = true;
@@ -429,7 +486,6 @@ function start() {
     load: () => secrets.get("phone"),
     save: (value) => secrets.set("phone", value),
     view: () => {
-      const claudeChosen = settings.get("ai") === "claude";
       return {
         messages: state.messages,
         step: state.step,
@@ -438,7 +494,7 @@ function start() {
         waiting: fromPhone.map(({ rid, text }) => ({ rid, text })),
         locked,
         jobs: state.jobs.filter(Boolean),
-        ai: (claudeChosen ? state.claude : state.chatgpt).connected ? (claudeChosen ? "Claude" : "ChatGPT") : "",
+        ai: provider().connected ? PROVIDER_NAMES[settings.get("ai")] : "",
       };
     },
     act: {
@@ -770,6 +826,7 @@ function start() {
       clearTimeout(tidyTimer);
       past.begin();
     }
+    if (settings.get("ai") === "local" && ["ai", "localModel", "localUrl"].some((key) => before[key] !== settings.get(key))) void findLocal();
     if (before.phoneAwake !== settings.get("phoneAwake")) applyAwake();
     refreshJobs();
     push();
@@ -890,7 +947,9 @@ function start() {
       setStep("");
     }
   });
+  on("find-local", findLocal);
   on("refresh-apps", () => {
+    refreshSkills();
     refreshApps();
     push();
   });
@@ -925,6 +984,33 @@ function start() {
     tidying?.abort();
     if (fs.existsSync(wiki.folder)) await shell.trashItem(wiki.folder).catch((error) => refreshMemory(`지우지 못했어요: ${error.message}`));
     refreshMemory();
+  });
+  // 스킬
+  on("skill-add", async () => {
+    const { filePaths, canceled } = await dialog.showOpenDialog(panel, { title: "스킬 넣기", buttonLabel: "넣기", properties: ["openFile", "multiSelections"], filters: [{ name: "스킬 (SKILL.md, .skill, .zip)", extensions: ["md", "skill", "zip"] }] });
+    if (canceled) return;
+    const added = [];
+    let problem = "";
+    for (const file of filePaths) {
+      try {
+        added.push(...skillBox.add(file));
+      } catch (error) {
+        problem = error.message;
+      }
+    }
+    refreshSkills([added.length ? `넣었어요: ${added.join(", ")}` : "", problem].filter(Boolean).join(" "));
+  });
+  on("skill-turn", (name, value) => {
+    const off = skillsOff().filter((item) => item !== name);
+    if (value !== true) off.push(String(name));
+    settings.set({ skillsOff: off.join("\n") });
+    state.settings = settings.all();
+    refreshSkills();
+  });
+  on("skill-open", (name) => shell.openPath(name ? path.join(skillBox.homeOf(String(name)), "SKILL.md") : (fs.mkdirSync(skillBox.folder, { recursive: true }), skillBox.folder)));
+  on("skill-remove", async (name) => {
+    if (skillBox.list().some((item) => item.name === name)) await shell.trashItem(skillBox.homeOf(name)).catch(() => {});
+    refreshSkills();
   });
   on("wiki-tidy", () => tidy({ force: true }));
   on("open-hints", () => {
@@ -969,6 +1055,7 @@ function start() {
   if (!process.argv.includes("--hidden")) panel.once("ready-to-show", () => showPanel());
   hand.start().catch((error) => say("error", error.message));
   loadModels();
+  if (settings.get("ai") === "local") void findLocal();
   if (settings.get("phone")) {
     void phone.turn(true);
     applyAwake();

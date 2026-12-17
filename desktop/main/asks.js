@@ -14,6 +14,7 @@ const ASKS = {
   save: ["원래 파일에 저장할까요?", "저장하기"],
   see: ["화면 그림을 AI에게 보일까요?", "보이기"],
   install: ["앱을 설치할까요?", "설치하기"],
+  skill: ["이 스킬을 넣을까요?", "넣기"],
   unknown: ["눌러도 될까요?", "누르기"],
 };
 const CAREFUL = new Set(["delete", "pay", "grant"]);

@@ -2,6 +2,7 @@
 // 사용자가 켜거나 허락했을 때만 쓰는 길이 둘 더 있다:
 //   phone     설정에서 '휴대폰에서 쓰기'를 켰을 때, 내 휴대폰과 주고받는 잠긴 봉투를 중계 서버에 맡긴다 (phone.js)
 //   download  위니브 앱 설치를 허락했을 때, 공식 설치 파일을 GitHub에서 받기만 한다
+// 로컬 AI를 골랐을 때는 이 컴퓨터 안의 주소로만 이야기한다 (밖으로 나가지 않는다).
 // 앱의 다른 파일에서는 fetch·http·https·net.request를 쓰지 않는다 (tests/privacy.test.mjs가 확인한다).
 // 사용 정보 수집, 오류 자동 보고, 업데이트 확인, 글꼴·스크립트 내려받기가 없다.
 const HOSTS = {
@@ -32,6 +33,13 @@ const createFetch = (service, impl = globalThis.fetch) => async (input, init = {
   return response;
 };
 
+/** 이 컴퓨터 안의 AI 프로그램과 이야기한다. 다른 컴퓨터의 주소는 받지 않는다 */
+const createLocalFetch = (impl = globalThis.fetch) => async (input, init = {}) => {
+  const url = new URL(input);
+  if (url.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) throw new Error(`이 컴퓨터 안의 주소가 아니라 보내지 않았어요: ${url.host}`);
+  return impl(input, { ...init, redirect: "error" });
+};
+
 /** 설치 파일이 있는 곳. GitHub는 파일을 자기 저장 서버의 주소로 넘겨준다 */
 const RELEASES = "https://github.com/weniv/wenote-releases/releases/download/";
 const FILE_HOSTS = new Set(["release-assets.githubusercontent.com", "objects.githubusercontent.com"]);
@@ -60,4 +68,4 @@ const phoneRelay = ({ packaged, local }) => {
   return { origin: `https://${[...HOSTS.phone][0]}`, fetch: createFetch("phone") };
 };
 
-module.exports = { createFetch, download, phoneRelay, HOSTS, history };
+module.exports = { createFetch, createLocalFetch, download, phoneRelay, HOSTS, history };

@@ -655,6 +655,9 @@ input[type="checkbox"] {
   background: var(--grayLv1);
   border-radius: 10px;
 }
+.choice.three {
+  grid-template-columns: 1fr 1fr 1fr;
+}
 .choice button {
   height: 30px;
   border-radius: 7px;
@@ -845,4 +848,37 @@ input[type="checkbox"] {
 .from-wiki {
   margin-top: 4px;
   font-size: 12px;
+}
+.local-more summary {
+  font-size: 13px;
+  cursor: pointer;
+}
+.local-form {
+  margin: 8px 0;
+}
+.local-form input {
+  flex: 1;
+  min-width: 0;
+}
+.logins .skill {
+  display: flex;
+  align-items: flex-start;
+}
+.logins .skill label {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  align-items: flex-start;
+  min-width: 0;
+}
+.logins .skill span {
+  display: grid;
+  min-width: 0;
+}
+.logins .skill small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--grayLv4);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }

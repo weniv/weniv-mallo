@@ -66,14 +66,14 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
       return turn;
     },
     /** AI에게 줄 최근 대화. 늘 50개 이상(59개까지)이고, 너무 길면 오래된 것부터 뺀다 */
-    recent({ sessionOnly = false } = {}) {
+    recent({ sessionOnly = false, budget = BUDGET } = {}) {
       const list = sessionOnly ? turns.filter((turn) => turn.id > begun) : turns;
       const out = list.slice(Math.max(0, Math.floor((list.length - RECENT) / STEP) * STEP)).map(({ at, user, ai, files = [] }) => ({
         user: `(${stamp(at)}) ${clip(user, 1000)}`,
         ai: `${clip(ai, 1200) || "(답 없음)"}${files.length ? `\n(만든 파일: ${files.join(", ")})` : ""}`,
       }));
       let size = out.reduce((sum, turn) => sum + turn.user.length + turn.ai.length, 0);
-      while (size > BUDGET && out.length > 1) {
+      while (size > budget && out.length > 1) {
         const first = out.shift();
         size -= first.user.length + first.ai.length;
       }

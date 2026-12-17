@@ -351,7 +351,7 @@ const draw = () => {
   if (linked === "refused") notice = "컴퓨터가 이 휴대폰의 연결을 끊었거나 '휴대폰에서 쓰기'를 껐어요. 컴퓨터의 weniv mallo 설정을 확인해 주세요.";
   else if (linked === "parked") notice = "다른 창에서 weniv mallo를 쓰고 있어요. 여기서 쓰려면 화면을 누르세요.";
   else if (linked === "on" && !host) notice = "컴퓨터가 꺼져 있거나 weniv mallo가 꺼져 있어요. 지금 부탁하면 12시간 안에 켜졌을 때 해요.";
-  else if (view && !view.ai) notice = "컴퓨터의 weniv mallo에서 ChatGPT나 Claude에 먼저 연결해 주세요.";
+  else if (view && !view.ai) notice = "컴퓨터의 weniv mallo에서 쓸 AI를 먼저 연결해 주세요.";
   else if (view?.locked) notice = "컴퓨터 화면이 잠겨 있어요. 마우스와 키보드를 쓰는 일은 하지 못할 수 있어요.";
   $("#notice").textContent = app.problem || notice;
   show($("#notice"), !!(app.problem || notice));

@@ -106,8 +106,10 @@ test("net.js 밖에서는 인터넷 기능을 쓰지 않는다", () => {
   }
   // fetch는 net.createFetch로 만든 것을 넘겨받아서만 쓴다
   const usesFetch = [...files("desktop"), ...SHARED].filter((file) => /\bfetch\(/.test(read(file)));
-  assert.deepEqual(usesFetch.sort(), ["desktop/main/ai/chatgpt.js", "desktop/main/ai/chatgptAuth.js", "phone/public/link.js"]);
+  assert.deepEqual(usesFetch.sort(), ["desktop/main/ai/chatgpt.js", "desktop/main/ai/chatgptAuth.js", "desktop/main/ai/local.js", "phone/public/link.js"]);
   for (const file of usesFetch) assert.match(read(file), /\(\{ fetch, /, file);
+  // 로컬 AI는 이 컴퓨터 안으로만 보내는 fetch를 넘겨받는다
+  assert.match(read("desktop/main/main.js"), /createLocal\(\{ fetch: net\.createLocalFetch\(\) \}\)/);
   // http는 로그인 답을 받는 이 컴퓨터 안 자리(127.0.0.1)에만 쓴다
   const usesHttp = files("desktop").filter((file) => /require\("node:http"\)/.test(read(file)));
   assert.deepEqual(usesHttp, ["desktop/main/ai/chatgptAuth.js"]);

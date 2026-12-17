@@ -8,6 +8,7 @@ const HOTKEY_NAME = (value) => value.replace("Control", "Ctrl").replace(/\+/g, "
 let state = null;
 let showSettings = false;
 let showPast = false;
+let pastKind = "talk"; // 지난 대화 화면에서 보고 있는 것: talk · wiki
 let shownAsk = null;
 /** 펴 둔 상태. 쓰는 동안 펴고, 일을 시키면 알약만 남기고, 답이 오면 다시 편다 */
 let open = false;
@@ -23,6 +24,7 @@ const grow = () => {
 
 const setText = (name, value) => $$(`[data-text="${name}"]`).forEach((node) => { node.textContent = value || ""; });
 const toggle = (node, visible) => { node.hidden = !visible; };
+const textButton = (text, name = "text-button") => Object.assign(document.createElement("button"), { type: "button", className: name, textContent: text });
 const fillSelect = (select, options, value) => {
   const key = JSON.stringify(options);
   if (select.dataset.key !== key) {
@@ -119,6 +121,10 @@ const drawPlan = (connected) => {
     plan.textContent = "Claude API 사용 중";
     return;
   }
+  if (state.settings.ai === "local") {
+    plan.textContent = "내 컴퓨터의 AI 사용 중";
+    return;
+  }
   const logo = document.createElement("img");
   logo.src = "chatgpt.svg";
   logo.alt = "";
@@ -130,6 +136,30 @@ const drawPlan = (connected) => {
   plan.append(logo, "ChatGPT 요금제 사용 중", link);
 };
 
+const drawSkills = () => {
+  setText("skillMessage", state.skillMessage);
+  const list = $("#skills");
+  const key = JSON.stringify(state.skills);
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  list.replaceChildren(...state.skills.map(({ name, description, on }) => {
+    const row = document.createElement("li");
+    row.className = "skill";
+    const label = document.createElement("label");
+    const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: on });
+    box.setAttribute("aria-label", `${name} 쓰기`);
+    box.addEventListener("change", () => call("skill-turn", name, box.checked));
+    const words = document.createElement("span");
+    words.append(Object.assign(document.createElement("b"), { textContent: name }), Object.assign(document.createElement("small"), { textContent: description, title: description }));
+    label.append(box, words);
+    const edit = textButton("고치기");
+    edit.addEventListener("click", () => call("skill-open", name));
+    const remove = textButton("지우기");
+    remove.addEventListener("click", () => call("skill-remove", name));
+    row.append(label, edit, remove);
+    return row;
+  }));
+};
 const drawLogins = () => {
   const list = $("#logins");
   const key = JSON.stringify(state.logins);
@@ -227,6 +257,7 @@ const drawSettings = () => {
   $$("[data-past]").forEach((button) => button.setAttribute("aria-checked", String(button.dataset.past === pastKind)));
   drawPhone();
   drawLogins();
+  drawSkills();
   drawFamily();
   setText("familyStep", state.familyStep);
   setText("loginError", state.loginError);
@@ -243,6 +274,13 @@ const drawSettings = () => {
   setText("version", state.version);
   fillSelect($("#chatgpt-model"), [["", "알아서 고르기"], ...chatgpt.models.map((model) => [model.id, model.name])], settings.chatgptModel);
   fillSelect($("#claude-model"), claude.models.map((model) => [model.id, model.name]), settings.claudeModel);
+  const { local } = state;
+  setText("localState", local.looking ? "찾고 있어요…" : local.error);
+  for (const select of $$(".local-model")) {
+    fillSelect(select, local.models.map((model) => [model.id, model.tools ? model.name : `${model.name} - 도구를 쓸 수 없어요`]), local.model);
+    [...select.options].forEach((option, index) => { option.disabled = !local.models[index].tools; });
+  }
+  for (const field of $$(".local-form input")) if (document.activeElement !== field) field.value = settings.localUrl;
   fillSelect($("#hotkey"), state.hotkeys.map((value) => [value, HOTKEY_NAME(value)]), settings.hotkey);
   toggle($("#hotkey-error"), !state.hotkeyOk);
   $("#speak").checked = settings.speak;
@@ -283,8 +321,24 @@ const showHeard = (text, size) => {
   write(text);
 };
 
+// 설정·지난 대화로 넘어가면 시트의 높이가 달라진다. 아래는 그대로 두고 위쪽이 미끄러지듯 오르내리게 한다
+const calmly = window.matchMedia("(prefers-reduced-motion: reduce)");
+const sheetNode = $("#sheet");
+const sheetHeight = () => (sheetNode.hidden ? 0 : sheetNode.getBoundingClientRect().height);
+let sliding = null;
+let lastView = "";
+const slide = (from) => {
+  sliding?.cancel();
+  sliding = null;
+  const to = sheetHeight();
+  if (!from || !to || Math.abs(from - to) < 4 || calmly.matches) return;
+  sliding = sheetNode.animate([{ height: `${from}px`, overflow: "hidden" }, { height: `${to}px`, overflow: "hidden" }], { duration: 280, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+  sliding.onfinish = () => { sliding = null; };
+};
+
 const draw = () => {
   if (!state) return;
+  const before = sheetHeight();
   const connected = state[state.settings.ai].connected;
   const atWork = state.busy || state.guest;
   const asking = !!state.ask;
@@ -302,6 +356,7 @@ const draw = () => {
   const starting = !connected && !state.messages.length;
   toggle($("#start"), starting && state.settings.ai === "chatgpt");
   toggle($("#start-claude"), starting && state.settings.ai === "claude");
+  toggle($("#start-local"), starting && state.settings.ai === "local");
   toggle($("#empty"), connected && !state.messages.length);
   toggle($("#messages"), state.messages.length > 0);
   const stepping = (!!state.step || atWork) && !state.listening;
@@ -335,6 +390,9 @@ const draw = () => {
   if (state.welcome && !welcome.open) welcome.showModal();
   if (!state.welcome && welcome.open) welcome.close();
   if (pointer.x >= 0) aim();
+  const view = [sheet, asking, showSettings, showPast, pastKind].join();
+  if (view !== lastView) slide(before);
+  lastView = view;
 };
 
 const loadMicrophones = async () => {
@@ -516,16 +574,15 @@ const openSettings = (open) => {
 };
 
 // ── 지난 대화와 위키 ──
-let pastKind = "talk";
 let pastLast = null;
 let pastTurn = 0;
-const textButton = (text, name = "text-button") => Object.assign(document.createElement("button"), { type: "button", className: name, textContent: text });
 const DAY = { month: "long", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false };
 const loadTalk = async (more = false) => {
   const turn = (pastTurn += 1);
   const query = $("#past-query").value.trim();
   const found = await call("past", { query, before: more ? pastLast : 0 });
   if (turn !== pastTurn) return;
+  const before = sheetHeight();
   const rows = found.turns.map(({ id, at, user, ai, files = [] }) => {
     const row = document.createElement("li");
     const head = document.createElement("p");
@@ -551,6 +608,7 @@ const loadTalk = async (more = false) => {
   toggle($("#past-none"), none);
   toggle($("#past-more"), found.more);
   toggle($("#past-clear-row"), !none || !!query);
+  if (!query && !more) slide(before);
 };
 const goPage = (title) => [...$("#wiki-list").children].find((row) => row.dataset.page === title)?.scrollIntoView({ block: "start" });
 /** 글 속의 [[쪽 이름]]은 누르면 그 쪽으로 간다 */
@@ -620,6 +678,7 @@ const drawMap = (pages) => {
 };
 const loadWiki = async () => {
   const pages = await call("wiki");
+  const before = sheetHeight();
   drawMap(pages);
   $("#wiki-list").replaceChildren(...pages.map(({ title, text }) => {
     const row = document.createElement("li");
@@ -645,6 +704,7 @@ const loadWiki = async () => {
   }));
   toggle($("#wiki-none"), !pages.length);
   toggle($("#wiki-clear-row"), pages.length > 0);
+  slide(before);
 };
 const loadPast = () => (pastKind === "wiki" ? loadWiki() : loadTalk());
 const openPast = (value) => {
@@ -757,6 +817,12 @@ $("#login-form").addEventListener("submit", async (event) => {
 $("#claude-remove").addEventListener("click", () => call("claude-key", ""));
 $("#chatgpt-model").addEventListener("change", (event) => call("settings", { chatgptModel: event.target.value }));
 $("#claude-model").addEventListener("change", (event) => call("settings", { claudeModel: event.target.value }));
+for (const select of $$(".local-model")) select.addEventListener("change", () => call("settings", { localModel: select.value }));
+for (const form of $$(".local-form")) form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await call("settings", { localUrl: form.querySelector("input").value.trim() });
+  call("find-local");
+});
 $("#hotkey").addEventListener("change", (event) => call("settings", { hotkey: event.target.value }));
 $("#microphone").addEventListener("change", (event) => call("settings", { microphone: event.target.value }));
 $("#phone-on").addEventListener("change", (event) => call("phone", "turn", event.target.checked));

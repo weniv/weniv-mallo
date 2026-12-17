@@ -24,6 +24,7 @@
         <div class="pick">
           <button class="chatgpt-button" data-action="chatgpt-connect" type="button"><img src="chatgpt.svg" alt="" />ChatGPT로 계속하기</button>
           <button class="chatgpt-button" id="use-claude" type="button"><img src="claude.svg" alt="" />Claude로 쓰기</button>
+          <button class="chatgpt-button" data-ai="local" type="button">내 컴퓨터의 AI로 쓰기</button>
         </div>
         <p class="hint">ChatGPT는 쓰던 요금제(Go·Plus·Pro·Business)로, Claude는 쓰던 구독이나 API 키로 움직여요. 앱 요금은 없어요.</p>
         <p class="hint error" data-text="chatgptError"></p>
@@ -45,6 +46,24 @@
             <button class="button small primary" type="submit">넣기</button>
           </form>
           <p class="hint error" data-text="claudeError"></p>
+        </div>
+        <button class="text-button" data-ai="chatgpt" type="button">다른 AI 고르기</button>
+      </section>
+      <section id="start-local" class="start-claude" hidden>
+        <h2>내 컴퓨터의 AI로 쓰기</h2>
+        <div class="way">
+          <p class="hint">Ollama나 LM Studio로 받은 AI를 써요. 부탁한 말과 화면 글을 밖의 AI에 보내지 않아요. ChatGPT나 Claude보다 느리고 실수가 많을 수 있어요.</p>
+          <p class="hint" data-text="localState" aria-live="polite"></p>
+          <label class="row" data-when="local-on">모델<select class="local-model"></select></label>
+          <p class="row"><button class="button small" data-call="find-local" type="button">다시 찾기</button><span><button class="text-button" data-link="ollama" type="button">Ollama 받기</button><button class="text-button" data-link="lmstudio" type="button">LM Studio 받기</button></span></p>
+          <details class="local-more">
+            <summary>다른 프로그램의 주소 넣기</summary>
+            <form class="row local-form">
+              <input type="text" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080" aria-label="로컬 AI 주소" />
+              <button class="button small" type="submit">찾기</button>
+            </form>
+            <p class="hint">OpenAI 호환 주소예요. 이 컴퓨터 안의 주소만 쓸 수 있어요.</p>
+          </details>
         </div>
         <button class="text-button" data-ai="chatgpt" type="button">다른 AI 고르기</button>
       </section>
@@ -101,9 +120,10 @@
 
       <section>
         <h2>AI</h2>
-        <div class="choice" role="radiogroup" aria-label="쓸 AI">
+        <div class="choice three" role="radiogroup" aria-label="쓸 AI">
           <button type="button" role="radio" data-ai="chatgpt">ChatGPT</button>
           <button type="button" role="radio" data-ai="claude">Claude</button>
+          <button type="button" role="radio" data-ai="local">내 컴퓨터</button>
         </div>
         <div data-for="chatgpt">
           <div data-when="chatgpt-off">
@@ -129,6 +149,20 @@
           </div>
           <p class="hint error" data-text="claudeError"></p>
           <button class="text-button" data-link="claudeKey" type="button">API 키 만들기</button>
+        </div>
+        <div data-for="local">
+          <p class="hint">Ollama나 LM Studio로 받은 AI를 써요. 부탁한 말과 화면 글을 밖의 AI에 보내지 않아요. ChatGPT나 Claude보다 느리고 실수가 많을 수 있어요.</p>
+          <p class="hint" data-text="localState" aria-live="polite"></p>
+          <label class="row" data-when="local-on">모델<select class="local-model"></select></label>
+          <p class="row"><button class="button small" data-call="find-local" type="button">다시 찾기</button><span><button class="text-button" data-link="ollama" type="button">Ollama 받기</button><button class="text-button" data-link="lmstudio" type="button">LM Studio 받기</button></span></p>
+          <details class="local-more">
+            <summary>다른 프로그램의 주소 넣기</summary>
+            <form class="row local-form">
+              <input type="text" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080" aria-label="로컬 AI 주소" />
+              <button class="button small" type="submit">찾기</button>
+            </form>
+            <p class="hint">OpenAI 호환 주소예요. 이 컴퓨터 안의 주소만 쓸 수 있어요.</p>
+          </details>
         </div>
       </section>
 
@@ -190,6 +224,15 @@
         <label class="row">지난 대화를 기억하기<input id="remember" type="checkbox" /></label>
         <p class="hint">부탁과 답을 이 컴퓨터에 두고, 부탁할 때 최근 50개와 위키를 지금 고른 AI가 함께 봐요. 일하며 읽은 화면은 남기지 않아요. 끄면 켜 둔 동안의 대화만 이어져요.</p>
         <p class="row"><span data-text="memoryCount"></span><button class="text-button" id="see-past" type="button">보기</button></p>
+      </section>
+
+      <section>
+        <h2>스킬</h2>
+        <p class="hint">어떤 일을 어떤 순서로 할지 적은 글이에요. 부탁과 맞으면 mallo가 읽고 따라요. Claude에서 쓰던 스킬 파일(SKILL.md, .skill, .zip)도 넣을 수 있어요.</p>
+        <ul id="skills" class="logins"></ul>
+        <p class="hint" data-text="skillMessage" aria-live="polite"></p>
+        <p class="row"><button class="button small" data-call="skill-add" type="button">스킬 넣기</button><button class="text-button" data-call="skill-open" type="button">폴더 열기</button></p>
+        <p class="hint">일을 마친 뒤 "방금 한 일을 스킬로 만들어 줘"라고 부탁해도 돼요. 스킬에 든 프로그램은 실행하지 않지만, 믿을 수 있는 곳에서 받은 것만 넣으세요.</p>
       </section>
 
       <section>

@@ -60,7 +60,7 @@
 ## 설치
 
 1. [내려받기](https://github.com/weniv/wenote-releases/releases?q=weniv-mallo)에서 `weniv-mallo-<버전>-windows-x64-setup.exe`를 받아 실행합니다. Windows 10·11(64비트)에서 됩니다.
-2. 화면 아래 가운데에 위젯이 뜹니다. **ChatGPT로 계속하기**를 눌러 로그인하거나, **Claude로 쓰기**를 누릅니다.
+2. 화면 아래 가운데에 위젯이 뜹니다. **ChatGPT로 계속하기**를 눌러 로그인하거나, **Claude로 쓰기**나 **내 컴퓨터의 AI로 쓰기**를 누릅니다.
 3. `Ctrl + Alt + H`를 누르고 말하거나 아래 칸에 적은 뒤, Enter를 누르면 시작합니다. 말하는 동안 알아들은 글이 입력 칸에 바로 보입니다. 틀렸으면 입력 칸을 눌러 고치고, 그만두려면 Esc를 누릅니다.
 
 설치 파일은 약 600MB입니다. 말을 글로 바꾸는 프로그램이 함께 들어 있어서 그렇습니다. 위니브 앱은 들어 있지 않고, 필요할 때 묻고 받습니다.
@@ -72,6 +72,9 @@
 | ChatGPT | **ChatGPT로 계속하기**로 로그인 | 쓰고 있는 ChatGPT 요금제의 사용량 |
 | Claude Desktop·Claude Code | 설정에서 **연결하기**를 누르고 Claude에 부탁 | 쓰고 있는 Claude 구독 |
 | Claude API | 설정에서 API 키 넣기 | 쓴 만큼 Anthropic이 청구 |
+| 내 컴퓨터의 AI | [Ollama](https://ollama.com/download)나 [LM Studio](https://lmstudio.ai/download)를 켜고 설정에서 **내 컴퓨터** 고르기 | 없음 |
+
+내 컴퓨터의 AI를 쓰려면 도구(tools)를 쓸 수 있는 모델을 받아 두어야 합니다. 한 번에 읽는 길이는 32,768토큰으로 켜고, 16,384토큰보다 짧으면 쓸 수 없습니다. llama.cpp처럼 OpenAI 호환 주소를 여는 프로그램은 주소를 넣어 연결합니다. 작은 모델은 ChatGPT나 Claude보다 실수가 많아서, 메모 적기나 프로그램 열기처럼 짧은 일에 알맞습니다.
 
 위니브는 AI 요금을 받지 않습니다. AI와는 이 컴퓨터가 바로 이야기하고, 중간 서버를 두지 않습니다.
 
@@ -84,7 +87,7 @@
 3. 두 화면의 네 자리 숫자가 같으면 컴퓨터에서 **같아요, 연결하기**를 누릅니다.
 4. **홈 화면에 추가**해 두면 다음부터 앱처럼 열립니다.
 
-컴퓨터와 weniv mallo가 켜져 있어야 합니다. 꺼져 있을 때 부탁하면 맡아 두었다가 12시간 안에 켜졌을 때 합니다. 화면이 잠겨 있으면 마우스와 키보드를 쓰는 일은 하지 못할 수 있습니다. 휴대폰에서 부탁한 일은 컴퓨터에 연결한 ChatGPT나 Claude API로 합니다. Claude Desktop·Claude Code 연결만 쓰고 있다면 휴대폰에서는 쓸 수 없습니다.
+컴퓨터와 weniv mallo가 켜져 있어야 합니다. 꺼져 있을 때 부탁하면 맡아 두었다가 12시간 안에 켜졌을 때 합니다. 화면이 잠겨 있으면 마우스와 키보드를 쓰는 일은 하지 못할 수 있습니다. 휴대폰에서 부탁한 일은 컴퓨터에 연결한 ChatGPT, Claude API, 내 컴퓨터의 AI로 합니다. Claude Desktop·Claude Code 연결만 쓰고 있다면 휴대폰에서는 쓸 수 없습니다.
 
 **처음에는 꺼져 있습니다.** 켜면 휴대폰과 주고받는 말이 암호화되어 위니브의 중계 서버(`mallo.wenivops.co.kr`)를 지나갑니다.
 
@@ -109,6 +112,15 @@
 - 설정의 **지난 대화를 기억하기**를 끄면 켜 둔 동안의 대화만 이어지고, 파일에 남기지 않습니다.
 - Claude 앱에서 부탁한 대화는 그 앱에 있어 쌓이지 않습니다. 위키는 Claude 앱에서도 읽습니다.
 
+## 스킬
+
+어떤 일을 어떤 순서로 할지 적은 글입니다. AI는 스킬의 이름과 설명만 늘 보고, 부탁과 맞을 때 내용을 읽고 따릅니다.
+
+- 설정의 **스킬 넣기**에서 `SKILL.md`, `.skill`, `.zip` 파일을 고릅니다. Claude에서 쓰는 스킬과 같은 모양입니다.
+- 일을 마친 뒤 "방금 한 일을 스킬로 만들어 줘"라고 부탁하면 내용을 보여 주고 묻습니다.
+- 스킬은 이 컴퓨터의 `%APPDATA%\weniv-mallo\skills`에 있습니다. 설정에서 끄고, 고치고, 지울 수 있습니다.
+- 스킬에 든 프로그램과 스크립트는 실행하지 않습니다. 스킬로 안전장치를 느슨하게 할 수도 없습니다. 그래도 믿을 수 있는 곳에서 받은 것만 넣으세요.
+
 ## 밖으로 나가는 것
 
 weniv mallo가 내 정보를 보내는 곳은 사용자가 고른 AI뿐입니다. [휴대폰에서 쓰기](#휴대폰에서-쓰기)를 켰을 때만, 내 휴대폰과 주고받는 말이 암호화되어 위니브의 중계 서버를 지나갑니다.
@@ -118,6 +130,7 @@ weniv mallo가 내 정보를 보내는 곳은 사용자가 고른 AI뿐입니다
 | ChatGPT | `api.openai.com`, `auth.openai.com` |
 | Claude API | `api.anthropic.com` |
 | Claude Desktop·Claude Code | 없음 (그 앱이 자기 AI와 이야기합니다) |
+| 내 컴퓨터의 AI | 없음 (이 컴퓨터 안의 `127.0.0.1`로만 보냅니다) |
 
 - AI에게 가는 것: 부탁한 말, 최근 대화 50개와 위키([기억](#기억)을 켰을 때), 그 일에 필요한 창·파일의 글과 그림. 여러 창 가운데 필요한 창만 읽습니다.
 - 받기만 하는 곳: 위니브 앱을 설치해도 된다고 허락했을 때만 GitHub(`github.com`과 그 파일 서버)에서 설치 파일을 받습니다. 주소를 부르는 것 말고는 아무것도 보내지 않습니다. 받은 파일은 [`installers.json`](desktop/main/installers.json)에 적힌 지문(SHA-256)과 같을 때만 설치합니다.
@@ -181,7 +194,7 @@ node scripts/update-installers.mjs   # 위니브 앱의 새 판 주소와 지문
 
 | 폴더 | 하는 일 |
 |---|---|
-| `desktop/main` | 앱의 몸통. `safety.js` 안전 검사, `cursors.js` 일하는 커서 보여 주기, `dress.js` 새 문서에 서식 입히기, `desk.js` 화면 읽기와 행동, `net.js` 인터넷, `apps.js` 위니브 앱 부르기, `phone.js` 휴대폰에서 쓰기, `ai/` AI 연결 |
+| `desktop/main` | 앱의 몸통. `safety.js` 안전 검사, `cursors.js` 일하는 커서 보여 주기, `dress.js` 새 문서에 서식 입히기, `desk.js` 화면 읽기와 행동, `net.js` 인터넷, `apps.js` 위니브 앱 부르기, `phone.js` 휴대폰에서 쓰기, `skills.js` 스킬, `ai/` AI 연결 |
 | `desktop/renderer` | 화면. `index.html` 위젯, `cursors.html` 커서 |
 | `desktop/mcp` | Claude Desktop·Claude Code 연결 |
 | `native/hand` | 손과 귀(Rust) |

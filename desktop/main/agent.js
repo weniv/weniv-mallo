@@ -4,6 +4,8 @@ const { TOOLS, SYSTEM, validate } = require("./tools");
 
 const MAX_STEPS = 60;
 const FULL = 160_000; // 한 부탁에서 읽은 글이 이만큼 쌓이면 여기까지를 메모로 줄인다
+const REPEATABLE = new Set(["wait", "press_keys", "scroll"]); // 여러 번 해도 되는 일
+const STUCK = 5; // 같은 일이 같은 결과로 이만큼 되풀이되면 멈춘다
 const IMAGE = 6000; // 그림 한 장을 글자 수로 친 값
 
 const MEMO = "여기까지 읽은 화면이 많아 곧 앞의 내용을 지운다. 이어서 일하는 데 필요한 것을 모두 적어라: 지금까지 한 일(이미 보냈거나 저장한 것은 분명히), 알아낸 사실과 값(나중에 써야 할 글은 줄이지 말고), 만든 파일의 전체 경로, 남은 일. 도구는 부르지 말고 글로만 답한다.";
@@ -14,20 +16,24 @@ const today = (date = new Date()) => `${date.getFullYear()}년 ${date.getMonth()
  * 대화(conversation)는 어느 AI든 같은 모양이면 된다:
  *   addUser(text), addResults([{ id, name, text, image, error }]), next({ signal, onText, plain }) → { text, calls: [{ id, name, args, error? }] }
  *   plain이면 도구를 부르지 않고 글로만 답한다
- * @param {{ desk: object, createConversation: (options: { system: string, tools: object[], history: { user: string, ai: string }[] }) => object, recall?: () => { history: { user: string, ai: string }[], index: string }, onEvent?: (event: object) => void, maxSteps?: number, full?: number }} options
+ * @param {{ desk: object, createConversation: (options: { system: string, tools: object[], history: { user: string, ai: string }[] }) => object, recall?: () => { history: { user: string, ai: string }[], index: string, skills?: string }, onEvent?: (event: object) => void, maxSteps?: number, full?: number }} options
  */
-const createAgent = ({ desk, createConversation, recall = () => ({ history: [], index: "" }), onEvent = () => {}, maxSteps = MAX_STEPS, full = FULL }) => {
+const createAgent = ({ desk, createConversation, recall = () => ({ history: [], index: "", skills: "" }), onEvent = () => {}, maxSteps = MAX_STEPS, full = FULL }) => {
   const finish = (text, steps) => {
     onEvent({ type: "done", text });
     return { text, steps };
   };
 
+  let trail = []; // 바로 앞 부탁에서 한 일의 순서. 그것으로 스킬을 만들어 달라고 할 때만 준다
   return {
     async run(request, signal) {
-      const { history, index } = recall();
+      const { history, index, skills } = recall();
+      const steps = /스킬|skill/i.test(request) && trail.length ? `\n[바로 앞 부탁에서 네가 한 순서]\n${trail.slice(-40).join("\n")}` : "";
+      trail = [];
+      const same = new Map();
       const open = (more = "") => {
         const conversation = createConversation({ system: SYSTEM, tools: TOOLS, history });
-        conversation.addUser(`(지금 ${today()})${index ? `\n[위키 목차. 필요한 쪽만 read_wiki로 읽는다]\n${index}\n[부탁]` : ""}\n${request}${more}`);
+        conversation.addUser(`(지금 ${today()})${index ? `\n[위키 목차. 필요한 쪽만 read_wiki로 읽는다]\n${index}` : ""}${skills ? `\n[스킬 목록. 사용자가 정해 둔 순서와 서식이다. 부탁이 조금이라도 걸리는 스킬이 있으면, 다른 도구보다 먼저 read_skill로 읽고 적힌 서식과 순서를 글자 그대로 지킨다]\n${skills}` : ""}${steps}${index || skills || steps ? "\n[부탁]" : ""}\n${request}${more}`);
         return conversation;
       };
       let own = open();
@@ -35,13 +41,14 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
       desk.reset();
       desk.begin(signal);
       let refused = 0;
+      let stuck = false;
       const ask = async (options) => {
         const answer = await own.next({ signal, ...options });
         if (signal?.aborted) throw Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
         return answer;
       };
       for (let step = 0; step < maxSteps; step += 1) {
-        if (size > full && !refused) {
+        if ((size > full || (size > 4000 && own.crowded?.())) && !refused) {
           onEvent({ type: "memo" });
           own.addUser(MEMO);
           const memo = (await ask({ plain: true })).text.trim();
@@ -64,10 +71,23 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
           else if (refused) result = { text: "사용자가 앞의 일을 거절해서 더 하지 않아요. 짧게 말하고 끝내세요." };
           else result = await desk.call(call.name, call.args);
           if (result.refused) refused = 1;
+          const { label, title, app, tool, name: what, url, text: typed, keys } = call.args || {};
+          trail.push(`- ${call.name} ${[app, tool, what, title, label, url, keys, typed].filter((value) => typeof value === "string").map((value) => value.slice(0, 60)).join(" · ")}${result.error ? " (안 됨)" : ""}`);
+          // 같은 일을 했는데 결과도 같으면 헛도는 것이다
+          const key = JSON.stringify([call.name, call.args, result.text]);
+          const times = REPEATABLE.has(call.name) ? 1 : (same.get(key) || 0) + 1;
+          same.set(key, times);
+          if (times >= STUCK) stuck = true;
+          else if (times >= 3) result = { ...result, text: `${result.text}\n(같은 일을 ${times}번 했고 결과도 같다. 방법을 바꾸거나, 지금까지 안 것으로 답하고 끝낸다.)` };
           size += String(result.text || "").length + (result.image ? IMAGE : 0) + JSON.stringify(call.args || {}).length;
           results.push({ id: call.id, name: call.name, text: result.text, image: result.image || null, error: !!result.error });
         }
         own.addResults(results);
+        if (stuck) {
+          own.addUser("같은 일을 되풀이하고 있다. 도구를 더 부르지 말고, 지금까지 안 것과 못 한 일을 짧게 말하고 끝내라.");
+          const last = await ask({ plain: true, onText: (text) => onEvent({ type: "delta", text }) });
+          return finish(last.text || "같은 일을 되풀이해서 멈췄어요. 부탁을 조금 바꿔서 다시 말해 주세요.", step);
+        }
         if (refused && (refused += 1) > 3) return finish("거절하셔서 여기서 멈췄어요.", step);
       }
       return finish("너무 오래 걸려서 멈췄어요. 부탁을 나눠서 다시 말해 주세요.", maxSteps);

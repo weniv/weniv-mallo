@@ -258,8 +258,19 @@ test("AI가 잘못된 값을 주면 하지 않고 알려 준다", async () => {
 
 test("끝없이 되풀이하지 않는다", async () => {
   const { desk } = setup([chat()]);
-  const agent = createAgent({ desk, maxSteps: 5, createConversation: scripted([{ calls: [{ id: "1", name: "list_windows", args: {} }] }]) });
+  const agent = createAgent({ desk, maxSteps: 4, createConversation: scripted([{ calls: [{ id: "1", name: "list_windows", args: {} }] }]) });
   assert.match((await agent.run("해 줘")).text, /너무 오래/);
+});
+
+test("같은 일이 같은 결과로 되풀이되면 알려 주고, 그래도 그러면 멈춘다", async () => {
+  const { desk } = setup([chat()]);
+  const seen = [];
+  const same = { calls: [{ id: "1", name: "list_windows", args: {} }] };
+  const agent = createAgent({ desk, createConversation: scripted([same, same, same, same, same, { text: "여기까지 했어요" }], seen) });
+  const result = await agent.run("해 줘");
+  assert.equal(result.text, "여기까지 했어요");
+  assert.equal(seen.length, 5);
+  assert.ok(!seen[1].text.includes("방법을 바꾸거나") && seen[2].text.includes("방법을 바꾸거나"));
 });
 
 // ── 글 다듬기 ──

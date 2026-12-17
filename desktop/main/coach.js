@@ -78,4 +78,29 @@ const createCoach = (request) => {
   };
 };
 
-module.exports = { createCoach };
+/** "오늘 할 일 정리해 줘". 어디서 찾을지 말했으면 그곳만 보면 된다 */
+const TODO = [/할\s?일|해야 할 (일|것)/, /캘린더에|메일에서|메모에/];
+const SOURCES = [
+  ["오늘 캘린더", /캘린더|calendar/i, "열려 있지 않으면 open_url로 https://calendar.google.com/calendar/r/day 를 열고 look으로 읽는다"],
+  ["새 메일 목록", /받은 ?편지함|받은 ?메일함|inbox/i, "메일 창을 look으로 읽는다"],
+];
+/** 할 일을 모으기도 전에 적으려 하면 한 번 돌려보낸다. 작은 AI는 보지 않고 "확인했습니다"라고 적는다 */
+const createScout = (request) => {
+  let on = TODO[0].test(request) && !TODO[1].test(request) && isOrder(request);
+  const seen = new Set();
+  return {
+    saw(name, text) {
+      if (name === "look") for (const [place, sign] of SOURCES) if (sign.test(text)) seen.add(place);
+    },
+    /** @returns {string} 돌려보낼 때 할 말. 그대로 해도 되면 빈 글 */
+    stop(name, args = {}) {
+      const writes = (name === "type_text" && String(args.text || "").length > 30) || (name === "use_app" && /^create_/.test(args.tool || ""));
+      const missing = on && writes ? SOURCES.filter(([place]) => !seen.has(place)) : [];
+      if (!missing.length) return "";
+      on = false;
+      return `하지 않았어요. 아직 보지 않은 곳이 있어요. ${missing.map(([place, , how]) => `${place}: ${how}`).join(". ")}. 거기 적힌 실제 일정과 부탁을 시각·이름까지 모은 뒤에 글을 넣으세요. '확인하기' 같은 말만 적지 마세요.`;
+    },
+  };
+};
+
+module.exports = { createCoach, createScout };

@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createCoach } = require("../desktop/main/coach");
+const { createCoach, createScout } = require("../desktop/main/coach");
 const { createAgent } = require("../desktop/main/agent");
 
 /** 부탁과 답 하나를 본다 */
@@ -69,4 +69,20 @@ test("영어로 부탁하면 그 말로 답하라고 함께 준다", async () =>
     return /same language/.test(text);
   };
   assert.deepEqual([await first("What is on my calendar?"), await first("今日の予定は何ですか"), await first("YouTube 열어 줘"), await first("12*3")], [true, true, false, false]);
+});
+
+test("할 일을 모으기 전에 적으려 하면 안 본 곳을 알려 주고 한 번만 돌려보낸다", () => {
+  const long = { text: "오늘 할 일 정리:\n- 오늘 캘린더 확인\n- 새 메일 목록 확인\n- 카카오톡 확인" };
+  const scout = createScout("카톡 나와의 채팅에 오늘 할 일 정리해 줘");
+  assert.equal(scout.stop("type_text", { text: "이위니" }), "");
+  scout.saw("look", "창 6 | chrome.exe | 받은편지함 (5) - Gmail");
+  scout.saw("open_url", "Google Calendar를 열었어요");
+  const said = scout.stop("type_text", long);
+  assert.ok(/오늘 캘린더/.test(said) && !/새 메일 목록:/.test(said), said);
+  assert.equal(scout.stop("type_text", long), "", "두 번은 막지 않는다");
+  const done = createScout("오늘 할 일 정리해 줘");
+  done.saw("look", "받은편지함");
+  done.saw("look", "Google Calendar - 2026년 12월 18일");
+  assert.equal(done.stop("type_text", long), "");
+  for (const request of ["캘린더에서 본 할 일을 메모에 적어 줘", "메모장에 장보기 목록 적어 줘", "할 일이 뭐야?"]) assert.equal(createScout(request).stop("type_text", long), "", request);
 });

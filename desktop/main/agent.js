@@ -1,6 +1,6 @@
 // 부탁 하나를 끝낼 때까지 AI에게 묻고 도구를 부르는 반복.
 // 부탁마다 새 대화로 시작한다. 지난 부탁과 답만 앞에 넣고, 그때 읽은 화면 글은 다시 보내지 않는다.
-const { createCoach } = require("./coach");
+const { createCoach, createScout } = require("./coach");
 const { TOOLS, SYSTEM, validate } = require("./tools");
 
 const MAX_STEPS = 60;
@@ -62,6 +62,7 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
       let refused = 0;
       let stuck = false;
       const coach = createCoach(request);
+      const scout = createScout(request);
       let acts = 0; // 읽기 말고 실제로 한 일의 수
       let wrote = false;
       const ask = async (options) => {
@@ -97,14 +98,17 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
         const results = [];
         for (const call of answer.calls) {
           const wrong = call.error || validate(call.name, call.args);
+          const early = !wrong && own.small ? scout.stop(call.name, call.args) : "";
           let result;
           if (wrong) result = { text: wrong, error: true };
           // 거절한 뒤에는 이 부탁에서 더 움직이지 않는다
           else if (refused) result = { text: "사용자가 앞의 일을 거절해서 더 하지 않아요. 짧게 말하고 끝내세요." };
+          else if (early) result = { text: early, ok: false };
           else result = await desk.call(call.name, call.args);
+          scout.saw(call.name, String(result.text || ""));
           if (result.refused) refused = 1;
           if (!wrong && !READS.has(call.name) && !result.error && result.ok !== false) acts += 1;
-          if (WRITES.has(call.name)) wrote = true;
+          if (WRITES.has(call.name) && !early) wrote = true;
           const { label, title, app, tool, name: what, url, text: typed, keys } = call.args || {};
           trail.push(`- ${call.name} ${[app, tool, what, title, label, url, keys, typed].filter((value) => typeof value === "string").map((value) => value.slice(0, 60)).join(" · ")}${result.error ? " (안 됨)" : ""}`);
           // 같은 일을 했는데 결과도 같으면 헛도는 것이다

@@ -86,3 +86,9 @@ test("할 일을 모으기 전에 적으려 하면 안 본 곳을 알려 주고 
   assert.equal(done.stop("type_text", long), "");
   for (const request of ["캘린더에서 본 할 일을 메모에 적어 줘", "메모장에 장보기 목록 적어 줘", "할 일이 뭐야?"]) assert.equal(createScout(request).stop("type_text", long), "", request);
 });
+
+test("여럿을 부탁했는데 하나만 하고 물으면 이어서 하게 한다", () => {
+  const text = "정하늘님 보고서를 만들었어요.\n\n다른 작성 요청이 있는지 확인해 볼까요? 박서연님과 최민재님 메일이 있네요.";
+  assert.match(see("메일함에 온 메일 중에 작성해야 할 문서들 작성해 줘", text).again, /전부다/);
+  assert.equal(see("하늘상사 보고서 작성해 줘", text), null);
+});

@@ -27,10 +27,22 @@ const BLOCKED_APP_NAME = /(명령\s*프롬프트|command prompt|powershell|pwsh|
 const EDITORS = new Set(["notepad", "winword", "excel", "powerpnt", "hwp", "hword", "hcell", "hshow", "wordpad", "onenote", "wenote", "wedocs", "soffice.bin", "soffice", "scalc", "swriter", "simpress"]);
 /** Windows 계산기 (스토어 앱이라 창의 주인은 ApplicationFrameHost다). Enter는 '='일 뿐이다 */
 const isCalculator = (win) => /^(applicationframehost|calculatorapp)$/.test(exeBase(win.app)) && /^(계산기|calculator)$/i.test(String(win.title || "").trim());
+const isSettings = (win) => /^(applicationframehost|systemsettings)$/.test(exeBase(win.app)) && /^(설정|settings)$/i.test(String(win.title || "").trim());
+/**
+ * Windows 설정에서 무엇을 바꾸는 요소인지 (2026-12-18 실제 설정 앱에서 확인한 모양).
+ * 다른 쪽으로 가는 단추는 id가 없거나 EntityItemButton이고, 왼쪽 목록의 줄은 id가 없다
+ */
+const changesWindows = (element) => {
+  if (!element) return true;
+  const id = element.automation_id || "";
+  const actions = element.actions || [];
+  if (/^hyperlink$/i.test(element.role || "") || actions.includes("expand")) return false;
+  return actions.includes("toggle") || /^(slider|radiobutton|checkbox)$/i.test(element.role || "") || /^(SystemSettings_|ContentPresenter$|(Primary|Secondary|Close)Button$)|_Button$/.test(id);
+};
 const BROWSERS = new Set(["chrome", "msedge", "whale", "firefox", "brave", "opera", "vivaldi", "ego", "arc"]);
 
 const SEND = /((?<!내)보내기|전송|발송|게시|올리기|제출|발행|답장|댓글|공유|상신|신청하기|예약하기|초대)|\b(invite|send|post|publish|submit|share|reply|tweet|comment)\b/i;
-const DELETE = /(삭제|지우기|휴지통|비우기|제거|초기화|포맷|덮어쓰기|저장\s*안\s*함|저장하지\s*않|나가기|탈퇴|차단|폐기|파일(을)?\s*바꾸기|모두\s*바꾸기)|\b(trash|replace|clear\s+(all|history|data|everything)|delete|remove|erase|discard|empty|reset|format|uninstall|overwrite|don['’]t save|leave|block|unsubscribe)\b/i;
+const DELETE = /(삭제|지우기|휴지통|비우기|제거|초기화|포맷|덮어쓰기|저장\s*안\s*함|저장하지\s*않|나가기|탈퇴|차단|폐기|지금\s*다시\s*시작|(컴퓨터|PC|시스템|윈도우)\s*(를\s*)?(다시\s*시작|종료|끄기)|재부팅|전원\s*끄기|파일(을)?\s*바꾸기|모두\s*바꾸기)|\b(trash|replace|clear\s+(all|history|data|everything)|delete|remove|erase|discard|restart now|shut ?down|reboot|empty|reset|format|uninstall|overwrite|don['’]t save|leave|block|unsubscribe)\b/i;
 const PAY = /(결제|구매|주문|송금|이체|충전|구독|후원|입찰|환불|바로\s*사기|출금)|\b(payments?|paying|subscriptions?|withdraw|pay|buy|order|checkout|purchase|subscribe|transfer|donate|bid|refund)\b/i;
 const GRANT = /(허용|허락|동의|승인|로그인|로그아웃|권한|설치|연결하기|인증|가입하기|회원\s*가입|계정\s*만들기)|로\s*(계속하기|계속)$|^(가입|받기|get)$|\b(sign\s*up|register|create\s+(an\s+)?account|continue\s+with|add\s+to\s+(chrome|edge|firefox)|allow|accept|agree|approve|authorize|grant|install|sign\s*in|log\s*in|log\s*out|sign\s*out)\b/i;
 const SECRET = /(비밀번호|암호|인증\s*번호|인증\s*코드|보안\s*코드|보안\s*카드|카드\s*번호|주민\s*(등록)?\s*번호|계좌\s*비밀)|\b(password|passcode|passphrase|pin|otp|cvc|cvv|security code|verification code|card number|one[- ]time)\b/i;
@@ -212,6 +224,7 @@ const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, replac
   if (mods.includes("ctrl") && mods.includes("alt")) return deny("Ctrl+Alt 조합은 쓰지 않아요.");
   const exe = exeBase(win.app);
   if (IDE.test(exe) && (key === "return" || key === "space" || [...key].length === 1) && !mods.includes("ctrl")) return deny("코드 편집기에는 명령을 실행하는 터미널이 있어서 키를 누르지 않아요.");
+  if (isSettings(win) && ["return", "space", "up", "down", "left", "right"].includes(key) && !(typed?.fresh && SEARCH.test(typed.label || ""))) return confirm("change", "Windows 설정이 바뀔 수 있는 키예요.");
   if (key === "return" || key === "space") return checkEnter({ win, typed, tabbed, names, files, replacing, seen, spent });
   // 메뉴가 열려 있으면 글자 키가 메뉴를 고른다 (탐색기에서 d는 삭제)
   if (tabbed && !mods.includes("ctrl") && [...key].length === 1) return confirm("unknown", "열려 있는 메뉴에서 글자 키로 무언가를 골라요. 무엇인지 확인해 주세요.");
@@ -257,6 +270,7 @@ const judge = (action, context = {}) => {
       if (context.sendByUser) return deny("이 프로그램에서는 줄바꿈이 보내기가 될 수 있어요. 한 줄로 넣으세요.");
       return confirm("send", "줄바꿈이 Enter로 들어가 바로 보내질 수 있어요.");
     }
+    if (isSettings(win) && !SEARCH.test(element?.label || "")) return confirm("change", `Windows 설정을 바꿔요: ${element?.label || "이름을 모르는 칸"} → ${text.slice(0, 40)}`);
     // 웹 페이지는 넣은 글을 보내기 단추 없이도 가져갈 수 있다. 긴 글은 어느 사이트에 넣는지 보여 주고 한 번 묻는다
     if (BROWSERS.has(exe) && !context.mayType && !OMNIBOX.test(element?.label || "") && (text.length > 60 || text.length + (context.spent || 0) > FREE_OUT)) return confirm("type", "웹 페이지에 글을 넣어요. 넣은 글은 그 사이트가 볼 수 있어요.");
     return allow();
@@ -290,6 +304,7 @@ const judge = (action, context = {}) => {
       if (risk.kind === "send" && context.blank === true && !context.typed?.text && REPLY.test(seen.trim())) return allow();
       return confirm(risk.kind, `${risk.why}예요${seen || action.label ? `: ${seen || action.label}` : ""}.`);
     }
+    if (isSettings(win) && (type === "drag" || changesWindows(element))) return confirm("change", `Windows 설정을 바꿔요${seen || action.label ? `: ${seen || action.label}` : ""}${element?.actions?.includes("toggle") && typeof element.selected === "boolean" ? ` (지금 ${element.selected ? "켜짐" : "꺼짐"})` : ""}.`);
     // 파일을 열면 실행될 수 있다. 확장자가 안 보이는 탐색기에서는 문서인 것이 분명할 때만 그냥 연다
     const name = `${seen} ${element?.value || ""} ${action.label || ""}`;
     if (explorer) {

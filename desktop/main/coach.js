@@ -14,6 +14,10 @@ const CAN = "너는 이 컴퓨터를 도구로 직접 움직일 수 있다. 할 
 const MAY_I = /(읽어|살펴|열어|여어|찾아|확인해|검색해|작성해|만들어|정리해|적어|써|시작해|진행해|실행해|로그인해|입력해|접속해|들어가) ?(드릴까요|줄까요|볼까요|드려도 될까요|봐도 될까요)\s*\?|(확인|검색|작성|정리|시작|진행|실행|로그인|입력|접속)(을 |를 )?할까요\s*\?|(열어|들어가) ?주시겠어요\s*\?/;
 const WHICH = /어느|어떤|누구|몇|중에|중 |아니면|무엇을|뭘/;
 const MORE = /[가-힣]도 |더 |다른|추가|원하/;
+/** 여럿을 부탁했는데 하나만 하고 "다른 것도 할까요?"라고 묻는 답 */
+const ALL = /[가-힣]들(을|은|도)?\s|모두|전부|다 (해|만들|작성|정리)/;
+const REST = /(다른|나머지|남은|이어서|마저)[^.?!\n]{0,40}까요\s*\?/;
+const GO_ON = "부탁은 하나가 아니라 전부다. 남은 것도 묻지 말고 지금 이어서 한다. 다 하고 나서 한 일을 말한다.";
 const GO = "열기·찾기·읽기는 허락을 묻지 않고 바로 한다. 주소를 알면 open_url로 연다. 보내기·지우기·로그인은 앱이 사용자에게 묻는다. 부탁한 일을 지금 이어서 한다.";
 
 /** 하겠다고 말만 하고 도구를 부르지 않은 채 끝낸 답. 사용자에게 무엇을 달라는 말은 아니다 */
@@ -64,6 +68,7 @@ const createCoach = (request) => {
     if (again < 2) {
       const end = last(text);
       if (steps <= 3 && short && MAY_I.test(end) && !WHICH.test(text) && !MORE.test(end)) return retry(GO);
+      if (isOrder(request) && ALL.test(request) && REST.test(text)) return retry(GO_ON);
       if ((PROMISE.test(end) || (!calls && isOrder(request) && WILL.test(end))) && !WAITS.test(end)) return retry(DO);
       if (foreign(request, text)) return retry("같은 내용을 한국어로 다시 답한다.");
       if (/\p{L}{3}/u.test(request) && !/[가-힣]/.test(request) && (text.match(/[가-힣]/g) || []).length > text.length / 3) return retry("Give the same answer in the language of the request, not in Korean.");

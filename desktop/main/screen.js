@@ -21,7 +21,9 @@ const joinRows = (markdown) => {
 };
 
 const parseRow = (row) => {
-  let text = row.replace(/ ?actions=\[[^\]]*\]/g, "").replace(/ id=[^\s\]]+/g, "").replace(/\[id=[^\s\]]+/g, "[").replace(/\[\s+/g, "[").replace(/ \[\]/g, "").trimEnd();
+  // 켜고 끄는 단추는 지금 어느 쪽인지 적는다
+  const now = /- (?:\[\d+\] )?Button\b.*\bselected=(true|false)\b[^"]*\bactions=\[[^\]]*\btoggle\b/.exec(row)?.[1];
+  let text = (now ? row.replace(/ ?\bselected=(true|false)(?=[^"]*$)/, now === "true" ? " 켜짐" : " 꺼짐") : row).replace(/ ?actions=\[[^\]]*\]/g, "").replace(/ id=[^\s\]]+/g, "").replace(/\[id=[^\s\]]+/g, "[").replace(/\[\s+/g, "[").replace(/ \[\]/g, "").trimEnd();
   if (/\bpassword\b/.test(text) && /- (\[\d+\] )?(Edit|ComboBox|Document)\b/.test(text)) text = text.replace(/value="[^"]*"/, 'value="(비밀번호 칸)"');
   const match = LINE.exec(text);
   // 비밀번호 표시가 없어도 이름이 인증번호·카드 번호인 칸의 값은 지운다
@@ -75,7 +77,7 @@ const cleanTree = (markdown, hidden = null) => {
     const twice = !item.numbered && CONTAINER.test(item.role) && hasChild && !!item.name && items[index + 1].name === item.name;
     // 단추 안에 같은 글이 또 있거나, 고르는 동그라미 옆에 같은 이름이 또 적힌 것
     const echo = inWeb && item.role === "Text" && !hasChild && !!item.name && ((stack[stack.length - 1]?.kept && stack[stack.length - 1].name === item.name) || (/^(RadioButton|CheckBox)$/.test(items[index - 1]?.role) && items[index - 1].name === item.name));
-    const drop = cell || hollow || twice || echo || (!item.numbered && CONTAINER.test(item.role) && (empty || repeated || joined));
+    const drop = cell || (item.role === "MenuBar" && /^(시스템|System)$/.test(item.name)) || (item.role === "MenuItem" && /^(시스템|System)$/.test(item.name) && stack[stack.length - 1]?.name === item.name) || hollow || twice || echo || (!item.numbered && CONTAINER.test(item.role) && (empty || repeated || joined));
     let text = item.text.replace(/^- /, "").replace(/ \[selected=false\]/, "").replace(/ ?\bhelp="([^"]*)"/, (whole, help) => (help && item.name.includes(help.trim()) ? "" : whole)).replace(/ ?\[\]/, "");
     if (!drop && item.name.length > 60) {
       if (longs.some((name) => name.includes(item.name.slice(0, 20)) || name.includes(item.name.slice(-40, -10)))) text = text.replace(item.name, () => clip(item.name, 50));

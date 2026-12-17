@@ -105,13 +105,15 @@ const TO_PERSON = /([가-힣A-Za-z0-9]{2,15}?)(님|씨)? ?(한테|에게|께)(?!
 const ANYONE = /^(우리|모두|다들|전부|각자|각각|서로|사람|사람들|누구|상대|상대방|본인|자신|거기|여기)$/;
 const ENDING = /(님|씨)?(한테|에게|께|에다가|에다|에|으로|로|이랑|랑|하고|과|와|도|을|를|은|는|이|가)?$/;
 /** 부탁에서 말한 받는 사람이 이 대화방 이름과 전혀 닿지 않으면 그 이름들. 닿거나 말하지 않았으면 빈 글 */
-const otherPerson = (wish, title) => {
+const otherPerson = (wish, title, snap) => {
   const names = [...new Set([...wish.matchAll(TO_PERSON)].map(([, name]) => name).filter((name) => !ANYONE.test(name)))];
   const flat = (text) => text.toLowerCase().replace(/[^가-힣a-z0-9]/g, "");
   const room = flat(title);
   if (!names.length || room.length < 2 || flat(wish).includes(room)) return "";
   const words = wish.split(/[^가-힣A-Za-z0-9]+/).flatMap((word) => [word, word.replace(ENDING, "")]).map(flat).filter((word) => word.length > 1);
-  return words.some((word) => room.includes(word)) ? "" : names.slice(0, 3).join(", ");
+  // 여럿이 있는 방은 방 이름 대신 글쓴이로 보인다 ("엄마: 저녁 뭐 먹을까")
+  const inside = [...(snap?.elements.values() || [])].some((element) => !/^(edit|combobox)$/i.test(element.role || "") && names.some((name) => flat(element.label || "").startsWith(flat(name)) || (element.label || "").split(/[\s,]+/).slice(0, 3).some((word) => flat(word) === flat(name))));
+  return inside || words.some((word) => room.includes(word)) ? "" : names.slice(0, 3).join(", ");
 };
 const onlyWords = (text) => String(text || "").replace(/[\s.!?~]+/g, "");
 /** 첫 창이 대화방 목록인 프로그램 */
@@ -344,7 +346,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     if (number && !digits && pick(win, number)) return { hit: pick(win, number) };
     const key = (text) => String(text || "").replace(/\s+/g, "").toLowerCase();
     const want = key(/"([^"]+)"/.exec(said)?.[1] || said);
-    const all = want ? [...(snaps.get(win.id)?.elements.values() || [])].filter((element) => key(element.label) && !/^(text|document|pane|group|window)$/i.test(element.role || "")) : [];
+    // 창 왼쪽 위의 숨은 '시스템' 메뉴는 설정 앱의 '시스템'과 이름이 겹친다
+    const all = want ? [...(snaps.get(win.id)?.elements.values() || [])].filter((element) => key(element.label) && !(/^menuitem$/i.test(element.role || "") && /^(시스템|system)$/i.test(element.label)) && !/^(text|document|pane|group|window)$/i.test(element.role || "")) : [];
     const same = all.filter((element) => key(element.label) === want);
     const bare = want.replace(/(단추|버튼|항목|메뉴|탭|칸|아이콘|링크|메일|대화방|채팅방|대화|줄|button|tab)$/, "");
     if (digits) return same.length === 1 ? { hit: pick(win, same[0].element_index) } : { list: same.slice(0, 8).map((element) => `[${element.element_index}] ${element.role} "${clip(element.label, 60)}"`) };
@@ -436,7 +439,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       held = true;
       return { stop: { ok: false, text: forbidden ? "하지 않았어요. 부탁에 보내지 말라는 말이 있어요. 여기에 보내지 말라는 뜻이면 글만 넣어 두고 끝내세요. 다른 곳에 대한 말이었으면 한 번 더 하세요." : "하지 않았어요. 사용자는 보내 달라고 하지 않았어요. 만들거나 적어 두는 데까지만 하고, 남은 일이 있으면 그것을 하세요. 부탁한 일에 보내기가 꼭 필요하면 한 번 더 하세요." } };
     }
-    const person = win && !unasked && !BROWSERS.has(exeBase(win.app)) && !MAIL_APP.test(exeBase(win.app)) ? otherPerson(wish, win.title) : "";
+    const person = win && !unasked && !BROWSERS.has(exeBase(win.app)) && !MAIL_APP.test(exeBase(win.app)) ? otherPerson(wish, win.title, snaps.get(win.id)) : "";
     if (person && !strayed.has(win.id)) {
       strayed.add(win.id);
       return { stop: { ok: false, text: `하지 않았어요. 부탁한 받는 사람은 '${person}'인데 이 창은 '${win.title}'예요. 목록에서 그 사람을 다시 찾으세요. 없으면 보내지 말고, 찾지 못했다고 말하고 끝내세요. 이름은 달라도 그 사람이 있는 방이 맞으면 한 번 더 하세요.` } };
@@ -885,7 +888,10 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       const token = hit ? pick(win, action.elementIndex ?? hit.element.element_index)?.token : null;
       const typing = { ...base(win), text, literal: true };
       let done;
-      if (token && args.replace) {
+      if (token && /^slider$/i.test(hit.element.role || "")) {
+        if (!/^-?\d+(\.\d+)?$/.test(text.trim())) return { text: "막대에는 숫자만 넣을 수 있어요." };
+        done = await deliver("set_value", { ...base(win), element_token: token, value: text.trim() });
+      } else if (token && args.replace) {
         done = await deliver("set_value", { ...base(win), element_token: token, value: text });
         if (!done.ok) {
           // 값을 바로 바꿀 수 없는 칸: 눌러서 들어가 모두 고른 뒤 친다

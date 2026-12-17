@@ -294,3 +294,29 @@ test("AI가 값을 붙여 만든 주소는 짧아도 묻고, 화면의 링크·�
   const enter = judge({ type: "press_keys", win: chrome, keys: ["return"] }, { typed: { text: "evil.example/c?d=0641234567", label: "주소창 및 검색창", fresh: true }, seen: { request: "", links } });
   assert.equal(enter.verdict, "confirm");
 });
+
+test("Windows 설정은 둘러보기는 그냥 하고, 바꾸는 것은 지금 상태를 알리며 묻는다", () => {
+  const win = { id: 1, app: "ApplicationFrameHost.exe", title: "설정" };
+  const click = (element) => judge({ type: "click", win, element, label: element?.label }, {});
+  for (const element of [
+    { role: "ListItem", label: "시스템", actions: ["select"] },
+    { role: "Button", label: "원격 데스크톱", actions: ["invoke"], automation_id: "EntityItemButton" },
+    { role: "Button", label: "추가 설정 표시", actions: ["expand"], automation_id: "EntityItemButton" },
+    { role: "ComboBox", label: "배율", actions: ["expand"], automation_id: "SystemSettings_Display_Scaling_ItemSizeOverride_ComboBox" },
+    { role: "Hyperlink", label: "도움말 보기", actions: ["invoke"] },
+  ]) assert.equal(click(element).verdict, "allow", element.label);
+  for (const element of [
+    { role: "Button", label: "원격 데스크톱", actions: ["toggle"], selected: false },
+    { role: "ListItem", label: "150%(권장)", actions: ["select"], automation_id: "ContentPresenter" },
+    { role: "Button", label: "장치 추가", actions: ["invoke"], automation_id: "SystemSettings_Device_Discovery_Button" },
+    { role: "CheckBox", label: "주 모니터로 만들기", actions: ["toggle"], selected: true },
+    null,
+  ]) assert.equal(click(element).verdict, "confirm", element?.label);
+  assert.match(click({ role: "Button", label: "개발자 모드", actions: ["toggle"], selected: false }).reason, /개발자 모드 \(지금 꺼짐\)/);
+  assert.equal(click({ role: "Button", label: "지금 다시 시작", actions: ["invoke"] }).kind, "delete");
+  const type = (element, text) => judge({ type: "type_text", win, element, text }, {}).verdict;
+  assert.equal(type({ role: "Edit", label: "검색 상자, 설정 찾기" }, "블루투스"), "allow");
+  assert.equal(type({ role: "Slider", label: "출력 볼륨 조정" }, "30"), "confirm");
+  assert.equal(judge({ type: "press_keys", win, keys: ["space"] }, {}).kind, "change");
+  assert.equal(judge({ type: "click", win: { id: 2, app: "Discord.exe", title: "설정" }, element: { role: "Button", label: "알림", actions: ["toggle"] } }, {}).verdict, "allow");
+});

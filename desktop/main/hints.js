@@ -1,7 +1,7 @@
 // 앱 길잡이: 프로그램마다 다른 버릇을 적은 짧은 글(hints/*.md). 연결 코드가 아니라 AI가 읽는 설명이다.
 // 맨 위 --- 사이에 어느 창에 쓰는지 적는다.
 //   app: kakaotalk, kakaotalkui     프로그램 이름 (쉼표로 여럿)
-//   title: Discord                  창 제목에 들어 있는 글 (웹으로 쓰는 서비스용)
+//   title: Discord                  창 제목에 들어 있는 글 (웹으로 쓰는 서비스용). 앞에 =를 붙이면 제목이 꼭 그것일 때만
 //   send: user                      보내기는 사용자가 직접 누른다 (AI는 글만 넣는다)
 // 사용자가 데이터 폴더의 hints/에 더한 글도 함께 읽는다. 길잡이로 안전 검사를 느슨하게 할 수는 없다.
 const fs = require("node:fs");
@@ -45,7 +45,7 @@ const loadHints = (folders) =>
 const hintsFor = (hints, win) => {
   const exe = exeBase(win?.app);
   const title = String(win?.title || "").toLowerCase();
-  return hints.filter((hint) => hint.apps.includes(exe) || hint.titles.some((text) => title.includes(text)));
+  return hints.filter((hint) => hint.apps.includes(exe) || hint.titles.some((text) => (text.startsWith("=") ? title === text.slice(1) : title.includes(text))));
 };
 
 module.exports = { loadHints, hintsFor, parseHint };

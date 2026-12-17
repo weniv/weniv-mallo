@@ -788,6 +788,13 @@ test("부탁한 사람과 대화방 이름이 전혀 다르면 한 번 돌려보
   const [stopped, reason] = await send("카톡에서 김철수한테 안녕이라고 보내 줘", "이위니");
   assert.ok(stopped);
   assert.match(reason, /부탁한 사람\(김철수\)과 이 창의 이름이 달라요/);
+  const family = written({ title: "가족방" });
+  family.elements.push({ role: "Text", label: "엄마: 저녁 뭐 먹을까" });
+  const { desk, asked } = setup([family], { answer: false });
+  desk.begin(null, "엄마한테 김치찌개라고 보내 줘");
+  await desk.call("look", { window: 1 });
+  await desk.call("click", { window: 1, element: 1, label: "전송" });
+  assert.equal(asked.length, 1, "방 안에 그 사람의 글이 있으면 맞는 방이다");
   for (const [wish, title] of [
     ["김철수 팀장님한테 안녕이라고 보내 줘", "김철수"],
     ["김대리한테 보고서 보내 줘", "하늘상사 김대리"],
@@ -808,4 +815,18 @@ test("이름이 숫자인 단추는 같은 번호의 다른 요소보다 먼저�
   await desk.call("look", { window: 1 });
   for (const label of ["1", "[1]", "3"]) await desk.call("click", { window: 1, label });
   assert.deepEqual(hand.acts().map(([, args]) => args.element_token.split(":")[1]), ["2", "1", "3"]);
+});
+
+test("설정 앱: 켜짐과 꺼짐이 보이고, 숨은 '시스템' 메뉴와 헷갈리지 않으며, 막대에는 숫자를 넣는다", async () => {
+  const tree = cleanTree('- Window "설정"\n  - MenuBar "시스템"\n    - [0] MenuItem "시스템"\n  - [1] ListItem "시스템" [selected=false actions=[select]]\n  - [2] Button "Bluetooth" [id=SystemSettings_x selected=true actions=[toggle]]\n  - [3] Button "야간 모드" [id=SystemSettings_y help="밤에 selected=true" selected=false actions=[toggle]]');
+  assert.equal(tree, ['Window "설정"', ' [1] ListItem "시스템"', ' [2] Button "Bluetooth" [켜짐]', ' [3] Button "야간 모드" [help="밤에 selected=true" 꺼짐]'].join("\n"));
+  const { desk, hand, asked } = setup([{ id: 1, app: "ApplicationFrameHost.exe", title: "설정", elements: [{ role: "MenuItem", label: "시스템" }, { role: "ListItem", label: "시스템", actions: ["select"] }, { role: "Slider", label: "출력 볼륨 조정", value: "50", actions: ["set_value"] }] }], { answer: true });
+  desk.begin(null, "소리 크기 30으로 해 줘");
+  await desk.call("look", { window: 1 });
+  await desk.call("click", { window: 1, label: "시스템" });
+  assert.match((await desk.call("type_text", { window: 1, element: 2, text: "조금" })).text, /숫자만/);
+  asked.length = 0;
+  await desk.call("type_text", { window: 1, element: 2, text: "30" });
+  assert.equal(asked[0].kind, "change");
+  assert.deepEqual(hand.acts().map(([tool, args]) => [tool, args.element_token.split(":")[1], args.value]), [["click", "1", undefined], ["set_value", "2", "30"]]);
 });

@@ -556,3 +556,50 @@ input[type="checkbox"] {
 .login-form .button {
   justify-self: end;
 }
+
+/* 휴대폰에서 쓰기 */
+.phone-body {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.phone-body .logins {
+  width: 100%;
+}
+.card {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 16px;
+  border: 1px solid var(--grayLv2);
+  border-radius: 12px;
+  text-align: center;
+}
+.card-buttons {
+  display: flex;
+  gap: 8px;
+}
+.card .ask-buttons {
+  width: 100%;
+}
+.qr {
+  width: 220px;
+  height: 220px;
+}
+.code {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  text-indent: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.messages .user.phone {
+  background: var(--activation);
+}
+.messages .user.phone::before {
+  display: block;
+  color: var(--grayLv3A11y);
+  content: "휴대폰에서";
+  font-size: 12px;
+}

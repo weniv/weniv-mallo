@@ -3,22 +3,6 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const { call } = window.mallo;
 
-const ASK = {
-  send: ["보낼까요?", "보내기"],
-  delete: ["지우거나 닫을까요?", "그렇게 하기"],
-  pay: ["결제로 이어질 수 있어요. 누를까요?", "누르기"],
-  grant: ["허락하는 단추예요. 누를까요?", "누르기"],
-  paste: ["붙여 넣을까요?", "붙여 넣기"],
-  url: ["이 주소로 갈까요?", "가기"],
-  type: ["이 페이지에 글을 넣을까요?", "넣기"],
-  login: ["저장해 둔 계정으로 로그인할까요?", "로그인하기"],
-  open: ["열어도 될까요?", "열기"],
-  change: ["이대로 바꿀까요?", "바꾸기"],
-  save: ["원래 파일에 저장할까요?", "저장하기"],
-  see: ["화면 그림을 AI에게 보일까요?", "보이기"],
-  install: ["앱을 설치할까요?", "설치하기"],
-  unknown: ["눌러도 될까요?", "누르기"],
-};
 const HOTKEY_NAME = (value) => value.replace("Control", "Ctrl").replace(/\+/g, " + ").replace("Space", "스페이스");
 
 let state = null;
@@ -52,7 +36,7 @@ const drawMessages = () => {
       item = document.createElement("li");
       list.append(item);
     }
-    item.className = message.role;
+    item.className = message.phone ? `${message.role} phone` : message.role;
     if (item.dataset.text !== message.text) {
       item.dataset.text = message.text;
       item.textContent = message.text;
@@ -74,8 +58,7 @@ const drawAsk = () => {
   toggle($("#ask"), !!ask);
   if (!ask || shownAsk === ask.id) return;
   shownAsk = ask.id;
-  const [title, yes] = ASK[ask.kind] || ASK.unknown;
-  const careful = ["delete", "pay", "grant"].includes(ask.kind);
+  const { title, yes, careful } = ask;
   $("#ask").classList.toggle("careful", careful);
   $("#ask-title").textContent = title;
   $("#ask-reason").textContent = ask.reason;
@@ -158,7 +141,48 @@ const drawFamily = () => {
   );
 };
 
+const drawPhone = () => {
+  const { phone, settings } = state;
+  const { pair } = phone;
+  $("#phone-on").checked = settings.phone;
+  $("#phone-awake").checked = settings.phoneAwake;
+  toggle($("#phone-body"), settings.phone);
+  setText("phoneLink", phone.link === "on" ? (phone.devices.length || pair ? "" : "연결한 휴대폰이 아직 없어요.") : phone.link === "refused" ? "서버가 연결을 받지 않아요. 잠시 뒤 다시 해요." : "서버에 연결하고 있어요…");
+  setText("phoneError", phone.error);
+  toggle($("#phone-start"), !pair);
+  $("#phone-start").disabled = phone.link !== "on";
+  toggle($("#phone-scan"), pair?.step === "scan");
+  toggle($("#phone-check"), pair?.step === "check");
+  setText("phoneCode", pair?.code);
+  setText("phoneName", pair?.name);
+  const qr = $("#phone-qr");
+  if (pair?.step === "scan" && qr.dataset.until !== String(pair.until)) {
+    qr.dataset.until = String(pair.until);
+    qr.setAttribute("viewBox", `-3 -3 ${pair.qr.size + 6} ${pair.qr.size + 6}`);
+    qr.querySelector("path").setAttribute("d", pair.qr.path);
+    $("#phone-start").scrollIntoView({ block: "start" });
+    $("#phone-scan").scrollIntoView({ block: "nearest" });
+  }
+  const list = $("#phones");
+  const key = JSON.stringify(phone.devices);
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  list.replaceChildren(
+    ...phone.devices.map(({ id, name, online }) => {
+      const row = Object.assign(document.createElement("li"), { className: "row" });
+      const label = document.createElement("span");
+      label.append(name, " ", Object.assign(document.createElement("span"), { className: "hint", textContent: online ? "지금 보고 있어요" : "연결해 둠" }));
+      const button = Object.assign(document.createElement("button"), { type: "button", className: "text-button", textContent: "연결 끊기" });
+      button.setAttribute("aria-label", `${name} 연결 끊기`);
+      button.addEventListener("click", () => call("phone", "remove", id));
+      row.append(label, button);
+      return row;
+    }),
+  );
+};
+
 const drawSettings = () => {
+  drawPhone();
   drawLogins();
   drawFamily();
   setText("familyStep", state.familyStep);
@@ -355,6 +379,17 @@ $("#chatgpt-model").addEventListener("change", (event) => call("settings", { cha
 $("#claude-model").addEventListener("change", (event) => call("settings", { claudeModel: event.target.value }));
 $("#hotkey").addEventListener("change", (event) => call("settings", { hotkey: event.target.value }));
 $("#microphone").addEventListener("change", (event) => call("settings", { microphone: event.target.value }));
+$("#phone-on").addEventListener("change", (event) => call("phone", "turn", event.target.checked));
+$("#phone-awake").addEventListener("change", (event) => call("settings", { phoneAwake: event.target.checked }));
+$("#phone-start").addEventListener("click", () => call("phone", "pair"));
+$("#phone-cancel").addEventListener("click", () => call("phone", "cancel"));
+$("#phone-no").addEventListener("click", () => call("phone", "cancel"));
+$("#phone-yes").addEventListener("click", () => call("phone", "accept", $("#phone-check .code").textContent));
+$("#phone-copy").addEventListener("click", async (event) => {
+  await call("phone", "copy");
+  event.target.textContent = "복사했어요";
+  setTimeout(() => { event.target.textContent = "연결 주소 복사"; }, 1500);
+});
 $("#speak").addEventListener("change", (event) => call("settings", { speak: event.target.checked }));
 $("#auto-start").addEventListener("change", (event) => call("auto-start", event.target.checked));
 $("#clear-logs").addEventListener("click", async (event) => {
@@ -367,7 +402,7 @@ $("#traffic").addEventListener("toggle", async (event) => {
   const list = await call("traffic");
   const rows = list.reverse().map((item) => {
     const row = document.createElement("li");
-    row.textContent = `${new Date(item.at).toLocaleTimeString("ko-KR")} ${item.host}${item.path} ${item.bytes > 0 ? `${Math.max(1, Math.round(item.bytes / 1024))}KB` : ""}`;
+    row.textContent = `${new Date(item.at).toLocaleTimeString("ko-KR")} ${item.host}${item.path} ${item.bytes > 0 ? `${Math.max(1, Math.round(item.bytes / 1024))}KB` : ""}${item.times > 1 ? ` (${item.times}번)` : ""}`;
     return row;
   });
   if (!rows.length) rows.push(Object.assign(document.createElement("li"), { textContent: "아직 없어요." }));

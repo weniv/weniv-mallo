@@ -65,11 +65,34 @@
 | Claude Desktop·Claude Code | 설정에서 **연결하기**를 누르고 Claude에 부탁 | 쓰고 있는 Claude 구독 |
 | Claude API | 설정에서 API 키 넣기 | 쓴 만큼 Anthropic이 청구 |
 
-위니브는 AI 요금을 받지 않고, 중간 서버도 두지 않습니다.
+위니브는 AI 요금을 받지 않습니다. AI와는 이 컴퓨터가 바로 이야기하고, 중간 서버를 두지 않습니다.
+
+## 휴대폰에서 쓰기
+
+밖에서 휴대폰으로 부탁하면 집이나 사무실의 내 컴퓨터가 합니다. 하는 일을 보고, 보내기 전의 물음에 답하고, 멈추는 것도 휴대폰에서 됩니다.
+
+1. 컴퓨터의 weniv mallo **설정 → 휴대폰에서 쓰기**를 켜고 **휴대폰 연결하기**를 누릅니다.
+2. 나온 QR을 휴대폰 카메라로 찍습니다. 스토어에서 앱을 받지 않아도 됩니다.
+3. 두 화면의 네 자리 숫자가 같으면 컴퓨터에서 **같아요, 연결하기**를 누릅니다.
+4. **홈 화면에 추가**해 두면 다음부터 앱처럼 열립니다.
+
+컴퓨터와 weniv mallo가 켜져 있어야 합니다. 꺼져 있을 때 부탁하면 맡아 두었다가 12시간 안에 켜졌을 때 합니다. 화면이 잠겨 있으면 마우스와 키보드를 쓰는 일은 하지 못할 수 있습니다. 휴대폰에서 부탁한 일은 컴퓨터에 연결한 ChatGPT나 Claude API로 합니다. Claude Desktop·Claude Code 연결만 쓰고 있다면 휴대폰에서는 쓸 수 없습니다.
+
+**처음에는 꺼져 있습니다.** 켜면 휴대폰과 주고받는 말이 암호화되어 위니브의 중계 서버(`mallo.wenivops.co.kr`)를 지나갑니다.
+
+| | 내용 |
+|---|---|
+| 서버가 볼 수 없는 것 | 부탁한 말, 답, 목소리, 물음의 내용, 컴퓨터와 휴대폰의 이름. 여는 열쇠가 QR로만 건네져 서버에 없습니다 |
+| 서버가 알 수 있는 것 | 접속 주소(IP), 언제 얼마나 오갔는지 |
+| 서버에 남는 것 | 기기를 알아보는 지문(SHA-256), 컴퓨터가 꺼져 있을 때 맡긴 잠긴 부탁(전하면 지우고, 전하지 못해도 12시간 뒤 지움) |
+
+휴대폰 화면은 웹 페이지라 열 때마다 서버에서 받습니다. 그래서 서버가 나쁜 화면을 내주면 막지 못합니다. 이 점이 이 방식의 한계입니다. 대신 화면과 서버의 소스를 [`phone`](phone) 폴더에 모두 공개하고, 지금 떠 있는 화면이 공개된 소스와 같은지 `npm run phone:verify`로 누구나 확인할 수 있게 했습니다. 남의 서버를 쓰고 싶지 않으면 [직접 띄울 수도 있습니다](phone/README.md).
+
+휴대폰을 잃어버렸으면 설정에서 **연결 끊기**를 누르세요. 바로 들어오지 못합니다.
 
 ## 밖으로 나가는 것
 
-weniv mallo가 내 정보를 보내는 곳은 사용자가 고른 AI뿐입니다.
+weniv mallo가 내 정보를 보내는 곳은 사용자가 고른 AI뿐입니다. [휴대폰에서 쓰기](#휴대폰에서-쓰기)를 켰을 때만, 내 휴대폰과 주고받는 말이 암호화되어 위니브의 중계 서버를 지나갑니다.
 
 | 고른 AI | 연결하는 주소 |
 |---|---|
@@ -81,7 +104,7 @@ weniv mallo가 내 정보를 보내는 곳은 사용자가 고른 AI뿐입니다
 - 받기만 하는 곳: 위니브 앱을 설치해도 된다고 허락했을 때만 GitHub(`github.com`과 그 파일 서버)에서 설치 파일을 받습니다. 주소를 부르는 것 말고는 아무것도 보내지 않습니다. 받은 파일은 [`installers.json`](desktop/main/installers.json)에 적힌 지문(SHA-256)과 같을 때만 설치합니다.
 - 위니브 앱과는 이 컴퓨터 안에서만 이야기합니다. 그 앱들도 문서를 밖으로 보내지 않습니다.
 - 컴퓨터 안에만 있는 것: 목소리(말은 컴퓨터 안에서 글로 바꿉니다), 로그인 열쇠와 저장한 로그인 정보(Windows 암호화로 잠급니다), 설정, 한 일 기록(30일 뒤 지웁니다).
-- 없는 것: 사용 통계, 오류 보고, 자동 업데이트, 위니브 서버.
+- 없는 것: 사용 통계, 오류 보고, 자동 업데이트. 휴대폰에서 쓰기를 켜지 않으면 위니브 서버에 연결하지도 않습니다.
 
 weniv mallo가 움직이는 프로그램은 평소처럼 자기 서버와 이야기합니다. 카카오톡으로 메시지를 보내면 그 메시지는 카카오로 갑니다.
 
@@ -138,15 +161,16 @@ node scripts/update-installers.mjs   # 위니브 앱의 새 판 주소와 지문
 
 | 폴더 | 하는 일 |
 |---|---|
-| `desktop/main` | 앱의 몸통. `safety.js` 안전 검사, `desk.js` 화면 읽기와 행동, `net.js` 인터넷, `apps.js` 위니브 앱 부르기, `ai/` AI 연결 |
+| `desktop/main` | 앱의 몸통. `safety.js` 안전 검사, `desk.js` 화면 읽기와 행동, `net.js` 인터넷, `apps.js` 위니브 앱 부르기, `phone.js` 휴대폰에서 쓰기, `ai/` AI 연결 |
 | `desktop/renderer` | 화면 |
 | `desktop/mcp` | Claude Desktop·Claude Code 연결 |
 | `native/hand` | 손과 귀(Rust) |
+| `phone` | 휴대폰 화면(`public`)과 중계 서버(`server.js`) |
 | `hints` | 프로그램마다 쓰는 법 |
 
 ## 함께 쓴 오픈소스
 
-[Cua Driver](https://github.com/trycua/cua)(손), [whisper.cpp](https://github.com/ggml-org/whisper.cpp)와 OpenAI Whisper(귀), [Electron](https://www.electronjs.org), [Pretendard](https://github.com/orioncactus/pretendard). Cua Driver는 사용 정보를 보내는 부분을 빼고 조작하는 부분만 가져왔습니다. 전체 목록은 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)에 있습니다.
+[Cua Driver](https://github.com/trycua/cua)(손), [whisper.cpp](https://github.com/ggml-org/whisper.cpp)와 OpenAI Whisper(귀), [Electron](https://www.electronjs.org), [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), [Pretendard](https://github.com/orioncactus/pretendard). Cua Driver는 사용 정보를 보내는 부분을 빼고 조작하는 부분만 가져왔습니다. 전체 목록은 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)에 있습니다.
 
 ## 사용 조건
 

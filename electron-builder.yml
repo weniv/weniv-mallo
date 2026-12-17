@@ -11,6 +11,9 @@ files:
   - LICENSE
   - THIRD-PARTY-NOTICES.txt
   - desktop/**
+  # 휴대폰 화면과 함께 쓰는 암호화·연결 코드 (휴대폰 화면과 중계 서버는 넣지 않는다)
+  - phone/public/seal.js
+  - phone/public/link.js
   - hints/**
   - "!desktop/build/icon.svg"
   # 돌아가는 데 쓰지 않는 것

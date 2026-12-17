@@ -2,10 +2,12 @@
 //
 //   말 → 귀(stt, 이 컴퓨터) → AI(사용자의 ChatGPT·Claude) → 안전 검사(safety) → 손(native/hand) → 화면 다시 읽기
 //
-// 서버가 없다. 밖으로 보내는 곳은 사용자가 고른 AI뿐이고(net.js), 설정·열쇠·기록은 이 컴퓨터에만 둔다(store.js).
+// 밖으로 보내는 곳은 사용자가 고른 AI뿐이고(net.js), 설정·열쇠·기록은 이 컴퓨터에만 둔다(store.js).
+// 휴대폰에서 쓰기를 켰을 때만 내 휴대폰과 주고받는 잠긴 봉투가 중계 서버를 지나간다(phone.js). 서버는 열지 못한다.
+const os = require("node:os");
 const path = require("node:path");
 const fs = require("node:fs");
-const { app, BrowserWindow, Menu, Tray, clipboard, globalShortcut, ipcMain, nativeImage, safeStorage, screen, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, Tray, clipboard, globalShortcut, ipcMain, nativeImage, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell } = require("electron");
 
 // 시험할 때 실제 설정을 건드리지 않게 다른 폴더를 쓴다
 if (process.env.MALLO_USER_DATA) app.setPath("userData", process.env.MALLO_USER_DATA);
@@ -15,6 +17,7 @@ app.commandLine.appendSwitch("disable-features", "OptimizationHints,MediaRouter,
 
 const { createAgent } = require("./agent");
 const { createApps } = require("./apps");
+const { wordAsk } = require("./asks");
 const { startBridge } = require("./bridge");
 const { createChatGPT, USAGE_URL } = require("./ai/chatgpt");
 const { createChatGPTAuth } = require("./ai/chatgptAuth");
@@ -26,6 +29,7 @@ const { createHand } = require("./hand");
 const { loadHints } = require("./hints");
 const { createLogins } = require("./logins");
 const net = require("./net");
+const { createPhone } = require("./phone");
 const { createLog, createSecrets, createSettings } = require("./store");
 const { createStt } = require("./stt");
 
@@ -41,6 +45,7 @@ const LINKS = {
 };
 const HOTKEYS = ["Control+Alt+H", "Control+Alt+Space", "Control+Shift+Space", "F9"];
 const ASK_TIMEOUT = 3 * 60_000;
+const ASK_TIMEOUT_PHONE = 10 * 60_000;
 const PANEL = { width: 392, height: 600, margin: 16 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -100,6 +105,7 @@ function start() {
     apps: { desktopInstalled: false, desktop: false, codeInstalled: false, code: false, message: "" },
     family: family.list(),
     familyStep: "",
+    phone: null,
     logins: logins.list(),
     loginError: "",
     hotkeys: HOTKEYS,
@@ -113,14 +119,17 @@ function start() {
   let quitting = false;
   let sending = null;
   const push = () => {
+    phone?.changed();
     if (sending) return;
     sending = setTimeout(() => {
       sending = null;
       if (panel && !panel.isDestroyed()) panel.webContents.send("state", state);
     }, 30);
   };
+  let phone = null;
+  let lastMessage = Date.now();
   const say = (role, text, extra = {}) => {
-    state.messages.push({ role, text, ...extra });
+    state.messages.push({ id: (lastMessage += 1), role, text, ...extra });
     if (state.messages.length > 200) state.messages.shift();
     push();
   };
@@ -165,10 +174,11 @@ function start() {
 
   // ── 묻기 ──
   let answerAsk = null;
+  let byPhone = false; // 지금 하는 일을 휴대폰에서 부탁했다
   const ask = ({ kind, reason, rows }) =>
     new Promise((resolve) => {
       const id = Date.now();
-      const timer = setTimeout(() => answerAsk?.(id, false), ASK_TIMEOUT);
+      const timer = setTimeout(() => answerAsk?.(id, false), byPhone ? ASK_TIMEOUT_PHONE : ASK_TIMEOUT);
       answerAsk = (given, allowed) => {
         if (given !== id) return;
         clearTimeout(timer);
@@ -177,7 +187,7 @@ function start() {
         push();
         resolve(allowed);
       };
-      state.ask = { id, kind, reason, rows };
+      state.ask = wordAsk({ id, kind, reason, rows });
       showPanel({ focus: false });
       push();
     });
@@ -218,7 +228,7 @@ function start() {
         setStep("생각하고 있어요");
       } else if (event.type === "delta") {
         if (!reply) {
-          reply = { role: "ai", text: "" };
+          reply = { id: (lastMessage += 1), role: "ai", text: "" };
           raw = "";
           state.messages.push(reply);
         }
@@ -239,7 +249,7 @@ function start() {
     hand.stop();
   };
 
-  const run = async (request) => {
+  const run = async (request, from = {}) => {
     const text = String(request || "").trim().slice(0, 4000);
     if (!text) return;
     if (state.busy) {
@@ -247,16 +257,19 @@ function start() {
       return;
     }
     const provider = settings.get("ai") === "claude" ? state.claude : state.chatgpt;
-    say("user", text);
+    say("user", text, from.phone ? { phone: true, rid: from.rid } : {});
     if (!provider.connected) {
       say("error", settings.get("ai") === "claude" ? "설정에서 Claude API 키를 먼저 넣어 주세요." : "먼저 ChatGPT에 연결해 주세요.");
       return;
     }
     state.busy = true;
+    byPhone = from.phone === true;
     stopper = new AbortController();
     setTrayMenu();
+    // 휴대폰에서 부탁한 일도 이 컴퓨터 앞에 있는 사람이 보고 멈출 수 있어야 한다
+    if (byPhone) showPanel({ focus: false });
     push();
-    log.add({ type: "request", length: text.length, ai: settings.get("ai") });
+    log.add({ type: "request", length: text.length, ai: settings.get("ai"), phone: byPhone });
     try {
       const result = await agent.run(text, stopper.signal);
       if (settings.get("speak")) panel?.webContents.send("speak", result.text);
@@ -271,11 +284,88 @@ function start() {
     } finally {
       reply = null;
       stopper = null;
+      byPhone = false;
       state.busy = false;
       setTrayMenu();
       setStep("");
+      nextFromPhone();
     }
   };
+
+  // ── 휴대폰에서 쓰기 ──
+  // 컴퓨터가 꺼져 있는 동안 온 부탁이 여럿일 수 있어 하나씩 차례로 한다
+  let fromPhone = [];
+  const nextFromPhone = () => {
+    if (state.busy || !fromPhone.length) return;
+    const { text, rid } = fromPhone.shift();
+    void run(text, { phone: true, rid });
+  };
+  const newChat = () => {
+    if (state.busy) return;
+    agent.newConversation();
+    state.messages = [];
+    push();
+  };
+  let locked = false;
+  phone = createPhone({
+    ...net.phoneRelay({ packaged: app.isPackaged, local: process.env.MALLO_RELAY }),
+    hostName: os.hostname(),
+    load: () => secrets.get("phone"),
+    save: (value) => secrets.set("phone", value),
+    view: () => {
+      const claudeChosen = settings.get("ai") === "claude";
+      return {
+        messages: state.messages,
+        step: state.step,
+        busy: state.busy,
+        ask: state.ask,
+        waiting: fromPhone.map(({ rid, text }) => ({ rid, text })),
+        locked,
+        ai: (claudeChosen ? state.claude : state.chatgpt).connected ? (claudeChosen ? "Claude" : "ChatGPT") : "",
+      };
+    },
+    act: {
+      run: (item) => {
+        fromPhone.push(item);
+        nextFromPhone();
+        push();
+      },
+      late: ({ text, rid }) => {
+        say("user", text, { phone: true, rid });
+        say("note", "너무 늦게 도착한 부탁이라 하지 않았어요. 필요하면 다시 부탁해 주세요.");
+      },
+      tell: (text, role) => say(role, text),
+      answer: (id, allowed) => answerAsk?.(id, allowed),
+      stop: () => {
+        fromPhone = [];
+        stop();
+        push();
+      },
+      fresh: newChat,
+    },
+    hear: (pcm, signal) => stt.transcribe(pcm, { signal }),
+    warm: () => stt.warm(),
+    onChange: () => {
+      if (phone) state.phone = phone.state;
+      push();
+    },
+    log: log.add,
+  });
+  state.phone = phone.state;
+  // 켜 둔 동안에는 전원에 꽂힌 컴퓨터가 저절로 잠들지 않게 한다 (화면은 꺼진다)
+  let blocker = null;
+  const applyAwake = () => {
+    const want = settings.get("phone") && settings.get("phoneAwake") && !powerMonitor.onBatteryPower;
+    if (want && blocker === null) blocker = powerSaveBlocker.start("prevent-app-suspension");
+    if (!want && blocker !== null) {
+      powerSaveBlocker.stop(blocker);
+      blocker = null;
+    }
+  };
+  for (const name of ["on-ac", "on-battery"]) powerMonitor.on(name, applyAwake);
+  powerMonitor.on("resume", () => phone.again());
+  powerMonitor.on("lock-screen", () => { locked = true; push(); });
+  powerMonitor.on("unlock-screen", () => { locked = false; push(); });
 
   // ── AI 앱 연결 (Claude Desktop·Claude Code) ──
   const guest = { desk: null, last: 0, blockedUntil: 0 };
@@ -309,6 +399,7 @@ function start() {
           state.busy = false;
           setTrayMenu();
           setStep("");
+          nextFromPhone();
         }
       },
     },
@@ -413,11 +504,18 @@ function start() {
   on("quit", () => app.quit());
   on("copy", (text) => clipboard.writeText(String(text)));
   on("open-link", (name) => Object.hasOwn(LINKS, name) && shell.openExternal(LINKS[name]));
-  on("new-chat", () => {
-    if (state.busy) return;
-    agent.newConversation();
-    state.messages = [];
-    push();
+  on("new-chat", newChat);
+  on("phone", async (what, value) => {
+    if (what === "turn") {
+      settings.set({ phone: value === true });
+      state.settings = settings.all();
+      applyAwake();
+      await phone.turn(value === true);
+    } else if (what === "pair") await phone.startPair();
+    else if (what === "accept") await phone.acceptPair(value);
+    else if (what === "cancel") await phone.cancelPair();
+    else if (what === "remove") await phone.remove(String(value));
+    else if (what === "copy" && phone.state.pair?.link) clipboard.writeText(phone.state.pair.link);
   });
   on("listen", listen);
   on("listening", (value, problem) => {
@@ -468,6 +566,7 @@ function start() {
     if (before.hotkey !== settings.get("hotkey")) applyHotkey();
     // AI나 모델을 바꾸면 이어 온 대화는 새 AI가 읽을 수 없다
     if (["ai", "chatgptModel", "claudeModel"].some((key) => before[key] !== settings.get(key))) agent.newConversation();
+    if (before.phoneAwake !== settings.get("phoneAwake")) applyAwake();
     state.settings = settings.all();
     push();
   });
@@ -616,6 +715,7 @@ function start() {
   app.on("will-quit", () => {
     globalShortcut.unregisterAll();
     bridge.stop();
+    phone.close();
     family.close();
     hand.stop();
     stt.close();
@@ -639,5 +739,9 @@ function start() {
   if (!process.argv.includes("--hidden")) panel.once("ready-to-show", () => showPanel());
   hand.start().catch((error) => say("error", error.message));
   loadModels();
+  if (settings.get("phone")) {
+    void phone.turn(true);
+    applyAwake();
+  }
   setTimeout(() => stt.prime(path.join(USER_DATA, "ear-ready.txt"), state.version), 4000);
 }

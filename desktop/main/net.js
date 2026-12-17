@@ -1,10 +1,13 @@
 // 밖으로 나가는 문은 여기 하나다. 사용자가 고른 AI의 주소로만 나간다.
-// 하나 더 있는 것은 받기만 하는 길이다: 사용자가 위니브 앱 설치를 허락했을 때 공식 설치 파일을 GitHub에서 받는다 (download).
+// 사용자가 켜거나 허락했을 때만 쓰는 길이 둘 더 있다:
+//   phone     설정에서 '휴대폰에서 쓰기'를 켰을 때, 내 휴대폰과 주고받는 잠긴 봉투를 중계 서버에 맡긴다 (phone.js)
+//   download  위니브 앱 설치를 허락했을 때, 공식 설치 파일을 GitHub에서 받기만 한다
 // 앱의 다른 파일에서는 fetch·http·https·net.request를 쓰지 않는다 (tests/privacy.test.mjs가 확인한다).
 // 사용 정보 수집, 오류 자동 보고, 업데이트 확인, 글꼴·스크립트 내려받기가 없다.
 const HOSTS = {
   chatgpt: new Set(["auth.openai.com", "api.openai.com"]),
   claude: new Set(["api.anthropic.com"]),
+  phone: new Set(["mallo.wenivops.co.kr"]),
 };
 
 /** 켜 둔 동안 나간 요청 기록 (주소와 크기만, 설정 화면에서 사용자가 본다) */
@@ -13,7 +16,14 @@ const history = [];
 const createFetch = (service, impl = globalThis.fetch) => async (input, init = {}) => {
   const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
   if (url.protocol !== "https:" || !HOSTS[service]?.has(url.host)) throw new Error(`허락하지 않은 주소라 보내지 않았어요: ${url.host}`);
-  const entry = { at: Date.now(), host: url.host, path: url.pathname, bytes: typeof init.body === "string" ? Buffer.byteLength(init.body) : init.body ? -1 : 0, status: 0 };
+  const entry = { at: Date.now(), host: url.host, path: url.pathname, bytes: typeof init.body === "string" ? Buffer.byteLength(init.body) : init.body ? -1 : 0, status: 0, times: 1 };
+  // 휴대폰과는 자주 주고받으므로 같은 곳은 한 줄에 더한다
+  const same = service === "phone" ? history.findIndex((item) => item.host === entry.host && item.path === entry.path) : -1;
+  if (same >= 0) {
+    const [before] = history.splice(same, 1);
+    entry.bytes += before.bytes;
+    entry.times += before.times;
+  }
   history.push(entry);
   if (history.length > 300) history.shift();
   // 다른 주소로 넘겨주면 따라가지 않는다
@@ -44,4 +54,10 @@ const download = async (address, { signal } = {}, impl = globalThis.fetch) => {
   throw new Error("설치 파일을 받지 못했어요.");
 };
 
-module.exports = { createFetch, download, HOSTS, history };
+/** 휴대폰 중계 서버. 개발할 때만 이 컴퓨터 안의 서버로 바꿀 수 있다 */
+const phoneRelay = ({ packaged, local }) => {
+  if (!packaged && /^http:\/\/127\.0\.0\.1:\d+$/.test(local || "")) return { origin: local, fetch: globalThis.fetch };
+  return { origin: `https://${[...HOSTS.phone][0]}`, fetch: createFetch("phone") };
+};
+
+module.exports = { createFetch, download, phoneRelay, HOSTS, history };

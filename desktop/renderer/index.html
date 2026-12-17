@@ -105,6 +105,31 @@
         <p class="hint" data-text="appsMessage"></p>
       </section>
 
+      <section id="phone-section">
+        <h2>휴대폰에서 쓰기</h2>
+        <label class="row">휴대폰에서 이 컴퓨터에 부탁하기<input id="phone-on" type="checkbox" /></label>
+        <p class="hint">켜면 휴대폰과 주고받는 말이 암호화되어 위니브 서버를 지나가요. 여는 열쇠는 이 컴퓨터와 내 휴대폰에만 있어서 위니브도 볼 수 없어요. 꺼 두면 서버에 연결하지 않아요.</p>
+        <div id="phone-body" class="phone-body" hidden>
+          <ul id="phones" class="logins"></ul>
+          <p class="hint" data-text="phoneLink" aria-live="polite"></p>
+          <button class="button" id="phone-start" type="button">휴대폰 연결하기</button>
+          <div id="phone-scan" class="card" hidden>
+            <p>휴대폰 카메라로 찍어서 열어 주세요.</p>
+            <svg id="phone-qr" class="qr" role="img" aria-label="휴대폰 연결 QR 코드" shape-rendering="crispEdges"><path /></svg>
+            <p class="hint">5분 동안 한 번만 쓸 수 있어요. 다른 사람에게 보여 주지 마세요.</p>
+            <p class="card-buttons"><button class="text-button" id="phone-copy" type="button">연결 주소 복사</button><button class="text-button" id="phone-cancel" type="button">그만두기</button></p>
+          </div>
+          <div id="phone-check" class="card" role="alertdialog" aria-labelledby="phone-check-title" hidden>
+            <p id="phone-check-title"><b data-text="phoneName"></b>에 이 숫자가 보이나요?</p>
+            <p class="code" data-text="phoneCode"></p>
+            <div class="ask-buttons"><button class="button" id="phone-no" type="button">달라요</button><button class="button primary" id="phone-yes" type="button">같아요, 연결하기</button></div>
+          </div>
+          <label class="row">컴퓨터가 저절로 잠들지 않게 하기<input id="phone-awake" type="checkbox" /></label>
+          <p class="hint">전원에 꽂혀 있을 때만이에요. 컴퓨터와 weniv mallo가 켜져 있어야 휴대폰에서 부탁할 수 있어요.</p>
+        </div>
+        <p class="hint error" data-text="phoneError"></p>
+      </section>
+
       <section>
         <h2>함께 쓰는 위니브 앱</h2>
         <p class="hint">한글문서·엑셀·PDF·영상 편집은 이 앱들이 해요. 모두 무료 오픈소스예요. 미리 설치하지 않아도, 필요할 때 묻고 설치해요.</p>
@@ -141,7 +166,7 @@
 
       <section>
         <h2>내 데이터</h2>
-        <p class="hint">설정·열쇠·로그인 정보·기록은 이 컴퓨터에만 있어요. 밖으로 보내는 곳은 고른 AI뿐이에요. 부탁한 말과, 그 일에 필요한 창·파일의 글과 그림이 AI로 가요. 위니브 앱을 설치할 때만 GitHub에서 설치 파일을 받아요.</p>
+        <p class="hint">설정·열쇠·로그인 정보·기록은 이 컴퓨터에만 있어요. 밖으로 보내는 곳은 고른 AI뿐이에요. 부탁한 말과, 그 일에 필요한 창·파일의 글과 그림이 AI로 가요. 위니브 앱을 설치할 때만 GitHub에서 설치 파일을 받고, 휴대폰에서 쓰기를 켰을 때만 암호화한 말이 위니브 서버를 지나가요.</p>
         <details id="traffic">
           <summary>켠 뒤로 밖에 보낸 곳 보기</summary>
           <ol></ol>

@@ -1,9 +1,10 @@
-// 약속: 밖으로 나가는 곳은 사용자가 고른 AI뿐이다. 코드를 읽어 확인한다.
+// 약속: 밖으로 나가는 곳은 사용자가 고른 AI뿐이다. 휴대폰에서 쓰기를 켰을 때만 잠긴 봉투가 중계 서버를 지나간다. 코드를 읽어 확인한다.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { createFetch, download, HOSTS } = require("../desktop/main/net");
+const { createFetch, download, phoneRelay, HOSTS } = require("../desktop/main/net");
+const { DEFAULTS } = require("../desktop/main/store");
 
 const ROOT = path.join(__dirname, "..");
 const files = (folder) =>
@@ -12,10 +13,46 @@ const files = (folder) =>
     if (item.isDirectory()) return files(name);
     return /\.(js|html|css)$/.test(name) ? [name] : [];
   });
+/** 휴대폰 화면과 본체가 함께 쓰는 파일 */
+const SHARED = ["phone/public/seal.js", "phone/public/link.js"];
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
 
-test("나갈 수 있는 주소는 OpenAI와 Anthropic 셋뿐이다", () => {
-  assert.deepEqual(Object.values(HOSTS).flatMap((set) => [...set]).sort(), ["api.anthropic.com", "api.openai.com", "auth.openai.com"]);
+test("나갈 수 있는 주소는 OpenAI·Anthropic 셋과, 켰을 때만 쓰는 휴대폰 중계 서버뿐이다", () => {
+  const { phone, ...ai } = HOSTS;
+  assert.deepEqual(Object.values(ai).flatMap((set) => [...set]).sort(), ["api.anthropic.com", "api.openai.com", "auth.openai.com"]);
+  assert.deepEqual([...phone], ["mallo.wenivops.co.kr"]);
+});
+
+test("휴대폰에서 쓰기는 처음에 꺼져 있고, 꺼져 있으면 중계 서버에 연결하지 않는다", () => {
+  assert.equal(DEFAULTS.phone, false);
+  const main = read("desktop/main/main.js");
+  assert.deepEqual([...main.matchAll(/phone\.turn\(([^)]*)\)/g)].map((match) => match[1]), ["value === true", "true"]);
+  assert.match(main, /if \(settings\.get\("phone"\)\) \{\n    void phone\.turn\(true\);/);
+});
+
+test("휴대폰 중계 서버는 배포판에서 바꿀 수 없다", () => {
+  assert.equal(phoneRelay({ packaged: true, local: "http://127.0.0.1:1" }).origin, "https://mallo.wenivops.co.kr");
+  assert.equal(phoneRelay({ packaged: false, local: "http://evil.example" }).origin, "https://mallo.wenivops.co.kr");
+  assert.equal(phoneRelay({ packaged: false, local: "http://127.0.0.1:5000" }).origin, "http://127.0.0.1:5000");
+});
+
+test("배포판에 본체가 부르는 파일이 모두 들어간다", () => {
+  const list = [...read("electron-builder.yml").split("asarUnpack:")[0].matchAll(/^  - ([^"!\s].*)$/gm)].map((match) => match[1]);
+  const packed = (file) => list.some((item) => (item.endsWith("/**") ? file.startsWith(item.slice(0, -2)) : file === item));
+  const seen = new Set();
+  const visit = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    assert.ok(packed(file), file);
+    if (!file.endsWith(".js")) return;
+    for (const [, name] of read(file).matchAll(/require\("(\.{1,2}\/[^"]+)"\)/g)) {
+      const target = path.posix.join(path.posix.dirname(file), name);
+      visit([target, `${target}.js`].find((item) => fs.existsSync(path.join(ROOT, item)) && fs.statSync(path.join(ROOT, item)).isFile()));
+    }
+  };
+  visit("desktop/main/main.js");
+  visit("desktop/mcp/server.js");
+  assert.ok(seen.has("phone/public/seal.js"));
 });
 
 test("다른 주소·다른 AI의 주소·http로는 보내지 않는다", async () => {
@@ -63,13 +100,13 @@ test("설치 파일은 위니브의 공개 저장소에서만, 아무것도 보�
 
 test("net.js 밖에서는 인터넷 기능을 쓰지 않는다", () => {
   const banned = [/\bglobalThis\.fetch\b/, /require\("(node:)?https"\)/, /require\("(node:)?(dgram|http2|tls)"\)/, /net\.request/, /XMLHttpRequest/, /new WebSocket/, /EventSource/, /sendBeacon/, /autoUpdater/, /crashReporter/, /require\("(axios|undici|node-fetch|electron-updater)"\)/];
-  for (const file of files("desktop")) {
+  for (const file of [...files("desktop"), ...SHARED]) {
     if (file === "desktop/main/net.js") continue;
     for (const pattern of banned) assert.doesNotMatch(read(file), pattern, `${file} ${pattern}`);
   }
   // fetch는 net.createFetch로 만든 것을 넘겨받아서만 쓴다
-  const usesFetch = files("desktop").filter((file) => /\bfetch\(/.test(read(file)));
-  assert.deepEqual(usesFetch.sort(), ["desktop/main/ai/chatgpt.js", "desktop/main/ai/chatgptAuth.js"]);
+  const usesFetch = [...files("desktop"), ...SHARED].filter((file) => /\bfetch\(/.test(read(file)));
+  assert.deepEqual(usesFetch.sort(), ["desktop/main/ai/chatgpt.js", "desktop/main/ai/chatgptAuth.js", "phone/public/link.js"]);
   for (const file of usesFetch) assert.match(read(file), /\(\{ fetch, /, file);
   // http는 로그인 답을 받는 이 컴퓨터 안 자리(127.0.0.1)에만 쓴다
   const usesHttp = files("desktop").filter((file) => /require\("node:http"\)/.test(read(file)));
@@ -84,11 +121,20 @@ test("화면은 인터넷에서 아무것도 읽지 않는다", () => {
   assert.match(read("desktop/renderer/index.html"), /connect-src 'none'/);
 });
 
-test("배포판에 들어가는 남의 패키지는 Anthropic SDK와 그것이 쓰는 것뿐이다", () => {
+test("휴대폰 화면은 우리 서버 밖에서 아무것도 읽지 않고, 음성을 휴대폰 회사에 맡기지 않는다", () => {
+  for (const name of fs.readdirSync(path.join(ROOT, "phone/public")).filter((item) => /\.(js|html|css|webmanifest)$/.test(item))) {
+    const text = read(`phone/public/${name}`);
+    assert.doesNotMatch(text, /src="https?:|url\("?https?:|@import|importScripts|SpeechRecognition|XMLHttpRequest|sendBeacon|innerHTML|insertAdjacentHTML|eval\(/, name);
+  }
+  // 남의 꾸러미가 없는 서버
+  for (const [, name] of read("phone/server.js").matchAll(/require\("([^"]+)"\)/g)) assert.match(name, /^node:/);
+});
+
+test("배포판에 들어가는 남의 패키지는 Anthropic SDK와 그것이 쓰는 것, QR 그리기뿐이다", () => {
   const lock = JSON.parse(read("package-lock.json"));
   const shipped = Object.entries(lock.packages).filter(([name, info]) => name && !info.dev && !info.devOptional).map(([name]) => name.replace(/^.*node_modules\//, ""));
   assert.ok(shipped.includes("@anthropic-ai/sdk"));
-  assert.ok(shipped.length <= 8, shipped.join(", "));
+  assert.ok(shipped.includes("qrcode-generator") && shipped.length <= 9, shipped.join(", "));
 });
 
 test("손 프로그램에 인터넷으로 나가는 꾸러미가 없다", () => {

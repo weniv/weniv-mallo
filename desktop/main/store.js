@@ -9,7 +9,7 @@ const writeFile = (file, data) => {
   fs.renameSync(temp, file);
 };
 
-const DEFAULTS = { ai: "chatgpt", chatgptModel: "", claudeModel: "claude-opus-5-5", hotkey: "Control+Alt+H", speak: false, microphone: "", keepLogDays: 30, welcomed: false };
+const DEFAULTS = { ai: "chatgpt", chatgptModel: "", claudeModel: "claude-opus-5-5", hotkey: "Control+Alt+H", speak: false, microphone: "", keepLogDays: 30, welcomed: false, phone: false, phoneAwake: true };
 
 const createSettings = (file) => {
   let values = { ...DEFAULTS };

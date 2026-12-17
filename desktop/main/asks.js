@@ -1,0 +1,26 @@
+// 물을 때 보이는 말. 이 컴퓨터의 화면과 휴대폰 화면이 함께 쓴다.
+const ASKS = {
+  send: ["보낼까요?", "보내기"],
+  delete: ["지우거나 닫을까요?", "그렇게 하기"],
+  pay: ["결제로 이어질 수 있어요. 누를까요?", "누르기"],
+  grant: ["허락하는 단추예요. 누를까요?", "누르기"],
+  paste: ["붙여 넣을까요?", "붙여 넣기"],
+  url: ["이 주소로 갈까요?", "가기"],
+  type: ["이 페이지에 글을 넣을까요?", "넣기"],
+  login: ["저장해 둔 계정으로 로그인할까요?", "로그인하기"],
+  open: ["열어도 될까요?", "열기"],
+  change: ["이대로 바꿀까요?", "바꾸기"],
+  save: ["원래 파일에 저장할까요?", "저장하기"],
+  see: ["화면 그림을 AI에게 보일까요?", "보이기"],
+  install: ["앱을 설치할까요?", "설치하기"],
+  unknown: ["눌러도 될까요?", "누르기"],
+};
+const CAREFUL = new Set(["delete", "pay", "grant"]);
+
+/** 물음에 제목과 단추 글을 붙인다 */
+const wordAsk = ({ id, kind, reason, rows }) => {
+  const [title, yes] = ASKS[kind] || ASKS.unknown;
+  return { id, title, yes, careful: CAREFUL.has(kind), reason, rows };
+};
+
+module.exports = { ASKS, wordAsk };

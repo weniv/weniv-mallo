@@ -111,7 +111,7 @@ test("크기를 속인 압축 파일과 Windows가 다르게 만드는 이름은
 
 test("대화로 만든 스킬: 바로 앞에서 한 순서를 주고, 목록은 부탁마다 준다", async () => {
   const sent = [];
-  const answers = [{ text: "", calls: [{ id: "1", name: "click", args: { window: 1, element: 3, label: "전송" } }] }, { text: "보냈어요", calls: [] }, { text: "넣었어요", calls: [] }];
+  const answers = [{ text: "", calls: [{ id: "1", name: "click", args: { window: 1, element: 3, label: "전송" } }] }, { text: "보냈어요", calls: [] }, { text: "스킬로 만들 순서예요", calls: [] }];
   const agent = createAgent({
     desk: { begin() {}, reset() {}, call: async () => ({ text: "했어요" }) },
     createConversation: () => ({ addUser: (text) => sent.push(text), addResults() {}, next: async () => answers.shift() }),

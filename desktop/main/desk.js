@@ -146,6 +146,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
   /** 입력 칸을 눌러 두었거나 Tab으로 옮긴 창. 칸을 정하지 않고 글을 넣어도 어디에 들어갈지 안다 */
   let placed = 0;
   let sends = 0;
+  /** 이번 부탁에서 사용자가 허용해 밖으로 나갔을 수 있는 일의 수 */
+  let left = 0;
   /** 이번 부탁의 글과, 부탁에 없는 보내기를 한 번 돌려보냈는지 (AI 앱이 시킬 때는 부탁을 모른다) */
   let wish = "";
   let held = false;
@@ -284,7 +286,9 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     const want = key(/"([^"]+)"/.exec(said)?.[1] || said);
     const all = want ? [...(snaps.get(win.id)?.elements.values() || [])].filter((element) => key(element.label) && !/^(text|document|pane|group|window)$/i.test(element.role || "")) : [];
     const same = all.filter((element) => key(element.label) === want);
-    const found = same.length ? same : all.filter((element) => key(element.label).includes(want));
+    const bare = want.replace(/(단추|버튼|항목|메뉴|탭|칸|아이콘|링크|button|tab)$/, "");
+    const near = same.length ? same : all.filter((element) => key(element.label) === bare);
+    const found = near.length ? near : all.filter((element) => key(element.label).includes(want) || (bare.length >= 2 && key(element.label).includes(bare)));
     if (found.length === 1) return { hit: pick(win, found[0].element_index) };
     return { list: found.slice(0, 8).map((element) => `[${element.element_index}] ${element.role} "${clip(element.label, 60)}"`) };
   };
@@ -353,6 +357,21 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     return fields.length ? [...new Set(fields.map((element) => String(element.value || "").trim()).filter(Boolean))] : undefined;
   };
 
+  /**
+   * 보내기가 부탁과 맞는지. 만들어 달라고만 했거나 보내지 말라고 했으면 사용자에게 묻기 전에 한 번 돌려보내고(stop),
+   * 그래도 보내려 하면 허용 창에 그 사실을 적는다(note)
+   */
+  const checkWish = (win) => {
+    const forbidden = !!wish && NOT_SENDING.test(wish);
+    const unasked = !!wish && (forbidden || !SENDING.test(wish));
+    if (unasked && !held) {
+      held = true;
+      return { stop: { ok: false, text: forbidden ? "하지 않았어요. 부탁에 보내지 말라는 말이 있어요. 여기에 보내지 말라는 뜻이면 글만 넣어 두고 끝내세요. 다른 곳에 대한 말이었으면 한 번 더 하세요." : "하지 않았어요. 사용자는 보내 달라고 하지 않았어요. 만들거나 적어 두는 데까지만 하고, 남은 일이 있으면 그것을 하세요. 부탁한 일에 보내기가 꼭 필요하면 한 번 더 하세요." } };
+    }
+    const twins = win && [...alike].find(([name]) => sameTitle(name, win.title))?.[1];
+    return { note: `${forbidden ? "부탁에 보내지 말라는 말이 있었어요. " : unasked ? "부탁에는 보내 달라는 말이 없었어요. " : ""}${twins ? `이름이 비슷한 대화방이 또 있어요: ${twins.filter((name) => !sameTitle(name, win.title)).join(", ")}. ` : ""}` };
+  };
+
   const pass = async (action) => {
     alive();
     const { win } = action;
@@ -386,13 +405,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       return { ok: false, text: "하지 않았어요. 입력 칸이 비어 있어서 보낼 글이 없어요. type_text로 이 창에 글을 먼저 넣거나, 이미 보냈으면 끝내세요. 붙인 파일을 보내는 것이면 한 번 더 누르세요." };
     }
     if (verdict.kind === "send" && sends >= 5) return { ok: false, text: "하지 않았어요. 한 번에 여러 곳으로 보내는 일은 하지 않아요. 사용자에게 알리고 끝내세요." };
-    // 만들어 달라고만 했는데 보내려 들면, 사용자에게 묻기 전에 한 번 돌려보낸다
-    const unasked = ["send", "file"].includes(verdict.kind) && !!wish && (NOT_SENDING.test(wish) || !SENDING.test(wish));
-    const forbidden = unasked && NOT_SENDING.test(wish);
-    if (unasked && !held) {
-      held = true;
-      return { ok: false, text: forbidden ? "하지 않았어요. 부탁에 보내지 말라는 말이 있어요. 여기에 보내지 말라는 뜻이면 글만 넣어 두고 끝내세요. 다른 곳에 대한 말이었으면 한 번 더 하세요." : "하지 않았어요. 사용자는 보내 달라고 하지 않았어요. 만들거나 적어 두는 데까지만 하고, 남은 일이 있으면 그것을 하세요. 부탁한 일에 보내기가 꼭 필요하면 한 번 더 하세요." };
-    }
+    const leaving = ["send", "file"].includes(verdict.kind) ? checkWish(win) : { note: "" };
+    if (leaving.stop) return leaving.stop;
     // 찾기로 거른 화면이면 전체를 다시 읽어, 고른 것과 입력 칸이 허용 창에 빠지지 않게 한다
     if (win && snaps.get(win.id)?.query) {
       const { snap } = await snapshot(win);
@@ -402,14 +416,14 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
         [action.elementIndex] = same;
       }
     }
-    const twins = win && [...alike].find(([name]) => sameTitle(name, win.title))?.[1];
     const before = win ? stateOf(snaps.get(win.id)) : "";
     const clipboard = verdict.kind === "paste" ? readClipboard() : "";
-    const answer = await ask({ kind: verdict.kind, reason: `${forbidden ? "부탁에 보내지 말라는 말이 있었어요. " : unasked ? "부탁에는 보내 달라는 말이 없었어요. " : ""}${["send", "file"].includes(verdict.kind) && twins ? `이름이 비슷한 대화방이 또 있어요: ${twins.filter((name) => !sameTitle(name, win.title)).join(", ")}. ` : ""}${verdict.reason}`, rows: approvalRows(action, verdict.kind) });
+    const answer = await ask({ kind: verdict.kind, reason: `${leaving.note}${verdict.reason}`, rows: approvalRows(action, verdict.kind) });
     alive();
     log({ type: "ask", action: action.type, kind: verdict.kind, app: win?.app, answer: answer ? "허용" : "거절" });
     if (!answer) return { ok: false, refused: true, text: "사용자가 거절했어요. 같은 일을 다른 방법으로 다시 하지 말고, 거절했다고 짧게 말하고 끝내세요." };
     if (verdict.kind === "send") sends += 1;
+    if (["send", "file", "unknown", "change"].includes(verdict.kind)) left += 1;
     if (verdict.kind === "paste" && readClipboard() !== clipboard) return { ok: false, text: "묻는 사이에 클립보드가 바뀌어서 하지 않았어요." };
     const problem = win ? await recheck(action, before) : null;
     if (!problem && verdict.kind === "type") mayType.add(place);
@@ -696,7 +710,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
         if (hits.length && i > 2) break;
       }
       log({ type: "open_url", host: url.host });
-      return { text: `기본 브라우저에서 열었어요.\n${(hits.length ? hits : usable([...windows.values()]).filter((win) => BROWSERS.has(exeBase(win.app)))).map(describe).join("\n")}` };
+      return { text: `기본 브라우저에서 열었어요.\n${(hits.length ? hits : usable([...windows.values()]).filter((win) => BROWSERS.has(exeBase(win.app)))).map(describe).join("\n")}${/login|signin|sign-in|^nid\.|^accounts\./i.test(url.host + url.pathname) ? "\n(로그인 화면이면 사용자에게 묻지 말고 log_in을 부르세요. 저장된 정보가 있는지는 log_in만 알아요.)" : ""}` };
     },
 
     async click(args) {
@@ -758,14 +772,17 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       // 웹 양식처럼 칸이 여럿이면 어느 칸에 들어갈지 모른다. 바로 앞에서 칸을 눌렀으면 거기다
       if (!hit && placed !== win.id && BROWSERS.has(exeBase(win.app))) {
         const fields = [...snaps.get(win.id).elements.values()].filter((element) => /^(edit|combobox)$/i.test(element.role || "") && !isOmnibox(element.label) && !isSecretField(element));
-        if (fields.length > 1) return { text: `넣을 칸이 여럿이에요. element에 칸 번호를 넣어 다시 부르세요:\n${fields.slice(0, 12).map((element) => `[${element.element_index}] ${element.label || "이름 없는 칸"}`).join("\n")}` };
+        // 찾기 칸을 빼고 빈 칸이 하나뿐이면(답장의 본문처럼) 그 칸이다
+        const empty = fields.filter((element) => element.value === "" && !/검색|찾기|search|find/i.test(element.label || ""));
+        if (fields.length > 1 && empty.length === 1 && fields.every((element) => element.value !== undefined)) hit = pick(win, empty[0].element_index);
+        else if (fields.length > 1) return { text: `넣을 칸이 여럿이에요. element에 칸 번호를 넣어 다시 부르세요 (예: "element": ${empty[0]?.element_index ?? fields[0].element_index}):\n${fields.slice(0, 12).map((element) => `[${element.element_index}] ${element.label || "이름 없는 칸"}`).join("\n")}` };
       }
       const action = { type: "type_text", win, element: hit?.element || null, text };
       const gate = await pass(action);
       if (!gate.ok) return gate;
       onStep(`${clip(win.title, 30)}에 글을 넣고 있어요`);
       await show("type", "글 쓰는 중", win, [action.element?.frame || typed.get(win.id)?.frame]);
-      const token = hit ? pick(win, action.elementIndex ?? args.element)?.token : null;
+      const token = hit ? pick(win, action.elementIndex ?? hit.element.element_index)?.token : null;
       const typing = { ...base(win), text, literal: true };
       let done;
       if (token && args.replace) {
@@ -931,9 +948,11 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       if (Number.isInteger(args.button) && !chosen.length) return { text: "그 번호는 파일을 붙이는 단추가 아니에요. button을 빼고 다시 부르세요." };
       if (chosen.length > 1) return { text: `파일을 붙이는 단추가 여럿이에요. 어느 것인지 button으로 고르세요: ${chosen.map((element) => `[${element.element_index}] ${element.label}`).join(", ")}` };
       alive();
+      const leaving = checkWish(win);
+      if (leaving.stop) return leaving.stop;
       const answer = await ask({
         kind: "file",
-        reason: "파일을 이 창에 붙여요. 붙이면 바로 보내질 수 있어요.",
+        reason: `${leaving.note}파일을 이 창에 붙여요. 붙이면 바로 보내질 수 있어요.`,
         rows: [
           { name: "보낼 곳", value: placeOf(win) },
           ...(site ? [{ name: "사이트", value: site }] : []),
@@ -951,6 +970,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       const times = () => (snaps.get(win.id)?.tree || "").split(name).length;
       const had = times();
       sends += 1;
+      left += 1;
       onStep(`${clip(win.title, 30)}에 파일을 붙이고 있어요`);
       const button = chosen.length ? sameElement(snaps.get(win.id), chosen[0]) : null;
       if (chosen.length && !button) return { ok: false, text: "묻는 사이에 화면이 바뀌어서 하지 않았어요. 다시 살펴보세요." };
@@ -1025,6 +1045,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     },
     /** 앱이 혼자 이어서 하는 일(서식 입히기)도 커서로 보인다 */
     showWork: (name, label) => void showApp(name, label),
+    left: () => left,
     /** 새 부탁을 시작할 때 */
     begin(nextSignal, request = "") {
       wish = request;
@@ -1034,6 +1055,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       emptied.clear();
       signal = nextSignal || null;
       sends = 0;
+      left = 0;
       spent = 0;
       mayType.clear();
       typed.clear();

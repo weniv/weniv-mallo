@@ -130,9 +130,9 @@ test("긴 일은 메모로 줄여 이어 가고, 보내기 세기는 처음으�
   const agent = createAgent({ desk, full: 1000, createConversation: scripted([look, look, (given) => {
     assert.equal(given.plain, true);
     return { text: "보고서를 C:\\a.hwpx로 저장함. 남은 일: 보내기" };
-  }, { text: "보냈어요" }], seen) });
+  }, { text: "초안이 준비됐어요" }], seen) });
   const result = await agent.run("보고서 써서 보내 줘");
-  assert.equal(result.text, "보냈어요");
+  assert.equal(result.text, "초안이 준비됐어요");
   assert.equal(seen.length, 2);
   assert.match(seen[1].sent[0], /보고서 써서 보내 줘[\s\S]*C:\\a\.hwpx/);
   assert.ok(seen[1].sent[0].length < 1000);

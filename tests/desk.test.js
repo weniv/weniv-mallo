@@ -323,8 +323,8 @@ test("거절된 일을 되풀이해도 멈추고, 엉뚱한 말로 답하면 한
   const looped = await make(async ({ plain }) => { turn += 1; return plain ? { text: "못 했어요.", calls: [] } : { text: "", calls: [{ id: String(turn), name: "press_keys", args: { window: 1, keys: ["return"] } }] }; }).run("보내 줘");
   assert.equal(looped.text, "못 했어요.");
   assert.ok(turn <= 6, `${turn}번`);
-  const answers = ["第三份文档已创建。", "문서를 만들었어요."];
-  assert.equal((await make(async () => ({ text: answers.shift(), calls: [] })).run("문서 만들어 줘")).text, "문서를 만들었어요.");
+  const answers = ["第三份文档已创建。", "문서는 이런 모양이에요."];
+  assert.equal((await make(async () => ({ text: answers.shift(), calls: [] })).run("문서 만들어 줘")).text, "문서는 이런 모양이에요.");
   assert.match(say.at(-1), /한국어로/);
 });
 
@@ -489,17 +489,17 @@ test("보내 달라고 하지 않은 부탁이면 보내기를 한 번 돌려보
 test("열까요 하고 되물으면 바로 하게 하고, 무엇을 고를지 묻는 말은 그대로 둔다", async () => {
   const run = async (first) => {
     const told = [];
-    const answers = [first, "열었어요."];
+    const answers = [first, "로그인 화면이에요."];
     const agent = createAgent({ desk: { begin() {}, reset() {}, forget() {}, call: async () => ({ text: "" }) }, createConversation: () => ({ addUser: (text) => told.push(text), addResults() {}, next: async () => ({ text: answers.shift(), calls: [] }) }) });
     return { text: (await agent.run("네이버 로그인해 줘")).text, told };
   };
   const opened = await run("네이버 로그인 페이지를 열어 드릴까요?");
-  assert.equal(opened.text, "열었어요.");
+  assert.equal(opened.text, "로그인 화면이에요.");
   assert.match(opened.told.at(-1), /묻지 않고 바로/);
   const promised = await run("네, 검색 결과를 확인해 드릴게요. 잠시만 기다려 주세요.");
-  assert.equal(promised.text, "열었어요.");
+  assert.equal(promised.text, "로그인 화면이에요.");
   assert.match(promised.told.at(-1), /말만 하고 끝내지/);
-  for (const done of ["이름을 알려 주시면 바로 찾아 드릴게요.", "네이버에 로그인했어요.", "다음부터 이 순서로 정리할게요."]) assert.equal((await run(done)).text, done);
+  for (const done of ["이름을 알려 주시면 바로 찾아 드릴게요.", "다음부터 이 순서로 정리할게요."]) assert.equal((await run(done)).text, done);
   assert.equal((await run("김대리가 둘이에요. 어느 방을 열어 드릴까요?")).text, "김대리가 둘이에요. 어느 방을 열어 드릴까요?");
 });
 
@@ -561,5 +561,54 @@ test("할 일·문서 부탁에는 빠뜨리기 쉬운 것을 한 줄 함께 준
   assert.match(await sent("카톡 나와의 채팅에 오늘 할 일 정리해 줘"), /캘린더[\s\S]*\[부탁\]\n카톡 나와의/);
   assert.match(await sent("메일함에 온 메일 중에 작성해야 할 문서들 작성해 줘"), /wedocs/);
   assert.doesNotMatch(await sent("아까 그 보고서 어디에 저장했어?"), /지킬 것/);
+  assert.match(await sent("나 오늘 오후에 뭐 있어?"), /캘린더/);
   assert.doesNotMatch(await sent("가족방에 늦는다고 보내 줘"), /지킬 것/);
+});
+
+test("도구를 쓰지 않고 했다고 답하면 다시 시키고, 그래도 그러면 하지 못했다고 말한다", async () => {
+  const run = async (request, answers, left = 0) => {
+    const told = [];
+    let calls = 0;
+    const agent = createAgent({ desk: { begin() {}, reset() {}, forget() {}, left: () => left, call: async () => { calls += 1; return { text: `눌렀어요 ${calls}` }; } }, createConversation: () => ({ addUser: (text) => told.push(text), addResults() {}, next: async () => ({ calls: [], text: "", ...answers.shift() }) }) });
+    return { text: (await agent.run(request)).text, told };
+  };
+  const lied = { text: "김대리에게 견적서를 보내드렸어요." };
+  const press = { calls: [{ id: "1", name: "click", args: { window: 1, element: 1, label: "전송" } }] };
+  const twice = await run("그거 김대리한테 보내 줘", [lied, lied]);
+  assert.match(twice.told.at(-1), /실제로 움직인 일이 없다/);
+  assert.match(twice.text, /^하지 못했어요/);
+  // 실제로 보냈으면 그대로 전한다
+  assert.equal((await run("김대리한테 보내 줘", [press, lied], 1)).text, lied.text);
+  // 움직이기는 했지만 보낸 기록이 없으면 확인하게 한다
+  const unsure = await run("김대리한테 보내 줘", [press, lied, { text: "아직 보내지 못했어요." }], 0);
+  assert.match(unsure.told.at(-1), /보낸 기록이 앱에 없다/);
+  assert.equal(unsure.text, "아직 보내지 못했어요.");
+  assert.match((await run("김대리한테 보내 줘", [press, lied, lied], 0)).text, /보내드렸어요[\s\S]*보낸 기록이 없어요/);
+  // 온 글을 정리한 답의 "보냈어요"는 남이 한 일이다
+  const told = "김대리님이 견적서를 보냈어요. 회신이 필요해요.";
+  const read = { calls: [{ id: "1", name: "look", args: { window: 1 } }] };
+  const digest = await run("오늘 온 카톡 정리해 줘", [read, { text: told }], 0);
+  assert.equal(digest.text, told);
+  assert.equal(digest.told.length, 1);
+  // 답 안에 길게 써 준 글은 그대로 전한다
+  const poem = `인사말을 작성했어요.\n${"반갑습니다. ".repeat(40)}`;
+  assert.equal((await run("회의 인사말 만들어 줘", [{ text: poem }])).text, poem);
+  // 지난 일을 묻는 말에는 손대지 않는다
+  assert.equal((await run("아까 그 파일 어디에 저장했어?", [{ text: "문서 폴더에 저장했어요." }])).text, "문서 폴더에 저장했어요.");
+});
+
+test("파일 붙이기도 보내지 말라는 부탁이면 되돌리고, 빈 칸이 하나뿐이면 그 칸에 글을 넣는다", async () => {
+  const file = path.join(__dirname, "../README.md");
+  const mail = { id: 9, app: "chrome.exe", title: "새 메일", elements: [{ role: "Edit", label: "주소창 및 검색창", value: "https://mail.example.com/" }, { role: "Edit", label: "받는사람", value: "a@b.example" }, { role: "Edit", label: "메일 검색", value: "" }, { role: "Edit", label: "본문", value: "" }, { role: "Button", label: "답장" }] };
+  const { hand, desk, asked } = setup([chat(), mail], { answer: false });
+  desk.begin(null, "견적서 써 놔 줘. 보내지는 마");
+  await desk.call("look", { window: 1 });
+  assert.match((await desk.call("attach_file", { window: 1, path: file })).text, /보내지 말라는 말이 있어요/);
+  assert.equal(asked.length, 0);
+  await desk.call("look", { window: 9 });
+  await desk.call("type_text", { window: 9, text: "안녕" });
+  const [, into] = hand.acts().find(([tool]) => tool === "type_text");
+  assert.equal(into.text, "안녕");
+  assert.match(into.element_token, /:3$/);
+  assert.match((await desk.call("click", { window: 9, label: "답장 단추" })).text, /눌렀어요: 답장|사용자가 거절/);
 });

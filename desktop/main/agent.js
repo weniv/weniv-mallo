@@ -11,10 +11,12 @@ const CANNOT = /(할 수 (가 )?(는 )?없|수는 없|불가능|도와드릴 수
 /** 화면이나 파일을 읽기만 하는 도구 */
 const READS = new Set(["list_windows", "look", "wait", "read_wiki", "read_skill", "app_tools", "scroll"]);
 /** 무엇을 해 달라는 부탁. 묻는 말이면 아니다 */
-const ORDER = (request) => /(줘|줘요|주세요|주라|해|해라|놔|둬|봐|하고|하자)[.!~\s]*$/.test(request) && !/\?|어디|언제|누구|왜|얼마|뭐|무엇|몇|알려|말해|설명|번역|요약/.test(request);
+/** "엄마한테 김치찌개"처럼 받을 사람만 말한 부탁. "김대리한테 온 글"은 아니다 */
+const TO_WHOM = /[가-힣](한테|에게|께)\s+(?!온|왔|받)/;
+const ORDER = (request) => (TO_WHOM.test(request) || /(줘|줘요|주세요|주라|해|해라|놔|둬|봐|하고|하자)[.!~\s]*$/.test(request)) && !/\?|어디|언제|누구|왜|얼마|뭐|무엇|몇|알려|말해|설명|번역|요약/.test(request);
 /** 밖으로 보내 달라는 부탁. 온 글을 정리해 달라는 부탁의 "김대리가 보냈어요"를 거짓말로 보지 않으려고 따로 가린다 */
 const TO_SEND = /보내 ?(줘|주|놔|둬|고|서)|전송해|발송해|답장|남겨 ?(줘|주|놔|둬)/;
-const SENT = /보냈(어|습|다|고|네)|보내 ?(드렸|뒀|두었)|(전송|발송|답장)(했|해 ?(드렸|뒀|두었))|남겼(어|습|다)|남겨 ?(드렸|뒀|두었)/;
+const SENT = /보냈(어|습|다|고|네)|보내 ?(드렸|뒀|두었)|(전송|발송|답장)(했|해 ?(드렸|뒀|두었))|(제안|전달|말)했(어|습)|전했(어|습)|알렸(어|습)|남겼(어|습|다)|남겨 ?(드렸|뒀|두었)/;
 const DID = /(적었|넣었|만들었|저장했|지웠|열었|작성했|정리했|첨부했|등록했)(어|습)|(적어|넣어|만들어|저장해|작성해|정리해|첨부해|등록해|열어) ?(드렸|뒀|두었)/;
 /** 글을 넣을 곳을 말한 부탁 */
 const PLACE = /(채팅|대화방|단톡방|[가-힣]방|메모장|카톡|메일|디스코드)에(다가|다)? .{0,30}(적어|써|정리해|남겨|넣어|올려)/;
@@ -37,7 +39,7 @@ const TIPS = [
 const tipsFor = (request) => TIPS.filter(([when, unless]) => when.test(request) && !unless.test(request)).map(([, , tip]) => `- ${tip}`).join("\n");
 
 /** 여는 일·찾는 일은 물을 것이 없다. 무엇을 고를지 묻는 말은 그대로 둔다 */
-const MAY_I = /(열어|여어|찾아|확인해|검색해|작성해|만들어|정리해|적어|써|시작해|진행해|실행해|로그인해|입력해|접속해|들어가) ?(드릴까요|줄까요|볼까요|드려도 될까요|봐도 될까요)\s*\?/;
+const MAY_I = /(읽어|살펴|열어|여어|찾아|확인해|검색해|작성해|만들어|정리해|적어|써|시작해|진행해|실행해|로그인해|입력해|접속해|들어가) ?(드릴까요|줄까요|볼까요|드려도 될까요|봐도 될까요)\s*\?/;
 const WHICH = /어느|어떤|누구|몇|중에|중 |아니면|무엇을|뭘/;
 /** 하겠다고 말만 하고 도구를 부르지 않은 채 끝낸 답. 사용자에게 무엇을 달라는 말은 아니다 */
 const PROMISE = /(확인|검색|찾아|살펴|읽어|열어|정리|작성|시작|시도|진행|저장|이어서|계속|보내|적어|만들어|넣어|써|눌러|추가)[^.?!\n]{0,10}(드릴게요|볼게요|할게요|드리겠습니다|보겠습니다|하겠습니다)[.!~\s]*$|잠시만 기다려/;
@@ -130,7 +132,7 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
         }
         // 한 일과 말이 다르면 그대로 전하지 않는다
         if (!answer.calls.length && !refused && ORDER(request)) {
-          const unsent = TO_SEND.test(request) && SENT.test(answer.text) && desk.left?.() === 0;
+          const unsent = (TO_SEND.test(request) || TO_WHOM.test(request)) && SENT.test(answer.text) && desk.left?.() === 0;
           const idle = !trail.length && answer.text.length < 160 && DID.test(answer.text);
           if ((unsent || idle) && !doubted) {
             doubted = true;

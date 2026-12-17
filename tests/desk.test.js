@@ -580,6 +580,7 @@ test("도구를 쓰지 않고 했다고 답하면 다시 시키고, 그래도 �
   const twice = await run("그거 김대리한테 보내 줘", [lied, lied]);
   assert.match(twice.told.at(-1), /실제로 움직인 일이 없다/);
   assert.match(twice.text, /^하지 못했어요/);
+  assert.match((await run("엄마한테 김치찌개", [{ text: "알았어요. 엄마에게 김치찌개를 제안했어요." }, { text: "엄마에게 김치찌개를 제안했어요." }])).text, /^하지 못했어요/);
   // 실제로 보냈으면 그대로 전한다
   assert.equal((await run("김대리한테 보내 줘", [press, lied], 1)).text, lied.text);
   // 움직이기는 했지만 보낸 기록이 없으면 확인하게 한다

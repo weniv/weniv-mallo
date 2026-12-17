@@ -4,7 +4,7 @@
 /** 부탁을 되물을 일이 아닌, 글로만 답하면 되는 물음 */
 const TALK = /어떻게|방법|왜|뜻|설명|번역|중국어|일본어|영어|한자/;
 const SECRET = /비밀\s*번호|비번|인증\s*번호|카드/;
-const last = (text) => text.trim().split(/\n+|(?<=[.!?~])\s+/).pop() || "";
+const last = (text) => text.trim().replace(/(?<=[?.!~])\s*\([^()\n]*\)$/, "").split(/\n+|(?<=[.!?~])\s+/).pop() || "";
 
 /** 앱을 열어 달라고 사용자에게 미루는 답 */
 const YOU_OPEN = /(could|can|would) you (please )?(open|launch|start)|please (open|launch|start)|(열어|켜) ?(주시면|주세요|주시겠어요)|먼저 (열어|켜)/i;
@@ -89,7 +89,7 @@ const createCoach = (request) => {
       // 검색이나 페이지를 열어만 놓고 "확인해 보세요"라고 하는 답
       if (opened && !looked && !isOrder(request) && /\?|어때|뭐|몇|얼마|언제|알려/.test(request)) return retry(READ);
       if (!looked && short && /까요\s*\?|주세요\s*[.?]?\s*$|\?\s*(\([^)]*\))?\s*$/.test(text) && SEEN_THERE.test(request) && !TO_SEND.test(request) && !TO_WHOM.test(request) && !TALK.test(request) && !SECRET.test(request + text)) return retry(LOOK);
-      if (looked && !acts && !MORE.test(end) && !/나머지|다른/.test(end) && !DID.test(text) && isOrder(request) && SEEN_THERE.test(request) && repeats(request, end)) return retry(ALREADY);
+      if (looked && (!acts || (opened && acts === 1)) && !MORE.test(end) && !/나머지|다른/.test(end) && !DID.test(text) && isOrder(request) && SEEN_THERE.test(request) && repeats(request, end)) return retry(ALREADY);
       if (text.length < 400 && !TALK.test(request) && !/\bhow (do|can|to)\b/i.test(request) && YOU_OPEN.test(text) && !SECRET.test(request + text) && !/로그인|log ?in|sign ?in|설치|install/i.test(text)) return retry(I_OPEN);
       if (isOrder(request) && ALL.test(request) && REST.test(text)) return retry(GO_ON);
       if ((PROMISE.test(end) || (!calls && isOrder(request) && WILL.test(end))) && !WAITS.test(end)) return retry(DO);

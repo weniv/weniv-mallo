@@ -170,3 +170,10 @@ test("검색을 열어만 놓고 확인해 보라고 하면 읽고 답하게 한
   assert.equal(see("내일 제주 날씨 어때?", "비가 와요.", { ...now, looked: true }), null);
   assert.equal(see("유튜브 열어 줘", "유튜브를 열었어요.", now), null);
 });
+
+test("앱을 열어 보기만 하고 시킨 일을 되물으면 이어서 하게 한다", () => {
+  const now = { steps: 2, calls: 2, acts: 1, wrote: false, looked: true, opened: true };
+  const asks = "카카오톡 채팅 목록을 봤어요. 안 읽은 메시지가 4개 있네요.\n\n정리해 드릴까요? (예: \"안 읽은 메시지 요약해 줘\")";
+  assert.ok(see("카톡 정리", asks, now)?.again);
+  assert.equal(see("카톡 정리", "안 읽은 대화는 둘이에요. 하늘상사는 결과보고서를, 바다물산은 방문 날짜를 물었어요.", now), null);
+});

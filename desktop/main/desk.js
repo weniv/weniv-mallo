@@ -286,7 +286,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     const want = key(/"([^"]+)"/.exec(said)?.[1] || said);
     const all = want ? [...(snaps.get(win.id)?.elements.values() || [])].filter((element) => key(element.label) && !/^(text|document|pane|group|window)$/i.test(element.role || "")) : [];
     const same = all.filter((element) => key(element.label) === want);
-    const bare = want.replace(/(단추|버튼|항목|메뉴|탭|칸|아이콘|링크|button|tab)$/, "");
+    const bare = want.replace(/(단추|버튼|항목|메뉴|탭|칸|아이콘|링크|메일|대화방|채팅방|대화|줄|button|tab)$/, "");
     const near = same.length ? same : all.filter((element) => key(element.label) === bare);
     const found = near.length ? near : all.filter((element) => key(element.label).includes(want) || (bare.length >= 2 && key(element.label).includes(bare)));
     if (found.length === 1) return { hit: pick(win, found[0].element_index) };

@@ -450,6 +450,27 @@ a {
   overflow-y: auto;
   font-size: 15px;
 }
+.ask dl.more {
+  mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
+}
+.ask-more {
+  display: block;
+  min-height: 36px;
+  margin: -14px auto 8px;
+  padding: 4px 12px;
+  border: 0;
+  background: none;
+  color: var(--grayLv3A11y);
+  font: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+}
+.ask-more[hidden] {
+  display: none;
+}
+.ask-more.seen {
+  visibility: hidden;
+}
 .ask dt {
   color: var(--grayLv3A11y);
   white-space: nowrap;

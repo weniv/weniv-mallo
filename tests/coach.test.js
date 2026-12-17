@@ -28,6 +28,7 @@ test("하다 만 답과 하지 않은 일을 했다는 답은 되돌린다", () 
   const none = { steps: 0, calls: 0, acts: 0, wrote: false };
   assert.match(see("네이버 로그인해 줘", "네이버 사이트를 열어 주시겠어요?", none).again, /바로 한다/);
   assert.match(see("내일 제주 날씨 어때?", "검색 결과를 열었어요. 내용을 읽어볼까요?").again, /바로 한다/);
+  assert.match(see("메일함에 온 메일 중에 작성해야 할 문서들 작성해 줘", "정하늘, 최민재의 메일이에요.\n\n각 메일을 열어 내용을 확인하고 문서 작성할까요?").again, /바로 한다/);
   assert.match(see("메모장 열어 줘", "저는 프로그램을 열 수는 없어요.", none).again, /직접 움직일 수 있다/);
   assert.match(see("엄마한테 김치찌개", "엄마에게 김치찌개를 제안했어요.", none).again, /실제로 움직인 일이 없다/);
   assert.match(see("카톡 나와의 채팅에 오늘 할 일 정리해 줘", "오늘 할 일은 보고서 쓰기, 하늘상사 방문, 바다물산 견적 확인, 주간 회의 준비예요. 모두 네 가지이고 급한 것은 보고서예요.", { acts: 1, wrote: false }).again, /아직 글을 넣지 않았다/);

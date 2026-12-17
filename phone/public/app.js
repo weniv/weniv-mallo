@@ -312,6 +312,14 @@ const drawMessages = () => {
 };
 
 let shownAsk = null;
+/** 물음의 글이 길어 아래에 더 있으면 알린다 */
+const drawMore = () => {
+  const rows = $("#ask-rows");
+  const more = rows.scrollHeight - rows.clientHeight - rows.scrollTop > 6;
+  rows.classList.toggle("more", more);
+  $("#ask-more").classList.toggle("seen", !more);
+};
+
 const drawAsk = (ask) => {
   show($("#ask"), !!ask);
   if (!ask || shownAsk === ask.id) return;
@@ -329,6 +337,11 @@ const drawAsk = (ask) => {
     }),
   );
   // 다른 곳을 누르려다 잘못 누르지 않게 잠깐 기다린다
+  $("#ask-rows").scrollTop = 0;
+  requestAnimationFrame(() => {
+    show($("#ask-more"), $("#ask-rows").scrollHeight > $("#ask-rows").clientHeight + 6);
+    drawMore();
+  });
   $("#ask-yes").disabled = true;
   setTimeout(() => { $("#ask-yes").disabled = false; }, 700);
   navigator.vibrate?.(60);
@@ -511,6 +524,8 @@ const answer = (ok) => {
     draw();
   });
 };
+$("#ask-rows").addEventListener("scroll", drawMore);
+$("#ask-more").addEventListener("click", () => $("#ask-rows").scrollBy({ top: $("#ask-rows").clientHeight - 24, behavior: "smooth" }));
 $("#ask-yes").addEventListener("click", () => answer(true));
 $("#ask-no").addEventListener("click", () => answer(false));
 $("#open-menu").addEventListener("click", () => {

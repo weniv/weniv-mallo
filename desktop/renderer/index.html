@@ -80,7 +80,8 @@
       <section id="ask" class="ask" role="alertdialog" tabindex="-1" aria-labelledby="ask-title" aria-describedby="ask-reason" hidden>
         <h2 id="ask-title"></h2>
         <p id="ask-reason" class="hint"></p>
-        <dl id="ask-rows"></dl>
+        <dl id="ask-rows" tabindex="0" aria-label="하려는 일"></dl>
+        <button id="ask-more" class="ask-more" type="button" hidden>아래에 더 있어요</button>
         <div class="ask-buttons">
           <button class="button" id="ask-no" type="button">안 하기</button>
           <button class="button primary" id="ask-yes" type="button"></button>

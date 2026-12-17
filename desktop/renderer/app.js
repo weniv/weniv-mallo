@@ -84,6 +84,14 @@ const drawMessages = () => {
   if (atEnd) list.scrollTop = list.scrollHeight;
 };
 
+/** 물음의 글이 길어 아래에 더 있으면 알린다 */
+const drawMore = () => {
+  const rows = $("#ask-rows");
+  const more = rows.scrollHeight - rows.clientHeight - rows.scrollTop > 6;
+  rows.classList.toggle("more", more);
+  $("#ask-more").classList.toggle("seen", !more);
+};
+
 const drawAsk = () => {
   const { ask } = state;
   toggle($("#ask"), !!ask);
@@ -105,6 +113,12 @@ const drawAsk = () => {
       return [term, detail];
     }),
   );
+  $("#ask-rows").scrollTop = 0;
+  // 창이 펼쳐진 다음에 잰다
+  requestAnimationFrame(() => {
+    toggle($("#ask-more"), $("#ask-rows").scrollHeight > $("#ask-rows").clientHeight + 6);
+    drawMore();
+  });
   // 창이 뜨는 순간 잘못 누르지 않게 잠깐 기다린다
   $("#ask-yes").disabled = true;
   setTimeout(() => { $("#ask-yes").disabled = false; }, 500);
@@ -796,6 +810,8 @@ $("#use-claude").addEventListener("click", () => {
   call("refresh-apps");
   call("settings", { ai: "claude" });
 });
+$("#ask-rows").addEventListener("scroll", drawMore);
+$("#ask-more").addEventListener("click", () => $("#ask-rows").scrollBy({ top: $("#ask-rows").clientHeight - 24, behavior: "smooth" }));
 $("#ask-yes").addEventListener("click", () => state.ask && call("answer", state.ask.id, true));
 $("#ask-no").addEventListener("click", () => state.ask && call("answer", state.ask.id, false));
 $("#welcome-done").addEventListener("click", () => call("welcome-done"));

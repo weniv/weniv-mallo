@@ -75,7 +75,7 @@ const drawMessages = () => {
         const from = Object.assign(document.createElement("button"), { type: "button", className: "text-button from-wiki", textContent: `참고한 위키: ${message.wiki.join(", ")}` });
         from.addEventListener("click", () => {
           pastKind = "wiki";
-          openPast(true);
+          openPast(true).then(() => (message.wiki.length === 1 ? goPage(message.wiki[0]) : graph.light(message.wiki)));
         });
         item.append(document.createElement("br"), from);
       }
@@ -200,15 +200,25 @@ const drawFamily = () => {
   );
 };
 
+let pairSoon = false; // 방금 켰다. 서버에 닿으면 바로 QR을 보여 준다
+const showInView = (node) => requestAnimationFrame(() => node.scrollIntoView({ block: "nearest", behavior: calmly.matches ? "auto" : "smooth" }));
 const drawPhone = () => {
   const { phone, settings } = state;
   const { pair } = phone;
+  if (pairSoon && phone.link === "on") {
+    pairSoon = false;
+    if (!pair && !phone.devices.length) call("phone", "pair");
+  }
   $("#phone-on").checked = settings.phone;
   $("#phone-awake").checked = settings.phoneAwake;
   toggle($("#phone-body"), settings.phone);
   setText("phoneLink", phone.link === "on" ? (phone.devices.length || pair ? "" : "연결한 휴대폰이 아직 없어요.") : phone.link === "refused" ? "서버가 연결을 받지 않아요. 잠시 뒤 다시 해요." : "서버에 연결하고 있어요…");
   setText("phoneError", phone.error);
   toggle($("#phone-start"), !pair);
+  $("#phone-start").textContent = phone.devices.length ? "다른 휴대폰 연결하기" : "휴대폰 연결하기";
+  const ready = phone.devices.length > 0 && !pair;
+  if (ready && $("#phone-how").hidden && showSettings && phone.link === "on") showInView($("#phone-how"));
+  toggle($("#phone-how"), ready);
   $("#phone-start").disabled = phone.link !== "on";
   toggle($("#phone-scan"), pair?.step === "scan");
   toggle($("#phone-check"), pair?.step === "check");
@@ -219,8 +229,7 @@ const drawPhone = () => {
     qr.dataset.until = String(pair.until);
     qr.setAttribute("viewBox", `-3 -3 ${pair.qr.size + 6} ${pair.qr.size + 6}`);
     qr.querySelector("path").setAttribute("d", pair.qr.path);
-    $("#phone-start").scrollIntoView({ block: "start" });
-    $("#phone-scan").scrollIntoView({ block: "nearest" });
+    showInView($("#phone-scan"));
   }
   const list = $("#phones");
   const key = JSON.stringify(phone.devices);
@@ -610,7 +619,6 @@ const loadTalk = async (more = false) => {
   toggle($("#past-clear-row"), !none || !!query);
   if (!query && !more) slide(before);
 };
-const goPage = (title) => [...$("#wiki-list").children].find((row) => row.dataset.page === title)?.scrollIntoView({ block: "start" });
 /** 글 속의 [[쪽 이름]]은 누르면 그 쪽으로 간다 */
 const linked = (text, titles) =>
   text.split(/(\[\[[^\]]+\]\])/).map((part) => {
@@ -621,99 +629,69 @@ const linked = (text, titles) =>
     button.addEventListener("click", () => goPage(name));
     return button;
   });
-/** 쪽은 점, 글 속의 [[쪽 이름]]은 선. 많이 이어진 쪽을 가운데에 둔다. 적힌 것만 그린다 */
-const drawMap = (pages) => {
-  const map = $("#wiki-map");
-  map.toggleAttribute("hidden", pages.length < 2); // SVG에는 hidden 값이 없다
-  if (pages.length < 2) return;
-  const make = (name, values, text) => {
-    const node = document.createElementNS("http://www.w3.org/2000/svg", name);
-    for (const [key, value] of Object.entries(values)) node.setAttribute(key, value);
-    if (text) node.textContent = text;
-    return node;
-  };
-  const at = new Map(pages.map(({ title }, index) => [title, index]));
-  const lines = new Map();
-  pages.forEach(({ text }, from) => {
-    for (const [, name] of text.matchAll(/\[\[([^\]|#]+)/g)) {
-      const to = at.get(name.trim());
-      if (to !== undefined && to !== from) lines.set([from, to].sort((a, b) => a - b).join(), [from, to]);
-    }
-  });
-  const ties = pages.map((page, index) => [...lines.values()].filter((line) => line.includes(index)).length);
-  const order = pages.map((page, index) => index).sort((a, b) => ties[b] - ties[a] || pages[b].text.length - pages[a].text.length);
-  // 이어진 쪽끼리 옆에 놓이게 선을 따라가며 차례를 정한다
-  const walk = [];
-  const visit = (page) => {
-    if (walk.includes(page)) return;
-    walk.push(page);
-    for (const line of lines.values()) if (line.includes(page)) visit(line[0] === page ? line[1] : line[0]);
-  };
-  order.forEach(visit);
-  const rings = [1, 7, 14, 38];
-  const places = [];
-  let done = 0;
-  rings.forEach((room, ring) => {
-    const here = order.slice(done, done + room).sort((a, b) => walk.indexOf(a) - walk.indexOf(b));
-    done += room;
-    here.forEach((page, index) => {
-      const angle = (index / here.length) * Math.PI * 2 - Math.PI / 2 + ring * 0.4;
-      places[page] = [200 + Math.cos(angle) * ring * (pages.length > 8 ? 56 : 120), 122 + Math.sin(angle) * ring * (pages.length > 8 ? 36 : 78)];
-    });
-  });
-  const named = new Set(order.slice(0, 12));
-  map.replaceChildren(
-    ...[...lines.values()].map(([a, b]) => make("line", { x1: places[a][0], y1: places[a][1], x2: places[b][0], y2: places[b][1] })),
-    ...pages.map(({ title, text }, index) => {
-      const [x, y] = places[index];
-      const size = 6 + Math.min(8, text.length / 180);
-      const dot = make("g", { tabindex: "0", role: "button", "aria-label": `${title} 보기` });
-      dot.append(make("title", {}, title), make("circle", { cx: x, cy: y, r: size }));
-      if (named.has(index)) dot.append(make("text", { x, y: y + size + 14 }, title.length > 10 ? `${title.slice(0, 9)}…` : title));
-      dot.addEventListener("click", () => goPage(title));
-      dot.addEventListener("keydown", (event) => event.key === "Enter" && goPage(title));
-      return dot;
-    }),
-  );
-};
-const loadWiki = async () => {
-  const pages = await call("wiki");
+const graph = createGraph({ svg: $("#wiki-map"), onPick: (title) => goPage(title), calm: () => calmly.matches });
+let wikiPages = [];
+/** 그래프에서 고른 쪽을 그래프 바로 아래에 보여 준다 */
+const goPage = (title) => {
+  const card = $("#wiki-card");
   const before = sheetHeight();
-  drawMap(pages);
-  $("#wiki-list").replaceChildren(...pages.map(({ title, text }) => {
-    const row = document.createElement("li");
-    const head = document.createElement("p");
-    head.className = "row";
-    const buttons = document.createElement("span");
-    const edit = textButton("고치기");
-    const remove = textButton("지우기");
-    edit.setAttribute("aria-label", `${title} 고치기`);
-    remove.setAttribute("aria-label", `${title} 지우기`);
-    edit.addEventListener("click", () => call("wiki-open", title));
-    remove.addEventListener("click", async () => {
-      await call("wiki-remove", title);
-      loadWiki();
-    });
-    buttons.append(edit, remove);
-    head.append(Object.assign(document.createElement("b"), { textContent: title }), buttons);
-    row.dataset.page = title;
-    const body = Object.assign(document.createElement("p"), { className: "done" });
-    body.append(...linked(text.trim(), pages.map((page) => page.title)));
-    row.append(head, body);
-    return row;
-  }));
-  toggle($("#wiki-none"), !pages.length);
-  toggle($("#wiki-clear-row"), pages.length > 0);
+  const found = wikiPages.find((item) => item.title === title);
+  graph.pick(found ? title : "");
+  toggle(card, !!found);
+  if (found) {
+    const close = textButton("닫기");
+    close.addEventListener("click", () => goPage(""));
+    card.replaceChildren(...pageRows(found, close));
+    showInView(card);
+  }
   slide(before);
 };
-const loadPast = () => (pastKind === "wiki" ? loadWiki() : loadTalk());
+const pageRows = ({ title, text }, ...more) => {
+  const head = Object.assign(document.createElement("p"), { className: "row" });
+  const buttons = document.createElement("span");
+  const edit = textButton("고치기");
+  const remove = textButton("지우기");
+  edit.setAttribute("aria-label", `${title} 고치기`);
+  remove.setAttribute("aria-label", `${title} 지우기`);
+  edit.addEventListener("click", () => call("wiki-open", title));
+  remove.addEventListener("click", async () => {
+    await call("wiki-remove", title);
+    loadWiki();
+  });
+  buttons.append(edit, remove, ...more);
+  head.append(Object.assign(document.createElement("b"), { textContent: title }), buttons);
+  const body = Object.assign(document.createElement("p"), { className: "done" });
+  body.append(...linked(text.trim(), wikiPages.map((page) => page.title)));
+  return [head, body];
+};
+const loadWiki = async () => {
+  wikiPages = await call("wiki");
+  const before = sheetHeight();
+  graph.draw(wikiPages);
+  $("#map-about").textContent = wikiPages.length ? "점은 AI가 적어 둔 쪽이에요. 누르면 내용이 나오고, 끌면 움직여요." : "아직 적어 둔 것이 없어요. 부탁이 쌓이면 이런 내용을 골라 적고 서로 이어요.";
+  $("#wiki-list").replaceChildren(...wikiPages.map((item) => {
+    const row = document.createElement("li");
+    row.append(...pageRows(item));
+    return row;
+  }));
+  const shown = $("#wiki-card b")?.textContent;
+  if (!$("#wiki-card").hidden) {
+    if (wikiPages.some((item) => item.title === shown)) goPage(shown);
+    else toggle($("#wiki-card"), false);
+  }
+  toggle($("#wiki-none"), !wikiPages.length);
+  toggle($("#wiki-clear-row"), wikiPages.length > 0);
+  slide(before);
+};
+// 그래프는 어느 쪽을 보든 맨 위에 있다
+const loadPast = () => Promise.all([loadWiki(), pastKind === "talk" && loadTalk()]);
 const openPast = (value) => {
   showPast = value;
-  if (value) {
-    showSettings = false;
-    loadPast();
-  }
+  if (value) showSettings = false;
+  else goPage("");
   draw();
+  if (value) $("#past").scrollTop = 0;
+  return value ? loadPast() : Promise.resolve();
 };
 $("#open-past").addEventListener("click", () => openPast(!showPast));
 $("#see-past").addEventListener("click", () => openPast(true));
@@ -726,8 +704,8 @@ for (const field of $$(".job")) field.addEventListener("change", () => call("set
 $("#remember").addEventListener("change", (event) => call("settings", { remember: event.target.checked }));
 for (const button of $$("[data-past]")) button.addEventListener("click", () => {
   pastKind = button.dataset.past;
-  loadPast();
   draw();
+  loadPast();
 });
 // 한꺼번에 지우는 것은 한 번 더 눌러야 한다
 for (const button of $$("[data-sure]")) {
@@ -825,7 +803,11 @@ for (const form of $$(".local-form")) form.addEventListener("submit", async (eve
 });
 $("#hotkey").addEventListener("change", (event) => call("settings", { hotkey: event.target.value }));
 $("#microphone").addEventListener("change", (event) => call("settings", { microphone: event.target.value }));
-$("#phone-on").addEventListener("change", (event) => call("phone", "turn", event.target.checked));
+$("#phone-on").addEventListener("change", (event) => {
+  pairSoon = event.target.checked;
+  call("phone", "turn", event.target.checked);
+  if (pairSoon) showInView($("#phone-body"));
+});
 $("#phone-awake").addEventListener("change", (event) => call("settings", { phoneAwake: event.target.checked }));
 $("#phone-start").addEventListener("click", () => call("phone", "pair"));
 $("#phone-cancel").addEventListener("click", () => call("phone", "cancel"));

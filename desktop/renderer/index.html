@@ -91,6 +91,11 @@
 
     <main id="past" class="page settings past" hidden>
       <button class="text-button back" id="close-past" type="button">← 돌아가기</button>
+      <section class="map">
+        <svg id="wiki-map" class="wiki-map" viewBox="0 0 400 270" role="group" aria-label="위키 그래프"></svg>
+        <p class="hint" id="map-about"></p>
+        <div id="wiki-card" class="wiki-card" aria-live="polite" hidden></div>
+      </section>
       <div class="choice" role="radiogroup" aria-label="볼 것">
         <button type="button" role="radio" data-past="talk">지난 대화</button>
         <button type="button" role="radio" data-past="wiki">위키</button>
@@ -105,7 +110,6 @@
       </section>
       <section id="past-wiki" hidden>
         <p class="hint">지난 대화에서 앞으로도 쓸 내용만 골라 AI가 주제별로 적어 둬요. 마크다운 파일이라 열어서 고칠 수 있고, 고친 내용은 다음 부탁부터 따라요.</p>
-        <svg id="wiki-map" class="wiki-map" viewBox="0 0 400 260" role="group" aria-label="위키 지도" hidden></svg>
         <ul id="wiki-list" class="past-list"></ul>
         <p class="hint" id="wiki-none" hidden>아직 적어 둔 것이 없어요. 대화가 10개쯤 쌓이거나 "기억해 줘"라고 하면 정리해요.</p>
         <p class="hint" data-text="memoryMessage" aria-live="polite"></p>
@@ -183,7 +187,11 @@
           <p class="hint" data-text="phoneLink" aria-live="polite"></p>
           <button class="button" id="phone-start" type="button">휴대폰 연결하기</button>
           <div id="phone-scan" class="card" hidden>
-            <p>휴대폰 카메라로 찍어서 열어 주세요.</p>
+            <ol>
+              <li>휴대폰 카메라로 아래 QR을 찍어요.</li>
+              <li>나온 주소를 눌러 열어요. 앱을 받지 않아도 돼요.</li>
+              <li>두 화면의 숫자가 같으면 여기서 <b>같아요</b>를 눌러요.</li>
+            </ol>
             <svg id="phone-qr" class="qr" role="img" aria-label="휴대폰 연결 QR 코드" shape-rendering="crispEdges"><path /></svg>
             <p class="hint">5분 동안 한 번만 쓸 수 있어요. 다른 사람에게 보여 주지 마세요.</p>
             <p class="card-buttons"><button class="text-button" id="phone-copy" type="button">연결 주소 복사</button><button class="text-button" id="phone-cancel" type="button">그만두기</button></p>
@@ -192,6 +200,14 @@
             <p id="phone-check-title"><b data-text="phoneName"></b>에 이 숫자가 보이나요?</p>
             <p class="code" data-text="phoneCode"></p>
             <div class="ask-buttons"><button class="button" id="phone-no" type="button">달라요</button><button class="button primary" id="phone-yes" type="button">같아요, 연결하기</button></div>
+          </div>
+          <div id="phone-how" class="card phone-how" hidden>
+            <b>휴대폰에서 이렇게 부탁해요</b>
+            <ol>
+              <li>휴대폰에서 연결한 weniv mallo 화면을 열어요. 브라우저 메뉴에서 <b>홈 화면에 추가</b>해 두면 앱처럼 열려요.</li>
+              <li>아래 칸에 적거나 마이크를 누르고 말한 뒤 보내요. 예: "카톡 오늘 온 메시지 정리해 줘"</li>
+              <li>일은 이 컴퓨터가 해요. 하는 일과 답이 휴대폰에 보이고, 보내기 전의 물음도 휴대폰에서 답해요.</li>
+            </ol>
           </div>
           <label class="row">컴퓨터가 저절로 잠들지 않게 하기<input id="phone-awake" type="checkbox" /></label>
           <p class="hint">전원에 꽂혀 있을 때만이에요. 컴퓨터와 weniv mallo가 켜져 있어야 휴대폰에서 부탁할 수 있어요.</p>
@@ -310,6 +326,7 @@
     </dialog>
 
     <script src="voice.js"></script>
+    <script src="graph.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -53,7 +53,7 @@ function start() {
   const hints = () => loadHints([path.join(ROOT, "hints"), path.join(USER_DATA, "hints")]);
 
   // ── 귀·손 ──
-  const stt = createStt({ engineDir: path.join(RESOURCES, "engines"), modelDir: path.join(RESOURCES, "models"), workDir: path.join(USER_DATA, "voice") });
+  const stt = createStt({ engineDir: path.join(RESOURCES, "engines"), modelDir: path.join(RESOURCES, "models"), workDir: path.join(USER_DATA, "voice"), earFile: path.join(RESOURCES, "hand", "mallo-ear.exe") });
   const hand = createHand({ file: path.join(RESOURCES, "hand", "mallo-hand.exe") });
 
   // ── AI ──
@@ -396,17 +396,35 @@ function start() {
   on("listen", listen);
   on("listening", (value, problem) => {
     state.listening = value === true;
+    dropLive();
+    if (state.listening) stt.warm();
     if (problem) say("error", problem);
     setTrayMenu();
     push();
   });
-  on("voice", async (pcm) => {
+  // 말하는 동안 지금까지의 소리를 글로 바꿔 보여 준다
+  let live = [];
+  const dropLive = (keep) => {
+    for (const job of live) if (job !== keep) job.abort.abort();
+    live = [];
+  };
+  on("voice-live", (pcm) => {
+    if (!state.listening) return "";
+    const abort = new AbortController();
+    const job = { abort, samples: pcm.byteLength / 2, text: stt.transcribe(Buffer.from(pcm), { signal: abort.signal }).catch(() => "") };
+    live = [job];
+    return job.text;
+  });
+  on("voice", async (pcm, lastLoud) => {
+    // 말이 끝난 자리까지 이미 바꾸고 있으면 그것을 그대로 쓴다 (다시 하지 않아 빠르다)
+    const ready = live.find((job) => Number.isInteger(lastLoud) && job.samples >= lastLoud + 4000);
+    dropLive(ready);
     state.listening = false;
     state.hearing = true;
     setStep("말을 글로 바꾸고 있어요");
     let text = "";
     try {
-      text = await stt.transcribe(Buffer.from(pcm));
+      text = (await ready?.text) || (await stt.transcribe(Buffer.from(pcm)));
     } catch (error) {
       say("error", error.message);
       log.add({ type: "stt-error", message: error.message });
@@ -538,6 +556,7 @@ function start() {
     globalShortcut.unregisterAll();
     bridge.stop();
     hand.stop();
+    stt.close();
     // 남은 소리 파일이 없게 한다
     fs.rmSync(path.join(USER_DATA, "voice"), { recursive: true, force: true });
   });
@@ -558,4 +577,5 @@ function start() {
   if (!process.argv.includes("--hidden")) panel.once("ready-to-show", () => showPanel());
   hand.start().catch((error) => say("error", error.message));
   loadModels();
+  setTimeout(() => stt.prime(path.join(USER_DATA, "ear-ready.txt"), state.version), 4000);
 }

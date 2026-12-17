@@ -14,10 +14,10 @@
     return pcm.buffer;
   };
 
-  /** @param {{ deviceId?: string, onLevel: (value: number) => void, onEnd: (pcm: ArrayBuffer | null) => void }} options */
-  const start = async ({ deviceId, onLevel, onEnd }) => {
+  /** @param {{ deviceId?: string, onLevel: (value: number) => void, onLive: (pcm: ArrayBuffer) => Promise<void>, onEnd: (pcm: ArrayBuffer | null, lastLoud: number) => void }} options */
+  const start = async ({ deviceId, onLevel, onLive, onEnd }) => {
     if (active) return;
-    const own = { stopped: false, stop: () => { own.stopped = true; } };
+    const own = { stopped: false, stop: () => { own.stopped = true; }, cancel: () => { own.stopped = true; } };
     active = own;
     let stream = null;
     let context = null;
@@ -48,11 +48,15 @@
     let quiet = 0;
     let spoken = 0;
     let floor = 0.006;
+    let lastLoud = 0; // 마지막 말소리의 자리
+    let sent = 0; // 미리 글로 바꿔 본 데까지의 자리
+    let busy = false;
     const finish = (pcm) => {
       node.port.onmessage = null;
       close();
-      onEnd(pcm);
+      onEnd(pcm, lastLoud);
     };
+    own.cancel = () => finish(null);
     own.stop = () => finish(total > RATE * 0.3 ? toPcm(chunks) : null);
     node.port.onmessage = ({ data }) => {
       chunks.push(data);
@@ -64,9 +68,18 @@
       // 방의 소음 크기에 맞춰 말소리를 가린다
       const loud = level > Math.max(0.012, floor * 3);
       if (!loud) floor = floor * 0.95 + level * 0.05;
-      if (loud) spoken += ms;
+      if (loud) {
+        spoken += ms;
+        lastLoud = total;
+      }
       quiet = loud ? 0 : quiet + ms;
       onLevel(Math.min(1, level * 8));
+      // 말하는 동안 지금까지의 소리를 거듭 글로 바꿔 보여 준다. 앞의 것이 끝나야 다음 것을 한다
+      if (!busy && spoken > 200 && total - sent > RATE * 0.3 && sent < lastLoud + RATE * 0.25) {
+        busy = true;
+        sent = total;
+        onLive(toPcm(chunks)).finally(() => { busy = false; });
+      }
       const elapsed = (total / RATE) * 1000;
       if (spoken > 200 && quiet > QUIET_END) finish(toPcm(chunks));
       else if (spoken <= 200 && elapsed > QUIET_START) finish(null);
@@ -90,5 +103,5 @@
     speechSynthesis.speak(line);
   };
 
-  window.voice = { start, stop: () => active?.stop(), active: () => !!active, microphones, speak, hush: () => speechSynthesis.cancel() };
+  window.voice = { start, stop: () => active?.stop(), cancel: () => active?.cancel(), active: () => !!active, microphones, speak, hush: () => speechSynthesis.cancel() };
 })();

@@ -16,13 +16,15 @@ const BLOCKED_EXE = new Set([
   "regedit", "mmc", "taskmgr", "consent", "credentialuibroker", "logonui", "lockapp", "msconfig", "gpedit", "secpol", "diskpart", "wscript", "cscript", "mshta", "rundll32", "msiexec", "schtasks",
   "searchhost", "searchapp", "startmenuexperiencehost", "shellexperiencehost",
   "1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "enpass", "nordpass", "protonpass",
-  "weniv-mallo", "mallo-hand",
+  "weniv-mallo", "mallo-hand", "mallo-ear",
 ]);
 const BLOCKED_TITLE = /^(실행|run|windows 보안|windows security|사용자 계정 컨트롤|user account control)$/i;
 /** open_app으로 열지 않는 이름 (한글 이름 포함) */
 const BLOCKED_APP_NAME = /(명령\s*프롬프트|command prompt|powershell|pwsh|터미널|terminal|레지스트리|registry|regedit|작업 관리자|task manager|^cmd$|^wt$|^run$|^실행$|git bash|^bash$|^wsl|ubuntu|1password|bitwarden|keepass|lastpass|dashlane|로컬 보안|그룹 정책|컴퓨터 관리|디스크 관리)/i;
 
 const EDITORS = new Set(["notepad", "winword", "excel", "powerpnt", "hwp", "hword", "hcell", "hshow", "wordpad", "onenote", "wenote", "wedocs", "soffice.bin", "soffice", "scalc", "swriter", "simpress"]);
+/** Windows 계산기 (스토어 앱이라 창의 주인은 ApplicationFrameHost다). Enter는 '='일 뿐이다 */
+const isCalculator = (win) => /^(applicationframehost|calculatorapp)$/.test(exeBase(win.app)) && /^(계산기|calculator)$/i.test(String(win.title || "").trim());
 const BROWSERS = new Set(["chrome", "msedge", "whale", "firefox", "brave", "opera", "vivaldi", "ego", "arc"]);
 
 const SEND = /((?<!내)보내기|전송|발송|게시|올리기|제출|발행|답장|댓글|공유|상신|신청하기|예약하기)|\b(send|post|publish|submit|share|reply|tweet|comment)\b/i;
@@ -126,7 +128,7 @@ const checkEnter = ({ win, typed, tabbed, names, spent = 0 }) => {
   // 메모장의 '열기' 창 같은 곳에도 명령을 실행하는 폴더 주소창이 있다
   if (!BROWSERS.has(exe) && typed?.fresh && FOLDER_BAR.test(typed.label || "")) return checkFolderBar(typed);
   if (!BROWSERS.has(exe) && exe !== "explorer" && runnableName(names)) return confirm("change", `실행되는 파일로 저장하거나 열 수 있어요: ${runnableName(names)}`);
-  if (EDITORS.has(exe)) return allow();
+  if (EDITORS.has(exe) || isCalculator(win)) return allow();
   if (exe === "explorer") return checkExplorerEnter(typed);
   if (typed?.fresh && typed.label && SEARCH.test(typed.label)) {
     if (looksLikeUrl(typed.text || "")) return checkUrl(typed.text.trim(), spent);

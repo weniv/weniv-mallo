@@ -21,6 +21,12 @@ let state = null;
 let showSettings = false;
 let shownAsk = null;
 
+const input = $("#input");
+const grow = () => {
+  input.style.height = "auto";
+  input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
+};
+
 const setText = (name, value) => $$(`[data-text="${name}"]`).forEach((node) => { node.textContent = value || ""; });
 const toggle = (node, visible) => { node.hidden = !visible; };
 const fillSelect = (select, options, value) => {
@@ -134,6 +140,33 @@ const drawSettings = () => {
   }
 };
 
+// 듣는 동안 입력 칸에 알아들은 글을 보여 준다. 적어 두던 글은 간직했다가 되돌린다
+let draft = null;
+let edit = "";
+const drawLive = () => {
+  const on = state.listening || state.hearing;
+  if (on && draft === null) {
+    draft = input.value;
+    input.value = "";
+    heardSize = 0;
+  } else if (!on && draft !== null) {
+    input.value = edit || draft;
+    draft = null;
+    edit = "";
+  } else return;
+  input.readOnly = on;
+  grow();
+};
+/** size: 이 글을 만든 소리의 길이. 겹쳐 바꾸므로 늦게 온 옛 글로 되돌아가지 않게 한다 */
+let heardSize = 0;
+const showHeard = (text, size) => {
+  if (draft === null || !text || size < heardSize) return;
+  heardSize = size;
+  input.value = text;
+  grow();
+  input.scrollTop = input.scrollHeight;
+};
+
 const draw = () => {
   if (!state) return;
   const connected = state[state.settings.ai].connected;
@@ -151,7 +184,8 @@ const draw = () => {
   $("#mic").disabled = state.busy || state.hearing;
   $("#mic").classList.toggle("on", state.listening);
   $("#mic").setAttribute("aria-label", state.listening ? "그만 듣기" : "말하기");
-  $("#input").placeholder = state.listening ? "듣고 있어요. 말해 주세요" : "부탁할 일을 적으세요";
+  $("#input").placeholder = state.listening ? "듣고 있어요. 말하면 여기에 적혀요" : "부탁할 일을 적으세요";
+  drawLive();
   setText("hotkey", HOTKEY_NAME(state.settings.hotkey));
   setText("chatgptError", state.chatgpt.error);
   $$('[data-action="chatgpt-connect"]').forEach((button) => {
@@ -183,9 +217,13 @@ const listen = async (deviceId) => {
     await window.voice.start({
       deviceId,
       onLevel: (value) => { $("#level span").style.transform = `scaleX(${value})`; },
-      onEnd: async (pcm) => {
+      onLive: async (pcm) => {
+        const size = pcm.byteLength;
+        showHeard(await call("voice-live", pcm).catch(() => ""), size);
+      },
+      onEnd: async (pcm, lastLoud) => {
         toggle($("#level"), false);
-        if (pcm) await call("voice", pcm);
+        if (pcm) await call("voice", pcm, lastLoud);
         else await call("listening", false);
       },
     });
@@ -206,11 +244,6 @@ window.mallo.on("state", (next) => {
 });
 
 // ── 누르기 ──
-const input = $("#input");
-const grow = () => {
-  input.style.height = "auto";
-  input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
-};
 const openSettings = (open) => {
   showSettings = open;
   if (open) {
@@ -229,6 +262,15 @@ $("#composer").addEventListener("submit", (event) => {
   call("run", text);
 });
 input.addEventListener("input", grow);
+// 듣는 동안 입력 칸을 누르면 듣기를 멈추고, 알아들은 글을 고칠 수 있게 둔다 (부탁으로 보내지 않는다)
+input.addEventListener("pointerdown", () => {
+  if (!state?.listening) return;
+  edit = input.value;
+  window.voice.cancel();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && state?.listening) window.voice.cancel();
+});
 input.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();

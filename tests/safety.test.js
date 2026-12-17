@@ -78,6 +78,9 @@ test("대화 프로그램에서 줄바꿈과 Enter는 보내기다", () => {
   for (const keys of [["return"], ["enter"], ["ctrl", "enter"], ["space"]]) assert.equal(kind({ type: "press_keys", win: kakao, keys }), "send", keys.join("+"));
   assert.equal(verdict({ type: "type_text", win: notepad, element: null, text: "한 줄\n두 줄" }), "allow");
   assert.equal(verdict({ type: "press_keys", win: notepad, keys: ["return"] }), "allow");
+  assert.equal(verdict({ type: "press_keys", win: win("ApplicationFrameHost.exe", "계산기"), keys: ["return"] }), "allow");
+  assert.equal(verdict({ type: "press_keys", win: win("ApplicationFrameHost.exe", "메일 계산기"), keys: ["return"] }), "confirm");
+  assert.equal(verdict({ type: "press_keys", win: win("chrome.exe", "계산기"), keys: ["return"] }), "confirm");
 });
 
 test("검색 칸에 방금 넣은 글의 Enter는 바로 한다", () => {

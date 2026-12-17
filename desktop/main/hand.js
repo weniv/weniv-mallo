@@ -1,6 +1,6 @@
 // 손: native/hand(Rust)를 띄워 표준 입출력으로 부탁하고 답을 받는다. 멈추면 프로그램째 끝내서 하던 입력도 바로 멈춘다.
 const { spawn } = require("node:child_process");
-const readline = require("node:readline");
+const { onLines } = require("./lines");
 
 class HandError extends Error {
   constructor(message, code = "HAND") { super(message); this.code = code; }
@@ -29,7 +29,7 @@ const createHand = ({ file, spawnImpl = spawn, onLog = () => {} }) => {
       own.on("exit", () => { clearTimeout(timer); reject(new HandError("손 프로그램이 꺼졌어요.")); if (child === own) drop(new HandError("멈췄어요.", "STOPPED")); });
       own.stdin.on("error", () => {});
       own.stderr.on("data", (data) => onLog(String(data)));
-      readline.createInterface({ input: own.stdout }).on("line", (line) => {
+      onLines(own.stdout, (line) => {
         let message;
         try { message = JSON.parse(line); } catch { return; }
         if (message.ready) { clearTimeout(timer); resolve(message.tools); return; }

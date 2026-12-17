@@ -10,6 +10,10 @@ description = "weniv mallo의 손: 창을 읽고 마우스·키보드를 움직�
 name = "mallo-hand"
 path = "src/main.rs"
 
+[[bin]]
+name = "mallo-ear"
+path = "src/bin/mallo-ear.rs"
+
 # Cua Driver(MIT)에서 Windows 조작 부분만 가져온다. 사용 정보를 보내는 코드·업데이트 확인은 실행 파일(cua-driver) 쪽에 있어 들어오지 않는다.
 # 판은 커밋으로 고정한다. 올릴 때는 docs/손-올리기.md를 따른다.
 [dependencies]

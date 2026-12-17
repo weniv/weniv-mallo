@@ -1,4 +1,4 @@
-// 손(native/hand)을 만들어 resources/hand/에 둔다. Rust와 Visual Studio C++ 도구가 있어야 한다.
+// 손과 귀(native/hand의 mallo-hand·mallo-ear)를 만들어 resources/hand/에 둔다. Rust와 Visual Studio C++ 도구가 있어야 한다.
 // 사용: npm run hand
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -13,5 +13,5 @@ const jobs = Math.max(1, Math.floor(os.cpus().length / 2));
 execFileSync("cargo", ["build", "--release", "--locked", "-j", String(jobs)], { cwd: path.join(root, "native", "hand"), stdio: "inherit", env: { ...process.env, CARGO_TARGET_DIR: targetDir } });
 const out = path.join(root, "resources", "hand");
 fs.mkdirSync(out, { recursive: true });
-fs.copyFileSync(path.join(targetDir, "release", "mallo-hand.exe"), path.join(out, "mallo-hand.exe"));
-console.log(`손을 만들었어요: ${path.join(out, "mallo-hand.exe")}`);
+for (const name of ["mallo-hand.exe", "mallo-ear.exe"]) fs.copyFileSync(path.join(targetDir, "release", name), path.join(out, name));
+console.log(`손과 귀를 만들었어요: ${out}`);

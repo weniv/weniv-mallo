@@ -7,11 +7,11 @@
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
-const readline = require("node:readline");
 const { spawn } = require("node:child_process");
 
 // 설치판에서는 이 파일만 app.asar 밖(app.asar.unpacked)에 있고 나머지는 app.asar 안에서 읽는다
 const APP_ROOT = path.join(__dirname.replace(/app\.asar\.unpacked(?=[\\/]|$)/, "app.asar"), "../..");
+const { onLines } = require(path.join(APP_ROOT, "desktop/main/lines.js"));
 const { TOOLS, RULES, validate } = require(path.join(APP_ROOT, "desktop/main/tools.js"));
 const { version } = require(path.join(APP_ROOT, "package.json"));
 
@@ -149,8 +149,7 @@ const main = () => {
   const handle = createServer({ callTool: createClient({ userDataDir: path.resolve(userDataDir), launch: () => launchApp(path.resolve(userDataDir)) }), write });
   // 손은 하나다: 온 차례대로 처리한다
   let pending = Promise.resolve();
-  const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-  lines.on("line", (line) => {
+  onLines(process.stdin, (line) => {
     if (!line.trim()) return;
     let message;
     try {
@@ -163,7 +162,7 @@ const main = () => {
     if (message?.method === "ping") handle(message);
     else pending = pending.then(() => handle(message));
   });
-  lines.on("close", () => pending.then(() => process.exit(0)));
+  process.stdin.on("end", () => pending.then(() => process.exit(0)));
 };
 
 if (require.main === module) main();

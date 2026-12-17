@@ -49,6 +49,7 @@ const UNSENT = "이 부탁에서 무엇을 보낸 기록이 앱에 없다. look�
 /** 보내 달라고 했는데 창만 보고 끝낸 답. 되묻거나 못 한 까닭을 말한 것은 아니다 */
 const STOPPED = /\?|못|없|안 |않|거절|직접|여럿|어느|누구/;
 const UNDONE = "부탁은 보내는 것인데 아직 아무것도 하지 않았다. 지금 이어서 한다: 받을 사람의 대화방을 열고, 글을 넣고, 보낸다. 할 수 없으면 그 까닭을 말한다.";
+const STILL = "아직도 아무 일도 하지 않았다. 글로 답하지 말고 지금 도구를 하나 부른다. 부탁한 일을 할 창을 look으로 보는 것부터 한다. 열린 창이 없으면 open_app으로 연다.";
 const FALSE_CLAIM = "하지 못했어요. AI가 실제로는 움직이지 않고 했다고만 답했어요. 다시 부탁하거나, 설정에서 다른 모델을 골라 보세요.";
 const NO_RECORD = "\n\n(앱에는 보낸 기록이 없어요. 그 창에서 한 번 확인해 주세요.)";
 
@@ -58,9 +59,9 @@ const UNWRITTEN = "사용자가 말한 곳에 아직 글을 넣지 않았다. �
 
 const createCoach = (request) => {
   let again = 0;
-  let doubted = false;
+  let doubted = 0;
   const retry = (text) => { again += 1; return { again: text }; };
-  const doubt = (text) => { doubted = true; return { again: text }; };
+  const doubt = (text) => { doubted += 1; return { again: text }; };
   /**
    * 도구를 부르지 않고 끝낸 답을 본다
    * @param {{ text: string, steps: number, calls: number, acts: number, wrote: boolean, left?: number }} now calls: 부른 도구, acts: 읽기 말고 한 일, wrote: 글을 넣었나, left: 밖으로 나갔을 일의 수
@@ -85,6 +86,8 @@ const createCoach = (request) => {
     const idle = !calls && text.length < 100 && !/[:\n]/.test(text) && DID.test(text);
     if (!doubted && (unsent || idle)) return doubt(unsent && acts ? UNSENT : NOTHING);
     if (!doubted && !wrote && PLACE.test(request) && text.length > 60) return doubt(UNWRITTEN);
+    // 아무것도 안 했으면 한 번 더 다그친다. 무엇을 한 뒤라면 두 번 보내게 될 수 있어 거기서 그친다
+    if (doubted === 1 && (unsent || idle) && !acts) return doubt(STILL);
     if (unsent) return { say: acts ? text + NO_RECORD : FALSE_CLAIM };
     return null;
   };

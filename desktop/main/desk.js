@@ -339,12 +339,15 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
   const byName = (win, label) => {
     const said = String(label || "").trim();
     const number = /^\[?(\d+)\]?(?=\s|$)/.exec(said)?.[1];
-    if (number && pick(win, number)) return { hit: pick(win, number) };
+    // 계산기의 "1", 쪽 번호 "3"처럼 이름이 숫자인 것이 먼저다. "[3]"은 번호다
+    const digits = /^\d+$/.test(said) && [...(snaps.get(win.id)?.elements.values() || [])].some((element) => (element.label || "").trim() === said && !/^(text|document|pane|group|window)$/i.test(element.role || ""));
+    if (number && !digits && pick(win, number)) return { hit: pick(win, number) };
     const key = (text) => String(text || "").replace(/\s+/g, "").toLowerCase();
     const want = key(/"([^"]+)"/.exec(said)?.[1] || said);
     const all = want ? [...(snaps.get(win.id)?.elements.values() || [])].filter((element) => key(element.label) && !/^(text|document|pane|group|window)$/i.test(element.role || "")) : [];
     const same = all.filter((element) => key(element.label) === want);
     const bare = want.replace(/(단추|버튼|항목|메뉴|탭|칸|아이콘|링크|메일|대화방|채팅방|대화|줄|button|tab)$/, "");
+    if (digits) return same.length === 1 ? { hit: pick(win, same[0].element_index) } : { list: same.slice(0, 8).map((element) => `[${element.element_index}] ${element.role} "${clip(element.label, 60)}"`) };
     const near = same.length ? same : all.filter((element) => key(element.label) === bare);
     const found = near.length ? near : all.filter((element) => key(element.label).includes(want) || (bare.length >= 2 && key(element.label).includes(bare)));
     if (found.length === 1) return { hit: pick(win, found[0].element_index) };

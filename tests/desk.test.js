@@ -800,3 +800,12 @@ test("부탁한 사람과 대화방 이름이 전혀 다르면 한 번 돌려보
     ["8시로 바꿔서 다시 보내 줘", "가족방"],
   ]) assert.equal((await send(wish, title))[0], false, wish);
 });
+
+test("이름이 숫자인 단추는 같은 번호의 다른 요소보다 먼저다", async () => {
+  const calc = { id: 1, app: "ApplicationFrameHost.exe", title: "계산기", elements: [{ role: "Button", label: "닫기" }, { role: "Button", label: "백스페이스" }, { role: "Button", label: "1" }, { role: "Button", label: "7" }] };
+  const { desk, hand } = setup([calc], { answer: true });
+  desk.begin(null, "계산해 줘");
+  await desk.call("look", { window: 1 });
+  for (const label of ["1", "[1]", "3"]) await desk.call("click", { window: 1, label });
+  assert.deepEqual(hand.acts().map(([, args]) => args.element_token.split(":")[1]), ["2", "1", "3"]);
+});

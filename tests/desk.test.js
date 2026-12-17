@@ -551,3 +551,15 @@ test("부탁한 이름과 맞는 대화방이 여럿이면 열기 전에 알리�
   await start("가족방에 저녁 먹고 간다고 보내 줘");
   assert.match((await openRoom(2)).text, /눌렀어요/);
 });
+
+test("할 일·문서 부탁에는 빠뜨리기 쉬운 것을 한 줄 함께 준다", async () => {
+  const sent = async (request) => {
+    const told = [];
+    await createAgent({ desk: { begin() {}, reset() {}, forget() {} }, createConversation: () => ({ addUser: (text) => told.push(text), next: async () => ({ text: "했어요.", calls: [] }) }) }).run(request);
+    return told[0];
+  };
+  assert.match(await sent("카톡 나와의 채팅에 오늘 할 일 정리해 줘"), /캘린더[\s\S]*\[부탁\]\n카톡 나와의/);
+  assert.match(await sent("메일함에 온 메일 중에 작성해야 할 문서들 작성해 줘"), /wedocs/);
+  assert.doesNotMatch(await sent("아까 그 보고서 어디에 저장했어?"), /지킬 것/);
+  assert.doesNotMatch(await sent("가족방에 늦는다고 보내 줘"), /지킬 것/);
+});

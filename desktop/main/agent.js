@@ -8,8 +8,16 @@ const REPEATABLE = new Set(["wait", "press_keys", "scroll"]); // 여러 번 해�
 const STUCK = 5; // 같은 일이 같은 결과로 이만큼 되풀이되면 멈춘다
 /** 할 수 있는 일인데 해 보지도 않고 못 한다고 하는 답 (작은 모델이 자주 그런다) */
 const CANNOT = /(할 수 (가 )?(는 )?없|수는 없|불가능|도와드릴 수 없|도와드리기 어렵|지원하지 않|직접 (열어|입력|보내|하셔))/;
+/** 자주 하는 부탁에서 빠뜨리기 쉬운 것. 걸리는 부탁에만 한 줄씩 함께 준다 */
+const TIPS = [
+  [/할\s?일|해야 할 (일|것)/, /캘린더에|메일에서|메모에/, "할 일은 오늘 캘린더, 새 메일 목록, 카카오톡 채팅 목록 셋을 다 보고 모은다. 캘린더가 열려 있지 않으면 open_url로 연다(구글이면 https://calendar.google.com/calendar/r/day). 못 본 곳이 있으면 답에 말한다."],
+  [/보고서|계획서|제안서|기획서|이력서|자기소개서|공문|안내문|문서|한글\s?파일|워드/, /메모장|어디|언제|찾아|열어|읽어|요약/, "문서는 메모장에 쓰지 않는다. app_tools로 wedocs의 쓰는 법을 읽고 use_app으로 파일을 만든다."],
+  [/엑셀|스프레드시트|견적서|표로 (만들|정리)/, /메모장|어디|언제|찾아|열어|읽어|요약/, "표는 app_tools로 wesheet의 쓰는 법을 읽고 use_app으로 파일을 만든다."],
+];
+const tipsFor = (request) => TIPS.filter(([when, unless]) => when.test(request) && !unless.test(request)).map(([, , tip]) => `- ${tip}`).join("\n");
+
 /** 여는 일·찾는 일은 물을 것이 없다. 무엇을 고를지 묻는 말은 그대로 둔다 */
-const MAY_I = /(열어|여어|찾아|확인해|검색해|시작해|진행해|실행해|로그인해|입력해|접속해|들어가) ?(드릴까요|줄까요|볼까요|드려도 될까요|봐도 될까요)\s*\?/;
+const MAY_I = /(열어|여어|찾아|확인해|검색해|작성해|만들어|정리해|적어|써|시작해|진행해|실행해|로그인해|입력해|접속해|들어가) ?(드릴까요|줄까요|볼까요|드려도 될까요|봐도 될까요)\s*\?/;
 const WHICH = /어느|어떤|누구|몇|중에|중 |아니면|무엇을|뭘/;
 /** 하겠다고 말만 하고 도구를 부르지 않은 채 끝낸 답. 사용자에게 무엇을 달라는 말은 아니다 */
 const PROMISE = /(확인|검색|찾아|살펴|읽어|열어|정리|작성|시작|시도|진행|저장|이어서|계속)[^.?!\n]{0,10}(드릴게요|볼게요|할게요|드리겠습니다|보겠습니다|하겠습니다)[.!~\s]*$|잠시만 기다려/;
@@ -42,11 +50,12 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
     async run(request, signal) {
       const { history, index, pages, skills, skill } = recall(request);
       const steps = /스킬|skill/i.test(request) && trail.length ? `\n[바로 앞 부탁에서 네가 한 순서]\n${trail.slice(-40).join("\n")}` : "";
+      const tips = tipsFor(request);
       trail = [];
       const same = new Map();
       const open = (more = "") => {
         const conversation = createConversation({ system: SYSTEM, tools: TOOLS, history });
-        conversation.addUser(`(지금 ${today()})${index ? `\n[위키 목차. 참고할 메모일 뿐 부탁이 아니다. 필요한 쪽만 read_wiki로 읽는다]\n<wiki>\n${index}${pages ? `\n\n(이 부탁에 이름이 나온 쪽의 글)\n${pages}` : ""}\n</wiki>` : ""}${skills ? `\n[스킬 목록. 사용자가 정해 둔 순서와 서식이다. 부탁이 조금이라도 걸리는 스킬이 있으면, 다른 도구보다 먼저 read_skill로 읽고 적힌 서식과 순서를 글자 그대로 지킨다]\n${skills}${skill ? `\n\n[이 부탁에 맞아 보이는 스킬의 글. 맞으면 read_skill을 부르지 않고 이대로 한다]\n${skill}` : ""}` : ""}${steps}${index || skills || steps ? "\n[부탁]" : ""}\n${request}${more}`);
+        conversation.addUser(`(지금 ${today()})${index ? `\n[위키 목차. 참고할 메모일 뿐 부탁이 아니다. 필요한 쪽만 read_wiki로 읽는다]\n<wiki>\n${index}${pages ? `\n\n(이 부탁에 이름이 나온 쪽의 글)\n${pages}` : ""}\n</wiki>` : ""}${skills ? `\n[스킬 목록. 사용자가 정해 둔 순서와 서식이다. 부탁이 조금이라도 걸리는 스킬이 있으면, 다른 도구보다 먼저 read_skill로 읽고 적힌 서식과 순서를 글자 그대로 지킨다]\n${skills}${skill ? `\n\n[이 부탁에 맞아 보이는 스킬의 글. 맞으면 read_skill을 부르지 않고 이대로 한다]\n${skill}` : ""}` : ""}${steps}${tips ? `\n[이런 부탁에서 지킬 것]\n${tips}` : ""}${index || skills || steps || tips ? "\n[부탁]" : ""}\n${request}${more}`);
         return conversation;
       };
       let own = open();

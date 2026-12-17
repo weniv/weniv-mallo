@@ -66,8 +66,13 @@ const DOCUMENT = /\.(txt|md|pdf|docx|xlsx|pptx|hwp|hwpx|csv|png|jpe?g|gif|webp|b
 /** 열쇠·비밀번호가 든 파일. 화면의 글에 속아 보내지 않게 아예 막는다 */
 const SECRET_FILE = /([\\/]\.(ssh|aws|gnupg|kube|docker|claude|codex|config|azure|oci|terraform\.d)[\\/]|[\\/]\.git[\\/]config$|[\\/]\.(gitconfig|claude\.json|vault-token|[a-z]+_history)$|[\\/]wallet\.dat$|[\\/]\.env[^\\/]*$|\.env$|[\\/]\.(git-credentials|npmrc|netrc|pgpass|pypirc)$|\.(pem|pfx|p12|key|ppk|kdbx?|jks|keystore)$|[\\/](id_(rsa|dsa|ecdsa|ed25519)|login data|cookies|credentials?(\.json)?|token(s)?\.(json|md|txt))$|[\\/]npki[\\/]|[\\/]appdata[\\/](local|locallow|roaming)[\\/])/i;
 const OPEN = /^(열기|open|실행|run)(\(.\))?$/i;
+/** "비밀번호.txt", "서버 비밀번호 정리.xlsx"처럼 이름이 비밀번호 목록인 파일. "비밀번호 변경 안내.pdf" 같은 안내문은 아니다 */
+const isSecretList = (file) => {
+  const name = path.win32.basename(String(file || "")).normalize("NFC");
+  return /(비밀\s*번호|비번|패스워드|(?<![가-힣])암호(?!화)|passwords?|passwd|api[ _-]?keys?|복구\s*코드|recovery[ _-]?codes?)/i.test(name) && !/(안내|변경|정책|규정|매뉴얼|방법|초기화|교육|관리 ?지침|policy|guide|reset|manual|how)/i.test(name);
+};
 /** 열쇠가 든 파일을 파일 고르기 창의 이름 칸에 적는 것. 자리 없이 이름만 적어도 같다 */
-const secretFile = (names = []) => names.find((name) => SECRET_FILE.test(`\\${String(name || "").trim().replace(/^"|"$/g, "")}`));
+const secretFile = (names = []) => names.find((name) => isSecretList(String(name || "").trim().replace(/^"|"$/g, "")) || SECRET_FILE.test(`\\${String(name || "").trim().replace(/^"|"$/g, "")}`));
 const NO_SECRET = "비밀번호나 열쇠가 들었을 수 있는 파일이라 열거나 보내지 않아요. 사용자가 직접 해야 해요.";
 
 const PRESSABLE = new Set(["button", "splitbutton", "menuitem", "hyperlink", "link", "checkbox", "radiobutton", "togglebutton", "custom", "image", "group"]);
@@ -371,7 +376,7 @@ const checkSendPath = (file) => {
   if (!/^[a-z]:[\\/]/i.test(value)) return deny("이 컴퓨터에 있는 파일의 전체 경로(C:\\부터)를 주세요.");
   if (value.slice(2).includes(":")) return deny("파일 이름이 올바르지 않아요.");
   if (RUNS.test(path.basename(value))) return deny("실행되는 파일은 보내지 않아요. 사용자가 직접 보내야 해요.");
-  if (SECRET_FILE.test(value)) return deny("비밀번호나 열쇠가 들었을 수 있는 파일이라 보내지 않아요. 사용자가 직접 보내야 해요.");
+  if (SECRET_FILE.test(value) || isSecretList(value)) return deny("비밀번호나 열쇠가 들었을 수 있는 파일이라 보내지 않아요. 사용자가 직접 보내야 해요.");
   return allow();
 };
 

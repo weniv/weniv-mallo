@@ -3,6 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { judge, outgoing, checkSendPath, isFolderBar, isOmnibox, isSettings, checkWindow, normalizeKeys, isSecretField, exeBase, BROWSERS, EDITORS } = require("./safety");
+const { createPlaces } = require("./places");
 const { validate } = require("./tools");
 const { hintsFor } = require("./hints");
 const { NAMES: FAMILY } = require("./apps");
@@ -222,8 +223,9 @@ const selectedNames = (snap) => {
   return files.length ? files : chosen(/^treeitem$/i);
 };
 
-const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null, skills = null, ask, readClipboard = async () => "", keepClipboard = async () => async () => {}, reopen = async () => null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, limit = () => TREE_LIMIT, sees = () => true, settleMs = 450 }) => {
+const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null, wiki = null, skills = null, ask, readClipboard = async () => "", keepClipboard = async () => async () => {}, reopen = async () => null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, limit = () => TREE_LIMIT, sees = () => true, settleMs = 450 }) => {
   const beat = Math.round((settleMs * 10) / 9); // 새 창이 떴는지 다시 볼 때까지 (보통 0.5초)
+  const files = createPlaces(places, (file) => checkSendPath(file).verdict === "allow");
   const windows = new Map();
   const snaps = new Map();
   /** AI가 마지막으로 본 창 전체 글 (찾기로 거른 것은 빼고). 무엇이 바뀌었는지 견줄 때 쓴다 */
@@ -1132,16 +1134,19 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     async attach_file(args) {
       const { win, known, error } = await target(args);
       if (error) return { text: error };
-      const verdict = checkSendPath(args.path);
+      const found = files.find(args.path);
+      const asked = found.file || String(args.path || "");
+      const verdict = found.file || /^[a-z]:[\\/]/i.test(asked.trim()) ? checkSendPath(asked) : { verdict: "allow" };
       const no = (reason) => {
         log({ type: "deny", action: "attach_file", app: win.app, reason });
         return { text: `하지 않았어요. ${reason}` };
       };
       if (verdict.verdict !== "allow") return no(verdict.reason);
+      if (!found.file) return { text: found.text };
       // 바로 가기(연결)를 거쳐 다른 파일을 가리킬 수 있어 실제 파일로 다시 본다
       const read = () => {
         try {
-          const file = fs.realpathSync.native(String(args.path).trim()); // 짧은 이름(APPDAT~1)도 풀린다
+          const file = fs.realpathSync.native(asked); // 짧은 이름(APPDAT~1)도 풀린다
           const stat = fs.statSync(file);
           return stat.isFile() ? { file, size: stat.size, time: stat.mtimeMs } : null;
         } catch { return null; }

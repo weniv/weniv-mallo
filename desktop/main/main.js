@@ -108,12 +108,13 @@ function start() {
     });
 
   // ── 위니브 앱 (한글문서·엑셀·PDF·영상 편집) ──
+  const places = { 문서: app.getPath("documents"), "바탕 화면": app.getPath("desktop"), 다운로드: app.getPath("downloads"), 동영상: app.getPath("videos") };
   const family = createApps({
     download: net.download,
     programs: path.join(process.env.LOCALAPPDATA || path.join(app.getPath("home"), "AppData/Local"), "Programs"),
     roaming: app.getPath("appData"),
     temp: path.join(USER_DATA, "downloads"),
-    places: { 문서: app.getPath("documents"), "바탕 화면": app.getPath("desktop"), 다운로드: app.getPath("downloads"), 동영상: app.getPath("videos") },
+    places,
     home: path.join(app.getPath("documents"), "weniv mallo"),
     ask: (question) => ask(question),
     onStep: (text) => setStep(text),
@@ -294,7 +295,7 @@ function start() {
   };
 
   let used = []; // 지금 부탁에서 AI가 읽은 위키 쪽 (답 아래에 보여 준다)
-  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), keepClipboard: () => keepClipboard(clipboard, ClipboardItem), reopen, hints: hints(), logins, apps: family, skills, wiki: { on: () => settings.get("remember"), index: wiki.index, read: (title) => {
+  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), keepClipboard: () => keepClipboard(clipboard, ClipboardItem), reopen, hints: hints(), logins, places, apps: family, skills, wiki: { on: () => settings.get("remember"), index: wiki.index, read: (title) => {
     const text = wiki.read(title);
     if (text !== null && !used.includes(title)) used.push(title);
     return text;

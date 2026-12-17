@@ -114,7 +114,7 @@ const TOOLS = [
     name: "attach_file",
     title: "파일 보내기",
     description: "열린 대화방이나 메일 쓰기 창에 이 컴퓨터의 파일 하나를 붙인다. 파일 고르기 창을 쓰지 말고 이것을 쓴다. 메일은 본문 칸을 먼저 누른 뒤 부른다. 파일 단추를 누르는 것도, 프로그램이 다시 묻는 '전송'도 이것이 함께 한다. 부르면 앱이 받는 곳과 파일 이름을 사용자에게 보여 주고 묻는다.",
-    parameters: object({ window, path: { type: "string", description: "파일의 전체 경로 (C:\\부터)" }, button: { type: "integer", description: "파일을 붙이는 단추가 여럿이라고 답했을 때만: 그 단추의 번호" } }, ["window", "path"]),
+    parameters: object({ window, path: { type: "string", description: "파일의 전체 경로 (C:\\부터). 폴더의 자리를 모르면 짐작하지 말고 '바탕 화면\\계약서.pdf', '다운로드\\계약서.pdf'처럼 쓰거나 파일 이름만 쓴다" }, button: { type: "integer", description: "파일을 붙이는 단추가 여럿이라고 답했을 때만: 그 단추의 번호" } }, ["window", "path"]),
   },
   {
     name: "wait",

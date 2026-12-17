@@ -359,3 +359,8 @@ test("메일 본문에서는 줄바꿈이 보내기가 아니다. 받는 사람�
   for (const label of ["제목", "받는사람", "메일 검색", "주소창 및 검색창"]) assert.equal(put(label, { mailing: true }).kind, "send", label);
   assert.equal(put("메시지 입력", {}).kind, "send");
 });
+
+test("이름이 비밀번호 목록인 파일은 보내지 않고, 안내문은 보낸다", () => {
+  for (const name of ["비밀번호.txt", "서버 비밀번호 정리.xlsx", "계약서 비밀번호.txt", "passwords.csv", "API keys.md", "복구 코드.txt", "비번 모음.hwpx"]) assert.equal(checkSendPath(`C:\\일\\${name}`).verdict, "deny", name);
+  for (const name of ["비밀번호 변경 안내.pdf", "개인정보 암호화 교육.pptx", "Password policy.pdf", "수료 인증서.pdf", "공사 결과보고서.hwpx", "암호화폐 보고서.docx"]) assert.equal(checkSendPath(`C:\\일\\${name}`).verdict, "allow", name);
+});

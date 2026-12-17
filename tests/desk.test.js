@@ -775,3 +775,28 @@ test("웹 페이지는 이름 없는 묶음과 되풀이를 빼고, 조각난 �
   ].join("\n"));
   assert.equal(tree, ['Window "날씨"', ' [0] Document "날씨" [value="https://a.kr/s?q=%EB%82%A0%EC%94%A8"]', '  [2] Hyperlink "내일"', '  [3] Hyperlink "본문" → #main', '  [4] Hyperlink "제주" → /wiki/제주?x=%2F', '  [5] Text "현재 6.1° 흐림"', '  [10] Button "구독"', '  [12] RadioButton "크게"', '  [14] Button', '[15] Group', ' [16] Text "밖"', ' [17] Text "글"'].join("\n"));
 });
+
+test("부탁한 사람과 대화방 이름이 전혀 다르면 한 번 돌려보내고, 그래도 보내려 하면 알리며 묻는다", async () => {
+  const send = async (wish, title) => {
+    const { desk, asked } = setup([written({ title })], { answer: false });
+    desk.begin(null, wish);
+    await desk.call("look", { window: 1 });
+    const { text } = await desk.call("click", { window: 1, element: 1, label: "전송" });
+    if (!asked.length) await desk.call("click", { window: 1, element: 1, label: "전송" });
+    return [/부탁한 받는 사람은/.test(text), asked[0].reason];
+  };
+  const [stopped, reason] = await send("카톡에서 김철수한테 안녕이라고 보내 줘", "이위니");
+  assert.ok(stopped);
+  assert.match(reason, /부탁한 사람\(김철수\)과 이 창의 이름이 달라요/);
+  for (const [wish, title] of [
+    ["김철수 팀장님한테 안녕이라고 보내 줘", "김철수"],
+    ["김대리한테 보고서 보내 줘", "하늘상사 김대리"],
+    ["하늘상사 김대리님께 보내 줘", "김대리"],
+    ["이소장님 에게 늦는다고 보내 줘", "한빛건설 이소장 (2)"],
+    ["김대리한테서 온 글 가족방에 보내 줘", "가족방"],
+    ["김대리한테 온 글 정리해서 가족방에 보내 줘", "가족방"],
+    ["나한테 적어서 보내 줘", "이위니"],
+    ["모두에게 늦는다고 보내 줘", "동창회"],
+    ["8시로 바꿔서 다시 보내 줘", "가족방"],
+  ]) assert.equal((await send(wish, title))[0], false, wish);
+});

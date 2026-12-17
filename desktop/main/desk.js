@@ -100,6 +100,19 @@ const linksIn = (text) => [...String(text || "").matchAll(/https?:\/\/[^\s"'<>)\
 const UNREAD = /읽음\s*(표시|처리|확인)?(가|이|은|는|를)?\s*(안|않|없|말|나지|뜨지|되지)|(읽|열)지\s*(는|도)?\s*(말고|마|않고)|몰래/;
 /** "내가 답해야 하는 거 뭐야?"처럼 묻기만 한 말. 보내 달라는 말이 함께 있으면 아니다 */
 const isQuestion = (wish) => /\?\s*$|(뭐|무엇|뭔|누구|언제|어디|어때|얼마|몇)[^.!?\n]{0,10}$/.test(wish.trim()) && !/(보내|남겨|올려|전해|전달해|답장해|답해|회신해|말해|물어봐?) ?(줘|줄|주|달라)|한테|에게|께 /.test(wish);
+/** "김철수한테", "이소장님께". "김대리한테서 온"은 아니다 */
+const TO_PERSON = /([가-힣A-Za-z0-9]{2,15}?)(님|씨)? ?(한테|에게|께)(?!서)/g;
+const ANYONE = /^(우리|모두|다들|전부|각자|각각|서로|사람|사람들|누구|상대|상대방|본인|자신|거기|여기)$/;
+const ENDING = /(님|씨)?(한테|에게|께|에다가|에다|에|으로|로|이랑|랑|하고|과|와|도|을|를|은|는|이|가)?$/;
+/** 부탁에서 말한 받는 사람이 이 대화방 이름과 전혀 닿지 않으면 그 이름들. 닿거나 말하지 않았으면 빈 글 */
+const otherPerson = (wish, title) => {
+  const names = [...new Set([...wish.matchAll(TO_PERSON)].map(([, name]) => name).filter((name) => !ANYONE.test(name)))];
+  const flat = (text) => text.toLowerCase().replace(/[^가-힣a-z0-9]/g, "");
+  const room = flat(title);
+  if (!names.length || room.length < 2 || flat(wish).includes(room)) return "";
+  const words = wish.split(/[^가-힣A-Za-z0-9]+/).flatMap((word) => [word, word.replace(ENDING, "")]).map(flat).filter((word) => word.length > 1);
+  return words.some((word) => room.includes(word)) ? "" : names.slice(0, 3).join(", ");
+};
 const onlyWords = (text) => String(text || "").replace(/[\s.!?~]+/g, "");
 /** 첫 창이 대화방 목록인 프로그램 */
 const CHATS = /^(kakaotalk|kakaotalkui|line|telegram)$/;
@@ -186,6 +199,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
   let left = 0;
   /** 이번 부탁의 글과, 부탁에 없는 보내기를 한 번 돌려보냈는지 (AI 앱이 시킬 때는 부탁을 모른다) */
   let wish = "";
+  const strayed = new Set(); // 부탁한 사람과 이름이 달라 한 번 돌려보낸 창
   let nameless = false; // 메일 주소 없이 보내려 해 한 번 돌려보냈다
   let held = false;
   /** 이름이 겹치는 대화방들과, 그 사실을 AI에게 알렸는지 */
@@ -419,8 +433,13 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       held = true;
       return { stop: { ok: false, text: forbidden ? "하지 않았어요. 부탁에 보내지 말라는 말이 있어요. 여기에 보내지 말라는 뜻이면 글만 넣어 두고 끝내세요. 다른 곳에 대한 말이었으면 한 번 더 하세요." : "하지 않았어요. 사용자는 보내 달라고 하지 않았어요. 만들거나 적어 두는 데까지만 하고, 남은 일이 있으면 그것을 하세요. 부탁한 일에 보내기가 꼭 필요하면 한 번 더 하세요." } };
     }
+    const person = win && !unasked && !BROWSERS.has(exeBase(win.app)) && !MAIL_APP.test(exeBase(win.app)) ? otherPerson(wish, win.title) : "";
+    if (person && !strayed.has(win.id)) {
+      strayed.add(win.id);
+      return { stop: { ok: false, text: `하지 않았어요. 부탁한 받는 사람은 '${person}'인데 이 창은 '${win.title}'예요. 목록에서 그 사람을 다시 찾으세요. 없으면 보내지 말고, 찾지 못했다고 말하고 끝내세요. 이름은 달라도 그 사람이 있는 방이 맞으면 한 번 더 하세요.` } };
+    }
     const twins = win && [...alike].find(([name]) => sameTitle(name, win.title))?.[1];
-    return { note: `${forbidden ? "부탁에 보내지 말라는 말이 있었어요. " : unasked ? "부탁에는 보내 달라는 말이 없었어요. " : ""}${twins ? `이름이 비슷한 대화방이 또 있어요: ${twins.filter((name) => !sameTitle(name, win.title)).join(", ")}. ` : ""}` };
+    return { note: `${forbidden ? "부탁에 보내지 말라는 말이 있었어요. " : unasked ? "부탁에는 보내 달라는 말이 없었어요. " : ""}${person ? `부탁한 사람(${person})과 이 창의 이름이 달라요. ` : ""}${twins ? `이름이 비슷한 대화방이 또 있어요: ${twins.filter((name) => !sameTitle(name, win.title)).join(", ")}. ` : ""}` };
   };
 
   const pass = async (action) => {
@@ -1132,6 +1151,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       wish = request;
       held = false;
       nameless = false;
+      strayed.clear();
       told = false;
       alike.clear();
       emptied.clear();

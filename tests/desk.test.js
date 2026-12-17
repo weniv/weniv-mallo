@@ -924,8 +924,8 @@ test("파일 고르는 창, 보내 달라는 물음, 찾는 말을 잘못 막지
     await desk.call("click", { window: 1, element: 1, label: "전송" });
     return asked.length;
   };
-  for (const [wish, title] of [["엄마한테 사진 보내 줘", "열기"], ["팀원들한테 회의 늦는다고 보내 줘", "개발팀"], ["이 내용 카톡으로 공유해 줄래?", "개발팀"], ["단톡방에 인사해 줄래?", "개발팀"], ["가족방에다 오늘 좀 늦을 거 같다고 해라", "가족방"], ["Tell my family chat that I'll be home by 7", "가족방"], ["팀 채널에 이 내용 알려 줄래?", "개발팀"]]) assert.equal(await send(wish, title), 1, wish);
-  for (const wish of ["내가 답해야 하는 거 뭐야?", "엄마가 뭐라고 하는지 보고 정리해줘", "부장님이 온다고 하셨는지 확인해줘"]) assert.equal(await send(wish, "개발팀"), 0, wish);
+  for (const [wish, title] of [["엄마한테 사진 보내 줘", "열기"], ["잘못 보냈네. 7시라고 다시 보내 줘", "개발팀"], ["방금 회의 취소됐다고 팀원들한테 보내 줘", "개발팀"], ["팀원들한테 회의 늦는다고 보내 줘", "개발팀"], ["이 내용 카톡으로 공유해 줄래?", "개발팀"], ["단톡방에 인사해 줄래?", "개발팀"], ["가족방에다 오늘 좀 늦을 거 같다고 해라", "가족방"], ["Tell my family chat that I'll be home by 7", "가족방"], ["팀 채널에 이 내용 알려 줄래?", "개발팀"]]) assert.equal(await send(wish, title), 1, wish);
+  for (const wish of ["내가 답해야 하는 거 뭐야?", "아 잘못 보냈다 방금 거 취소해 줘", "아까 보낸 메시지 삭제해 줘", "엄마가 뭐라고 하는지 보고 정리해줘", "부장님이 온다고 하셨는지 확인해줘"]) assert.equal(await send(wish, "개발팀"), 0, wish);
   const wish = "맛있는 김치찌개 레시피 알려 줘";
   const web = { id: 1, app: "chrome.exe", title: "구글", elements: [{ role: "Edit", label: "검색", value: "" }] };
   const { hand, desk } = setup([web], { answer: true });

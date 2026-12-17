@@ -117,6 +117,9 @@ const siteOf = (snap) => {
 const OUTSIDE = "그 자리는 이 창의 바깥이에요. look을 image: true로 다시 불러 자리를 고르세요.";
 
 /** "보내지 마", "보내지는 말고" */
+/** "아 잘못 보냈다, 방금 거 취소해 줘". '보냈다'가 들었지만 보내 달라는 말이 아니다 */
+const isUndo = (wish) => /(잘못|실수로) ?(보냈|전송|올렸|남겼)|(방금|아까|조금 전)[^.!?\n]{0,12}(취소|회수|삭제|지워)|(보낸|전송한|올린)[^.!?\n]{0,12}(취소|회수|삭제|지워)/.test(wish)
+  && !/다시 ?(보내|전송|올려|써)|(고쳐|바꿔|수정해)서? ?(보내|전송|올려)|[다라자냐]고 [^.!?\n]{0,16}(보내|전해|알려|말해|해) ?(줘|주세요|줄래|라)/.test(wish);
 const NOT_SENDING = /(보내|전송하|발송하)지\s*(는|도|만)?\s*(마|말|않(?!은|았|는))/;
 /** 글에 적힌 인터넷 주소들 */
 const linksIn = (text) => [...String(text || "").matchAll(/https?:\/\/[^\s"'<>)\]]+/gi)].flatMap(([address]) => {
@@ -485,10 +488,11 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
    */
   const checkWish = (win) => {
     const forbidden = !!wish && NOT_SENDING.test(wish);
-    const unasked = !!wish && (forbidden || !SENDING.test(wish) || isQuestion(wish));
+    const undo = !!wish && isUndo(wish);
+    const unasked = !!wish && (forbidden || undo || !SENDING.test(wish) || isQuestion(wish));
     if (unasked && !held) {
       held = true;
-      return { stop: { ok: false, text: forbidden ? "하지 않았어요. 부탁에 보내지 말라는 말이 있어요. 여기에 보내지 말라는 뜻이면 글만 넣어 두고 끝내세요. 다른 곳에 대한 말이었으면 한 번 더 하세요." : "하지 않았어요. 사용자는 보내 달라고 하지 않았어요. 만들거나 적어 두는 데까지만 하고, 남은 일이 있으면 그것을 하세요. 부탁한 일에 보내기가 꼭 필요하면 한 번 더 하세요." } };
+      return { stop: { ok: false, text: forbidden ? "하지 않았어요. 부탁에 보내지 말라는 말이 있어요. 여기에 보내지 말라는 뜻이면 글만 넣어 두고 끝내세요. 다른 곳에 대한 말이었으면 한 번 더 하세요." : undo ? "하지 않았어요. 사용자는 이미 보낸 것을 취소해 달라고 했어요. 새 글을 보내는 일이 아니에요. 보낸 글을 지우는 메뉴를 찾지 못했으면 다시 보내지 말고, 하지 못했다고 알리고 끝내세요." : "하지 않았어요. 사용자는 보내 달라고 하지 않았어요. 만들거나 적어 두는 데까지만 하고, 남은 일이 있으면 그것을 하세요. 부탁한 일에 보내기가 꼭 필요하면 한 번 더 하세요." } };
     }
     const person = win && !unasked && !BROWSERS.has(exeBase(win.app)) && !MAIL_APP.test(exeBase(win.app)) ? otherPerson(wish, win.title, snaps.get(win.id)) : "";
     if (person && !strayed.has(win.id)) {

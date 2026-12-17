@@ -208,3 +208,12 @@ test("되물은 말에 짧게 답하면 앞 부탁과 이어서 본다", () => {
   assert.match(createCoach("하늘상사한테 온 카톡 뭐야?\n응", "응")(now).again, /이미 그러라고/);
   assert.equal(createCoach("하늘상사한테 온 카톡 뭐야?")(now), null);
 });
+
+test("'줘' 없이 시킨 말에도 보내지 않고 보냈다는 답을 잡는다", () => {
+  const coach = createCoach("좋아 그대로 보내");
+  const lie = { text: "알겠습니다. 정하늘님께 답장을 보내드렸어요.", steps: 0, calls: 0, acts: 0, wrote: false, looked: false, left: 0 };
+  assert.ok(coach(lie).again);
+  assert.ok(coach(lie).again);
+  assert.match(coach(lie).say, /하지 못했어요/);
+  assert.equal(see("좋아 그대로 보내", "정하늘님께 답장을 보냈어요.", { acts: 2, wrote: false, left: 1 }), null);
+});

@@ -139,6 +139,8 @@ const checkUrl = (value, spent = 0, seen = null) => {
   if (!["http:", "https:"].includes(url.protocol)) return deny("http·https 주소만 열 수 있어요.");
   if (url.username || url.password) return deny("아이디·비밀번호가 든 주소는 열지 않아요.");
   if (isNear(url.hostname)) return confirm("url", "이 컴퓨터나 같은 공유기 안의 주소예요. 여는 것만으로 설정이 바뀔 수 있어요.");
+  // 화면에 있던 링크 그대로면 그 링크를 누르는 것과 같다
+  if (seen?.links?.has(url.href)) return allow();
   if (seen && isMade(url, seen)) return confirm("url", "AI가 값을 붙여 만든 주소예요. 화면의 정보가 실려 나갈 수 있으니 아는 사이트인지 확인해 주세요.");
   // 검색 사이트는 검색어가 들어가는 것이 보통이라 조금 넉넉하다
   const length = loadOf(url);

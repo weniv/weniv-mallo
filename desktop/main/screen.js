@@ -21,7 +21,7 @@ const joinRows = (markdown) => {
 };
 
 const parseRow = (row) => {
-  let text = row.replace(/ ?actions=\[[^\]]*\]/g, "").replace(/ ?\bid=[^\s\]]+/g, "").replace(/\[\s+/g, "[").replace(/ \[\]/g, "").trimEnd();
+  let text = row.replace(/ ?actions=\[[^\]]*\]/g, "").replace(/ id=[^\s\]]+/g, "").replace(/\[id=[^\s\]]+/g, "[").replace(/\[\s+/g, "[").replace(/ \[\]/g, "").trimEnd();
   if (/\bpassword\b/.test(text) && /- (\[\d+\] )?(Edit|ComboBox|Document)\b/.test(text)) text = text.replace(/value="[^"]*"/, 'value="(비밀번호 칸)"');
   const match = LINE.exec(text);
   // 비밀번호 표시가 없어도 이름이 인증번호·카드 번호인 칸의 값은 지운다

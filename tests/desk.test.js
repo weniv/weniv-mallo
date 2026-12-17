@@ -731,3 +731,21 @@ test("묻기만 한 부탁에 보내려 하거나, 부탁을 그대로 적거나
   assert.match((await desk.call("type_text", { window: 1, element: 0, text: "아 8시로 바꿔서 다시 보내 줘." })).text, /그대로 적으려/);
   assert.equal(hand.acts().length, 0);
 });
+
+test("줄여 보여 준 긴 링크는 본래 주소로 열고, 모르는 것은 열지 않는다", async () => {
+  const long = `https://news.example/article?id=77&title=${"a".repeat(120)}`;
+  const { desk, hand, asked } = setup([{ id: 1, app: "chrome.exe", title: "뉴스 - Chrome", elements: [{ role: "Hyperlink", label: "자세히", value: long }] }], { answer: false });
+  desk.begin(null, "뉴스 읽어 줘");
+  await desk.call("look", { window: 1 });
+  await desk.call("open_url", { url: `${long.slice(0, 90)}…` });
+  assert.deepEqual(hand.acts().filter(([tool]) => tool === "launch_app").map(([, args]) => args.urls), [[long]]);
+  assert.equal(asked.length, 0);
+  assert.match((await desk.call("open_url", { url: "https://other.example/a…" })).text, /줄여져/);
+});
+
+test("주소 안의 id=는 지우지 않고, 손이 붙인 id=만 지운다", () => {
+  const tree = cleanTree('- Window "쪽"\n  - [1] Hyperlink "기사" [value="https://a.kr/n?id=77&b=1" id=RootWebArea actions=[invoke]]\n  - [2] Button "확인" [id=ok actions=[invoke]]\n  - [3] Edit "주소" [value="https://b.kr/?id=5" id=view_1]');
+  assert.match(tree, /→ https:\/\/a\.kr\/n\?id=77&b=1$/m);
+  assert.match(tree, /\[value="https:\/\/b\.kr\/\?id=5"\]/);
+  assert.ok(!/RootWebArea|id=ok|view_1/.test(tree), tree);
+});

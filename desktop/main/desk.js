@@ -754,7 +754,14 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
 
     async open_url(args) {
       const raw = String(args.url || "").trim();
-      const value = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
+      let value = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
+      // 긴 링크는 화면 글에서 …로 줄여 보여 준다. 줄인 채로 부르면 본래 주소로 바꾼다
+      if (/(…|\.\.\.)$/.test(value)) {
+        const start = value.replace(/(…|\.\.\.)$/, "");
+        const whole = [...links].filter((link) => link.startsWith(start));
+        if (whole.length !== 1) return { text: "주소가 줄여져 있어서 열지 않았어요. 주소 대신 그 링크를 화면에서 누르세요." };
+        [value] = whole;
+      }
       const gate = await pass({ type: "open_url", url: value });
       if (!gate.ok) return gate;
       const url = new URL(value);

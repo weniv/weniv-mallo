@@ -66,6 +66,10 @@ const createPlaces = (places = {}, may = () => true) => {
       const other = plain(path.basename(file).replace(/\.[a-z0-9]{1,5}$/i, ""));
       return other.includes(stem) || (other.length > 2 && stem.includes(other));
     });
+    // 이름을 일부만 부른 것이고("임대 계약서") 맞는 파일이 하나뿐이면 그것이다. 보내기 전에 파일 이름을 보여 주고 묻는다
+    const partly = stem.length >= 3 && !/\.[a-z0-9]{1,5}$/i.test(name) && near.length === 1 && plain(path.basename(near[0])).includes(stem);
+    const inside = at >= 0 && guessed ? folderOf(parts[at]) : "";
+    if (partly && (parts.length === 1 || (inside && near[0].startsWith(inside + path.sep)))) return { file: near[0] };
     const folders = Object.entries(places).map(([key, folder]) => `${key}: ${folder}`).join("\n");
     if (near.length) return { text: `그 자리에는 그 파일이 없어요. 이름이 같거나 비슷한 파일은 이것이에요:\n${near.slice(0, 8).join("\n")}\n부탁한 파일이 틀림없으면 그 경로로 다시 부르고, 여럿이거나 확실하지 않으면 사용자에게 어느 것인지 물으세요.` };
     return { text: `그 파일을 찾지 못했어요. 바탕 화면·다운로드·문서·동영상 폴더와 그 바로 아래 폴더에 이런 이름의 파일이 없어요. 주소를 바꿔 가며 다시 부르지 말고, 없다고 알리고 어디에 있는지 물으세요. 만든 파일이면 먼저 저장했는지 확인하세요.${folders ? `\n\n[이 컴퓨터의 폴더]\n${folders}` : ""}` };

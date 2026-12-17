@@ -28,6 +28,9 @@ test("폴더 이름으로 부르거나 사용자 폴더를 짐작해도 진짜 �
 
 test("이름이 비슷하거나 여럿이면 고르게 하고, 없으면 헤매지 않게 한다", onWindows, () => {
   assert.match(find("바탕 화면\\계약서.pdf").text, /2026 임대 계약서\.pdf/);
+  assert.equal(find("바탕 화면\\임대 계약서").file, deal); // 일부만 부른 이름에 맞는 것이 하나
+  assert.equal(find("다운로드\\임대 계약서").file, undefined); // 말한 폴더에 없다
+  assert.ok(!find("바탕 화면\\회의록").file);
   const both = find("회의록.docx");
   assert.ok(!both.file && twice.every((file) => both.text.includes(file)));
   const none = find("C:\\Users\\user\\Desktop\\이력서.pdf").text;

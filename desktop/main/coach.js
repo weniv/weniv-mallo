@@ -10,6 +10,10 @@ const last = (text) => text.trim().replace(/(?<=[?.!~])\s*\([^()\n]*\)$/, "").sp
 const YOU_OPEN = /(could|can|would) you (please )?(open|launch|start)|please (open|launch|start)|(열어|켜) ?(주시면|주세요|주시겠어요)|먼저 (열어|켜)/i;
 const I_OPEN = "열려 있지 않으면 네가 연다. 캘린더·메일·웹사이트는 open_url로(캘린더는 https://calendar.google.com/calendar/r/day), 프로그램은 open_app으로 지금 연다. 이미 본 창에 답이 있으면 그것으로 답한다.";
 const READ = "연 창을 아직 읽지 않았다. 방금 연 창을 look으로 읽고, 거기 적힌 것으로 물음에 답한다. 사용자에게 확인하라고 미루지 않는다.";
+/** "10분 뒤에 알려 줘". mallo에는 때가 되면 알려 주는 기능이 없는데, 작은 AI는 알겠다고 답하곤 한다 */
+const REMIND = /((분|시간) ?(뒤|후|있다가)|이따(가)?|\d+ ?시( ?반| ?\d+ ?분)?에|나중에).{0,24}(알려|깨워|말해|알림|알람)|알람|리마인드|remind me|wake me/i;
+const VOW = /(알려|깨워|말씀|말해|알림|알람)[^.?!\n]{0,10}(드릴게|드리겠|줄게|주겠|보내겠|맞춰 ?(두었|놓았|뒀))|설정(했|해 ?(두었|드렸))|I(['’]ll| will) (remind|wake|let you know)/i;
+const NO_CLOCK = "너는 때가 되어도 스스로 말을 걸 수 없다. 알려 주겠다고 약속하지 말고, 그런 기능이 없다고 밝힌 뒤 Windows의 시계 앱이나 휴대폰 알람을 쓰라고 짧게 답한다.";
 /** 이미 시킨 일을 할지 되묻는 답: "메일에 온 문서 작성해 줘" → "어떤 메일의 문서를 작성해 드릴까요?" */
 const ALREADY = "사용자는 이미 그 일을 해 달라고 했다. 되묻지 말고, 방금 찾은 것을 모두 지금 한다. 받을 사람을 고를 수 없을 때처럼 정말 정할 수 없는 것만 묻는다.";
 const repeats = (request, end) => ["작성", "정리", "만들", "요약"].some((verb) => request.includes(verb) && new RegExp(`${verb}[^.?!\\n]{0,8}까요\\s*\\?`).test(end));
@@ -84,6 +88,7 @@ const createCoach = (request) => {
     if (!calls && again < 2 && (short || isOrder(request)) && text.length < 500 && CANNOT.test(text) && !TALK.test(request) && !SECRET.test(request + text)) return retry(CAN);
     if (again < 2) {
       const end = last(text);
+      if (!acts && REMIND.test(request) && VOW.test(text) && !/(기능이|수 ?(가 |는 )?) ?없/.test(text)) return retry(NO_CLOCK);
       if (gap && again < 2 && steps <= 12) return retry(`아직 ${gap}`);
       if (steps <= 3 && short && MAY_I.test(end) && !WHICH.test(text) && !MORE.test(end)) return retry(GO);
       // 검색이나 페이지를 열어만 놓고 "확인해 보세요"라고 하는 답

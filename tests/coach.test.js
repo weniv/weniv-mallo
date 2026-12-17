@@ -177,3 +177,10 @@ test("앱을 열어 보기만 하고 시킨 일을 되물으면 이어서 하게
   assert.ok(see("카톡 정리", asks, now)?.again);
   assert.equal(see("카톡 정리", "안 읽은 대화는 둘이에요. 하늘상사는 결과보고서를, 바다물산은 방문 날짜를 물었어요.", now), null);
 });
+
+test("때가 되면 알려 주겠다는 빈 약속을 되돌린다", () => {
+  const now = { steps: 1, calls: 0, acts: 0, wrote: false, looked: false };
+  assert.match(see("10분 뒤에 회의 간다고 나한테 알려 줘", "알겠습니다. 10분 뒤인 05:35에 알려드릴게요.", now).again, /약속하지 말고/);
+  assert.equal(see("10분 뒤에 회의 간다고 나한테 알려 줘", "때가 되면 알려 드리는 기능은 없어요. 시계 앱의 알람을 쓰세요.", now), null);
+  assert.equal(see("내일 3시에 누구 만나는지 알려 줘", "하늘상사 김대리와 만나요.", { ...now, calls: 2, looked: true }), null);
+});

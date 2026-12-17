@@ -84,6 +84,8 @@ const recipients = (win, snap) => {
   const shown = writing && !typedIn.length && !chips.length ? all.filter((element) => is(element, /^text$/i) && (element.label || "").length < 200 && ADDRESS.test(element.label)).map((element) => element.label.trim()) : [];
   return [...new Set([...typedIn, ...chips, ...shown])].slice(0, 20);
 };
+/** 메일을 쓰고 있는 화면인지: 받는 사람이 있는 메일 사이트·앱이고, 본문 칸이 열려 있다 */
+const isMailing = (win, snap) => (MAIL_APP.test(exeBase(win.app)) || MAIL_SITE.test(siteOf(snap))) && writable(snap).some((element) => /본문|내용|body|message/i.test(element.label || "") || /^(제목|subject)/i.test((element.label || "").trim()));
 /** 답장 단추를 그냥 눌러도 되는 화면. 칸이 하나도 안 보이는 웹 페이지는 메일 사이트일 때만 믿는다 */
 const canReply = (win, snap) => isBlank(snap) && (writable(snap).length > 0 || !BROWSERS.has(exeBase(win.app)) || MAIL_SITE.test(siteOf(snap)));
 /** 같은 이름의 파일을 덮어쓸지 묻는 창이 떠 있는지 */
@@ -517,6 +519,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       tabbed: win ? tabbed.has(win.id) : false,
       inField: win ? touched.id === win.id && /^(edit|combobox|document)$/i.test(touched.role) : false,
       pressed: win && touched.id === win.id ? touched.role : "",
+      mailing: win ? isMailing(win, snaps.get(win.id)) : false,
       leaving: win ? isLeaving(snaps.get(win.id)) : false,
     });
     if (verdict.verdict === "allow") {
@@ -548,6 +551,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       strayed.add(verdict.kind);
       return { ok: false, text: `하지 않았어요. ${verdict.reason} 사용자는 ${ASKED[verdict.kind]} 달라고 하지 않았어요. 부탁을 다시 보고 그 일에 맞는 것을 하세요. 부탁한 일에 꼭 필요하면 한 번 더 하세요.` };
     }
+    // 줄바꿈 때문에 물어야 하는 글은 넣지도 않았다. 보내지 말라는 부탁이면 한 줄로 넣게 한다
+    if (verdict.kind === "send" && action.type === "type_text" && wish && NOT_SENDING.test(wish)) return { ok: false, text: "글을 넣지 않았어요. 이 칸에서는 줄바꿈이 보내기가 될 수 있는데, 부탁에 보내지 말라는 말이 있어요. 줄바꿈 없이 한 줄로 이어서 다시 넣으세요." };
     const leaving = ["send", "file"].includes(verdict.kind) ? checkWish(win) : { note: odd ? `부탁에는 ${ASKED[verdict.kind]} 달라는 말이 없었어요. ` : "" };
     if (leaving.stop) return leaving.stop;
     // 찾기로 거른 화면이면 전체를 다시 읽어, 고른 것과 입력 칸이 허용 창에 빠지지 않게 한다

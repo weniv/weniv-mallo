@@ -297,7 +297,9 @@ const judge = (action, context = {}) => {
     const editor = EDITORS.has(exe);
     if (IDE.test(exe) && (!element || /[\r\n]/.test(text))) return deny("코드 편집기에는 명령을 실행하는 터미널이 있어요. 글을 넣을 칸을 element로 정하고 한 줄씩만 넣으세요.");
     if (!editor && /\t/.test(text)) return deny("탭 글자는 다른 칸으로 넘어가서 넣지 않아요. 칸마다 따로 넣으세요.");
-    if (!editor && /[\r\n]/.test(text)) {
+    // 메일 본문에서 Enter는 줄바꿈일 뿐이다
+    const body = context.mailing && element && !/^(제목|subject|받는|수신|참조|숨은|to\b|cc\b|bcc\b|recipient)/i.test((element.label || "").trim()) && !SEARCH.test(element.label || "");
+    if (!editor && !body && /[\r\n]/.test(text)) {
       if (context.sendByUser) return deny("이 프로그램에서는 줄바꿈이 보내기가 될 수 있어요. 한 줄로 넣으세요.");
       return confirm("send", "줄바꿈이 Enter로 들어가 바로 보내질 수 있어요.");
     }

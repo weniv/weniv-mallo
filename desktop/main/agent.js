@@ -71,6 +71,7 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
         if (signal?.aborted) throw Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
         return answer;
       };
+      let empty = false;
       for (let step = 0; step < maxSteps; step += 1) {
         if ((size > full || (size > 4000 && own.crowded?.())) && !refused) {
           onEvent({ type: "memo" });
@@ -84,8 +85,14 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
         }
         onEvent({ type: "thinking" });
         const answer = await ask({ onText: (text) => onEvent({ type: "delta", text }), onRedo: () => onEvent({ type: "redo" }) });
+        // 읽기만 하고 아무 말 없이 끝내는 때가 있다. "끝났어요"로는 부탁한 답을 알 수 없다
+        if (!answer.calls.length && !answer.text.trim() && !empty && !refused) {
+          empty = true;
+          own.addUser("답이 비어 있다. 부탁한 일이 남았으면 지금 도구로 이어서 하고, 다 했으면 알아낸 내용이나 한 일을 말로 답한다.");
+          continue;
+        }
         if (!answer.calls.length && own.small && !refused) {
-          const advice = coach({ text: answer.text, steps: step, calls: trail.filter((line) => !/^- read_(wiki|skill)/.test(line)).length, looked: trail.some((line) => line.startsWith("- look")), acts, wrote, left: desk.left?.(), gap: scout.gap() });
+          const advice = coach({ text: answer.text, steps: step, calls: trail.filter((line) => !/^- read_(wiki|skill)/.test(line)).length, looked: trail.some((line) => line.startsWith("- look")), opened: trail.some((line) => /^- open_(url|app)/.test(line)), acts, wrote, left: desk.left?.(), gap: scout.gap() });
           if (advice?.again) {
             // 하려다 만 답을 지우고 이어서 하게 한다
             onEvent({ type: "redo" });
@@ -94,7 +101,7 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
           }
           if (advice?.say) return finish(advice.say, step);
         }
-        if (!answer.calls.length) return finish(answer.text || "끝났어요.", step);
+        if (!answer.calls.length) return finish(answer.text.trim() ? answer.text : "끝났어요.", step);
         if (answer.text) onEvent({ type: "note", text: answer.text });
         const results = [];
         for (const call of answer.calls) {

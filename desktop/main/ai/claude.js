@@ -97,7 +97,8 @@ const createClaude = ({ fetch, getKey }) => {
         if (message.stop_reason === "refusal") throw new AIError("Claude가 안전을 이유로 이 부탁을 돕지 않았어요.", "REFUSAL");
         if (message.stop_reason === "max_tokens") throw new AIError("Claude의 답이 너무 길어 끊겼어요. 부탁을 나눠 주세요.", "INCOMPLETE");
         // 생각 조각까지 받은 그대로 돌려줘야 다음 물음이 이어진다
-        messages.push({ role: "assistant", content: message.content });
+        // 글도 도구도 없는 빈 답은 쌓지 않는다 (빈 답 뒤에 이어 물으면 거절된다)
+        if (message.content.some((block) => (block.type === "text" && block.text.trim()) || block.type === "tool_use")) messages.push({ role: "assistant", content: message.content });
         return {
           text: message.content.filter((block) => block.type === "text").map((block) => block.text).join(""),
           calls: message.content.filter((block) => block.type === "tool_use").map((block) => ({ id: block.id, name: block.name, args: block.input })),

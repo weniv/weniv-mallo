@@ -351,3 +351,11 @@ test("설정 앱에서 펼친 목록의 줄과 메뉴는 묻고, 왼쪽 갈래�
   for (const label of ["주문 내역", "환불 안내", "결제 방법"]) assert.equal(see({ role: "Hyperlink", label }, shop), "allow", label);
   for (const label of ["주문하기", "환불 신청", "구독"]) assert.equal(see({ role: "Button", label }, shop), "confirm", label);
 });
+
+test("메일 본문에서는 줄바꿈이 보내기가 아니다. 받는 사람·제목 칸과 대화방은 그대로다", () => {
+  const win = { app: "chrome.exe", title: "새 메일", pid: 1 };
+  const put = (label, context) => judge({ type: "type_text", win, element: { role: "Edit", label }, text: "안녕하세요.\n수요일이 좋습니다." }, context);
+  assert.equal(put("메일 본문", { mailing: true }).verdict, "allow");
+  for (const label of ["제목", "받는사람", "메일 검색", "주소창 및 검색창"]) assert.equal(put(label, { mailing: true }).kind, "send", label);
+  assert.equal(put("메시지 입력", {}).kind, "send");
+});

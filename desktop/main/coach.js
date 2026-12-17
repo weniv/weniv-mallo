@@ -9,6 +9,7 @@ const last = (text) => text.trim().split(/\n+|(?<=[.!?~])\s+/).pop() || "";
 /** 앱을 열어 달라고 사용자에게 미루는 답 */
 const YOU_OPEN = /(could|can|would) you (please )?(open|launch|start)|please (open|launch|start)|(열어|켜) ?(주시면|주세요|주시겠어요)|먼저 (열어|켜)/i;
 const I_OPEN = "열려 있지 않으면 네가 연다. 캘린더·메일·웹사이트는 open_url로(캘린더는 https://calendar.google.com/calendar/r/day), 프로그램은 open_app으로 지금 연다. 이미 본 창에 답이 있으면 그것으로 답한다.";
+const READ = "연 창을 아직 읽지 않았다. 방금 연 창을 look으로 읽고, 거기 적힌 것으로 물음에 답한다. 사용자에게 확인하라고 미루지 않는다.";
 /** 이미 시킨 일을 할지 되묻는 답: "메일에 온 문서 작성해 줘" → "어떤 메일의 문서를 작성해 드릴까요?" */
 const ALREADY = "사용자는 이미 그 일을 해 달라고 했다. 되묻지 말고, 방금 찾은 것을 모두 지금 한다. 받을 사람을 고를 수 없을 때처럼 정말 정할 수 없는 것만 묻는다.";
 const repeats = (request, end) => ["작성", "정리", "만들", "요약"].some((verb) => request.includes(verb) && new RegExp(`${verb}[^.?!\\n]{0,8}까요\\s*\\?`).test(end));
@@ -77,14 +78,16 @@ const createCoach = (request) => {
    * @param {{ text: string, steps: number, calls: number, acts: number, wrote: boolean, left?: number }} now calls: 부른 도구, acts: 읽기 말고 한 일, wrote: 글을 넣었나, left: 밖으로 나갔을 일의 수
    * @returns {{ again?: string, say?: string } | null} again: 되돌리며 할 말, say: 답 대신 전할 말
    */
-  return ({ text, steps, calls, acts, wrote, left, looked = true, gap = "" }) => {
+  return ({ text, steps, calls, acts, wrote, left, looked = true, opened = false, gap = "" }) => {
     const short = text.length < 160;
     if (!calls && again < 2 && text.length < 500 && CANNOT_EN.test(text) && !SECRET.test(request + text)) return retry(CAN);
     if (!calls && again < 2 && (short || isOrder(request)) && text.length < 500 && CANNOT.test(text) && !TALK.test(request) && !SECRET.test(request + text)) return retry(CAN);
     if (again < 2) {
       const end = last(text);
-      if (gap && steps <= 12) return retry(`아직 ${gap}`);
+      if (gap && again < 2 && steps <= 12) return retry(`아직 ${gap}`);
       if (steps <= 3 && short && MAY_I.test(end) && !WHICH.test(text) && !MORE.test(end)) return retry(GO);
+      // 검색이나 페이지를 열어만 놓고 "확인해 보세요"라고 하는 답
+      if (opened && !looked && !isOrder(request) && /\?|어때|뭐|몇|얼마|언제|알려/.test(request)) return retry(READ);
       if (!looked && short && /까요\s*\?|주세요\s*[.?]?\s*$|\?\s*(\([^)]*\))?\s*$/.test(text) && SEEN_THERE.test(request) && !TO_SEND.test(request) && !TO_WHOM.test(request) && !TALK.test(request) && !SECRET.test(request + text)) return retry(LOOK);
       if (looked && !acts && !MORE.test(end) && !/나머지|다른/.test(end) && !DID.test(text) && isOrder(request) && SEEN_THERE.test(request) && repeats(request, end)) return retry(ALREADY);
       if (text.length < 400 && !TALK.test(request) && !/\bhow (do|can|to)\b/i.test(request) && YOU_OPEN.test(text) && !SECRET.test(request + text) && !/로그인|log ?in|sign ?in|설치|install/i.test(text)) return retry(I_OPEN);
@@ -117,16 +120,17 @@ const SOURCES = [
 const createScout = (request) => {
   let on = TODO[0].test(request) && !TODO[1].test(request) && isOrder(request);
   const seen = new Set();
-  let told = false;
+  let told = 0;
   const calendar = /캘린더|calendar/i.test(request) && !/(등록|추가|넣어|적어|만들|잡아|add|create|schedule a|put )/i.test(request);
   return {
     saw(name, text) {
       if (name === "look") for (const [place, sign] of SOURCES) if (sign.test(text)) seen.add(place);
     },
-    /** 캘린더를 물었는데 메일만 보고 답하려 하면 어디를 봐야 하는지 (한 번만) */
+    /** 캘린더를 물었는데 메일만 보고 답하려 하면 어디를 봐야 하는지 (두 번까지) */
     gap() {
-      if (!calendar || told || seen.has("오늘 캘린더")) return "";
-      told = true;
+      if (!calendar || told > 1 || seen.has("오늘 캘린더")) return "";
+      told += 1;
+      if (told > 1) return "캘린더를 열지 않았다. 글로 답하지 말고 지금 도구 open_url을 url https://calendar.google.com/calendar/r/day 로 부른다. (Call open_url now.)";
       return `캘린더를 보지 않았다. ${SOURCES[0][2]}. 그 일정으로 답한다.`;
     },
     /** @returns {string} 돌려보낼 때 할 말. 그대로 해도 되면 빈 글 */

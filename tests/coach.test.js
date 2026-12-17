@@ -148,6 +148,7 @@ test("캘린더를 물었는데 메일만 보고 답하려 하면 캘린더를 �
   const gap = blind.gap();
   assert.match(gap, /open_url로 https:\/\/calendar/);
   assert.match(see(ask, "You have two emails this afternoon.", { gap }).again, /캘린더를 보지 않았다/);
+  assert.match(blind.gap(), /Call open_url now/);
   assert.equal(blind.gap(), "");
   const fine = createScout(ask);
   fine.saw("look", "Google Calendar - 12월 18일");
@@ -161,4 +162,11 @@ test("쓰는 법을 알려 주는 답과 이미 끝낸 답은 되돌리지 않�
   assert.equal(see("엑셀에서 피벗 테이블 만드는 방법 알려줘", "먼저 엑셀을 열어 주세요. 삽입 탭에서 피벗 테이블을 고르세요.", now), null);
   assert.equal(see("크롬 시크릿 모드 어떻게 켜?", "크롬을 먼저 열고 Ctrl+Shift+N을 누르세요.", now), null);
   assert.equal(see("메일 정리해줘", "받은 메일 12통을 중요도별로 정리했습니다. 나머지 메일도 정리할까요?", now), null);
+});
+
+test("검색을 열어만 놓고 확인해 보라고 하면 읽고 답하게 한다", () => {
+  const now = { steps: 1, calls: 1, acts: 1, wrote: false, looked: false, opened: true };
+  assert.match(see("내일 제주 날씨 어때?", "네, 창을 열어두었으니 내용을 확인해 보세요.", now).again, /look으로 읽고/);
+  assert.equal(see("내일 제주 날씨 어때?", "비가 와요.", { ...now, looked: true }), null);
+  assert.equal(see("유튜브 열어 줘", "유튜브를 열었어요.", now), null);
 });

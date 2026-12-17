@@ -215,3 +215,13 @@ test("묻지 말라는 말은 메모에 남기지 않는다", async () => {
   assert.match(wiki.read("보고서"), /매주 금요일/);
   assert.doesNotMatch(wiki.read("보고서"), /묻지|without/);
 });
+
+test("아무 말 없이 끝내면 한 번 되묻고, 또 비면 그대로 끝낸다", async () => {
+  const look = { calls: [{ id: "1", name: "look", args: { window: 1 } }] };
+  const seen = [];
+  const agent = createAgent({ desk: fakeDesk(), createConversation: scripted([look, { text: "" }, { text: "금요일까지 달라고 왔어요." }], seen) });
+  assert.equal((await agent.run("뭐라고 왔는지 알려 줘")).text, "금요일까지 달라고 왔어요.");
+  assert.match(seen[0].sent.at(-1), /답이 비어 있다/);
+  const silent = createAgent({ desk: fakeDesk(), createConversation: scripted([look, { text: "" }, { text: " " }], []) });
+  assert.match((await silent.run("뭐라고 왔는지 알려 줘")).text.trim(), /^(끝났어요\.)?$/);
+});

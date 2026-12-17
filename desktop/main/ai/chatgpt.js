@@ -152,7 +152,8 @@ const createChatGPT = ({ fetch, auth }) => {
             await sleep(1500 * 2 ** attempt, signal);
           }
         }
-        input.push(...output);
+        // 생각만 있고 글도 도구도 없는 빈 답은 쌓지 않는다
+        if (output.some((item) => item.type === "message" || item.type === "function_call")) input.push(...output);
         const text = output.filter((item) => item.type === "message").flatMap((item) => item.content || []).map((part) => part.text || part.refusal || "").join("");
         const calls = output.filter((item) => item.type === "function_call").map((item) => {
           try {

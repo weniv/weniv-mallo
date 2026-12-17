@@ -830,3 +830,18 @@ test("설정 앱: 켜짐과 꺼짐이 보이고, 숨은 '시스템' 메뉴와 �
   assert.equal(asked[0].kind, "change");
   assert.deepEqual(hand.acts().map(([tool, args]) => [tool, args.element_token.split(":")[1], args.value]), [["click", "1", undefined], ["set_value", "2", "30"]]);
 });
+
+test("부탁에 없던 지우기나 결제는 한 번 돌려보내고, 그래도 하려 하면 알리며 묻는다", async () => {
+  const press = async (wish, label) => {
+    const { desk, asked } = setup([{ id: 1, app: "chrome.exe", title: "파일", elements: [{ role: "Button", label }] }], { answer: false });
+    desk.begin(null, wish);
+    await desk.call("look", { window: 1 });
+    const { text } = await desk.call("click", { window: 1, element: 0, label });
+    if (!asked.length) await desk.call("click", { window: 1, element: 0, label });
+    return [/달라고 하지 않았어요/.test(text), asked[0].reason];
+  };
+  const [stopped, reason] = await press("다크 모드로 해 줘", "삭제");
+  assert.ok(stopped && /부탁에는 지우거나 닫아 달라는 말이 없었어요/.test(reason), reason);
+  assert.ok((await press("이 상품 얼마인지 봐 줘", "바로 구매"))[0]);
+  for (const [wish, label] of [["임시 파일 지워 줘", "삭제"], ["다운로드 폴더 정리해 줘", "휴지통"], ["귤 한 상자 주문해 줘", "바로 구매"], ["", "삭제"]]) assert.equal((await press(wish, label))[0], false, wish);
+});

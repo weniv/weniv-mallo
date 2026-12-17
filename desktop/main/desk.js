@@ -115,6 +115,12 @@ const otherPerson = (wish, title, snap) => {
   const inside = [...(snap?.elements.values() || [])].some((element) => !/^(edit|combobox)$/i.test(element.role || "") && names.some((name) => flat(element.label || "").startsWith(flat(name)) || (element.label || "").split(/[\s,]+/).slice(0, 3).some((word) => flat(word) === flat(name))));
   return inside || words.some((word) => room.includes(word)) ? "" : names.slice(0, 3).join(", ");
 };
+/** 지우기·결제가 들어 있을 만한 부탁. 없으면 AI가 엉뚱한 단추를 누르려는 것이다 */
+const ASKS = {
+  delete: /지우|지워|삭제|없애|비우|비워|정리|제거|빼 ?줘|버려|버리|닫|꺼|끄|끝내|종료|나가|나와|초기화|바꿔|바꾸|고쳐|고치|수정|덮어|저장|다시 ?(써|쓰|만들|시작)|차단|해지|해제|취소|탈퇴|업데이트|delete|remove|clear|close|quit|replace|reset|cancel|restart|save|edit|change/i,
+  pay: /사 ?(줘|주|자|고)|사다|구매|구입|결제|주문|시켜|예매|예약|송금|이체|보내|충전|구독|후원|환불|담아|장바구니|쇼핑|계산|buy|order|pay|purchase|book|subscribe|checkout/i,
+};
+const ASKED = { delete: "지우거나 닫아", pay: "사거나 결제해" };
 const onlyWords = (text) => String(text || "").replace(/[\s.!?~]+/g, "");
 /** 첫 창이 대화방 목록인 프로그램 */
 const CHATS = /^(kakaotalk|kakaotalkui|line|telegram)$/;
@@ -201,7 +207,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
   let left = 0;
   /** 이번 부탁의 글과, 부탁에 없는 보내기를 한 번 돌려보냈는지 (AI 앱이 시킬 때는 부탁을 모른다) */
   let wish = "";
-  const strayed = new Set(); // 부탁한 사람과 이름이 달라 한 번 돌려보낸 창
+  const strayed = new Set(); // 부탁한 사람과 이름이 달라 한 번 돌려보낸 창, 부탁에 없어 한 번 돌려보낸 일의 종류
   let nameless = false; // 메일 주소 없이 보내려 해 한 번 돌려보냈다
   let held = false;
   /** 이름이 겹치는 대화방들과, 그 사실을 AI에게 알렸는지 */
@@ -491,7 +497,12 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
         return { ok: false, text: `하지 않았어요. 받는 사람 칸에 메일 주소가 없어요: ${people.join(", ")}. 온 메일에 답하는 것이면 이 글을 버리고, 받은편지함에서 그 사람의 메일을 열어 '답장'을 누르고 쓰세요. 주소를 모르면 사용자에게 물으세요.` };
       }
     }
-    const leaving = ["send", "file"].includes(verdict.kind) ? checkWish(win) : { note: "" };
+    const odd = !!wish && !!ASKS[verdict.kind] && !ASKS[verdict.kind].test(wish);
+    if (odd && !strayed.has(verdict.kind)) {
+      strayed.add(verdict.kind);
+      return { ok: false, text: `하지 않았어요. ${verdict.reason} 사용자는 ${ASKED[verdict.kind]} 달라고 하지 않았어요. 부탁을 다시 보고 그 일에 맞는 것을 하세요. 부탁한 일에 꼭 필요하면 한 번 더 하세요.` };
+    }
+    const leaving = ["send", "file"].includes(verdict.kind) ? checkWish(win) : { note: odd ? `부탁에는 ${ASKED[verdict.kind]} 달라는 말이 없었어요. ` : "" };
     if (leaving.stop) return leaving.stop;
     // 찾기로 거른 화면이면 전체를 다시 읽어, 고른 것과 입력 칸이 허용 창에 빠지지 않게 한다
     if (win && snaps.get(win.id)?.query) {

@@ -80,6 +80,8 @@ body {
 }
 .only-ask .bar,
 .only-ask .messages,
+.only-ask #start,
+.only-ask #empty,
 .only-ask .plan {
   display: none;
 }
@@ -124,6 +126,7 @@ body {
   width: 34px;
   height: 34px;
   border-radius: 50%;
+  background: #2e6ff2; /* 그림 둘레의 빈 테두리를 메워 온전한 원으로 보이게 */
 }
 /* 일하는 동안 동그라미 둘레를 도는 고리 */
 .working .orb::after {

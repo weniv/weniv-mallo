@@ -18,7 +18,7 @@ const { version } = require(path.join(APP_ROOT, "package.json"));
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS = `weniv mallo는 사용자의 Windows 컴퓨터에서 대신 손을 움직여 준다. 카카오톡·디스코드·브라우저·메모장 등 열려 있는 어떤 프로그램이든 보고, 누르고, 글을 넣는다.
 ${RULES}
-- 허용 창은 사용자의 화면 오른쪽 아래 weniv mallo에 뜬다. 답이 늦으면 거절로 본다.`;
+- 허용 창은 사용자의 화면에 떠 있는 weniv mallo 위젯에 뜬다. 답이 늦으면 거절로 본다.`;
 
 const option = (name) => {
   const index = process.argv.indexOf(name);

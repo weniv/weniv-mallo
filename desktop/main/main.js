@@ -196,6 +196,7 @@ function start() {
         resolve(allowed);
       };
       state.ask = wordAsk({ id, kind, reason, rows });
+      cursors.finish(); // 묻는 글을 커서가 가리지 않게 들어가 있는다
       showPanel({ focus: false });
       push();
     });

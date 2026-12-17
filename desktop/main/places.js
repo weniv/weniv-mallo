@@ -9,7 +9,7 @@ const ALIASES = [
   ["문서", /^((내\s*)?문서|(my )?documents?)$/i],
   ["동영상", /^((내\s*)?동영상|비디오|(my )?videos?)$/i],
 ];
-const MANY = 4000; // 찾아볼 이름의 한도
+const MANY = 4000; // 폴더마다 찾아볼 이름의 한도
 const plain = (name) => name.normalize("NFC").toLowerCase().replace(/[\s_\-()[\]]+/g, "");
 
 /**
@@ -26,16 +26,22 @@ const createPlaces = (places = {}, may = () => true) => {
   const around = () => {
     const found = new Set();
     let seen = 0;
+    // 그 폴더의 파일부터 다 보고 나서 아래 폴더로 들어간다
     const walk = (folder, deeper) => {
+      const under = [];
       let items = [];
       try { items = fs.readdirSync(folder, { withFileTypes: true }); } catch { return; }
       for (const item of items) {
         if ((seen += 1) > MANY) return;
         if (item.isFile()) found.add(path.join(folder, item.name));
-        else if (deeper && item.isDirectory() && !item.name.startsWith(".")) walk(path.join(folder, item.name), false);
+        else if (deeper && item.isDirectory() && !item.name.startsWith(".")) under.push(path.join(folder, item.name));
       }
+      for (const next of under) walk(next, false);
     };
-    for (const folder of Object.values(places)) if (folder) walk(folder, true);
+    for (const folder of Object.values(places)) {
+      seen = 0; // 문서 폴더에 파일이 많아도 바탕 화면을 마저 본다
+      if (folder) walk(folder, true);
+    }
     return [...found].filter(may);
   };
 
@@ -52,7 +58,9 @@ const createPlaces = (places = {}, may = () => true) => {
     // 폴더 이름으로 시작하거나 사용자 폴더를 짐작해 쓴 주소는 진짜 폴더로 바꿔 본다
     const parts = asked.split("\\").filter(Boolean);
     const at = parts.findIndex((part, index) => index < parts.length - 1 && folderOf(part));
-    const guessed = at === 0 || /^(~|%userprofile%)$/i.test(parts[0]) || /^[a-z]:\\users\\/i.test(asked);
+    // C:\Users\이름\Projects\문서 같은 남의 '문서' 폴더는 바꾸지 않는다
+    const home = /^(~|%userprofile%)$/i.test(parts[0]) ? 1 : /^[a-z]:\\users\\/i.test(asked) ? 3 : 0;
+    const guessed = at === home || (home > 0 && at === home + 1 && /^onedrive/i.test(parts[home]));
     if (at >= 0 && guessed && !parts.slice(at + 1).includes("..")) {
       const file = path.join(folderOf(parts[at]), ...parts.slice(at + 1));
       if (isFile(file)) return { file };

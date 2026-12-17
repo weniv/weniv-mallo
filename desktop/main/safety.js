@@ -68,8 +68,9 @@ const SECRET_FILE = /([\\/]\.(ssh|aws|gnupg|kube|docker|claude|codex|config|azur
 const OPEN = /^(열기|open|실행|run)(\(.\))?$/i;
 /** "비밀번호.txt", "서버 비밀번호 정리.xlsx"처럼 이름이 비밀번호 목록인 파일. "비밀번호 변경 안내.pdf" 같은 안내문은 아니다 */
 const isSecretList = (file) => {
-  const name = path.win32.basename(String(file || "")).normalize("NFC");
-  return /(비밀\s*번호|비번|패스워드|(?<![가-힣])암호(?!화)|passwords?|passwd|api[ _-]?keys?|복구\s*코드|recovery[ _-]?codes?)/i.test(name) && !/(안내|변경|정책|규정|매뉴얼|방법|초기화|교육|관리 ?지침|policy|guide|reset|manual|how)/i.test(name);
+  const name = path.win32.basename(String(file || "")).normalize("NFKC").replace(/(?<=[가-힣]) (?=[가-힣]( |\.|$))/g, "");
+  if (!/(비밀\s*번호|비번|패스워드|(?<![가-힣])암호(?![화학])|passwords?|passwd|api[ _-]?keys?|복구\s*코드|recovery[ _-]?codes?)/i.test(name)) return false;
+  return /(모음|목록|리스트|백업|list|backup)/i.test(name) || !/(안내|가이드|설정|사용법|변경|정책|규정|매뉴얼|방법|초기화|교육|강의|이론|과제|관리 ?지침|policy|guide|reset|manual|how)/i.test(name);
 };
 /** 열쇠가 든 파일을 파일 고르기 창의 이름 칸에 적는 것. 자리 없이 이름만 적어도 같다 */
 const secretFile = (names = []) => names.find((name) => isSecretList(String(name || "").trim().replace(/^"|"$/g, "")) || SECRET_FILE.test(`\\${String(name || "").trim().replace(/^"|"$/g, "")}`));

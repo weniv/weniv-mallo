@@ -50,3 +50,13 @@ test("폴더를 부르는 말을 알아듣는다", onWindows, () => {
   assert.equal(folder("다운로드 폴더").at, down);
   for (const word of ["메모장", "문서 작성기", "한글", ""]) assert.equal(folder(word), null, word);
 });
+
+test("한 폴더에 파일이 많아도 다른 폴더를 보고, 남의 '문서' 폴더를 바꿔 읽지 않는다", onWindows, () => {
+  const docs = path.join(root, "Documents");
+  for (let i = 0; i < 4100; i += 1) put(docs, `f${i}.txt`);
+  const mine = put(docs, "a.pdf");
+  const many = createPlaces({ 문서: docs, "바탕 화면": desk });
+  assert.equal(many.find("2026 임대 계약서.pdf").file, deal);
+  assert.equal(many.find("C:\\Users\\u\\Documents\\a.pdf").file, mine);
+  assert.equal(many.find("C:\\Users\\u\\Projects\\문서\\a.pdf").file, undefined);
+});

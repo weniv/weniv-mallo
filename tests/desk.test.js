@@ -880,3 +880,24 @@ test("찾기 칸에 앞에서 넣은 말이 있으면 바꿔 넣고, 글 쓰는 
     assert.equal(win.elements[0].value, want.length === 2 ? "하늘" : "바다하늘", label);
   }
 });
+
+test("파일 탐색기의 파일은 한 줄로 읽고, 글을 적는 칸이 든 목록은 그대로 둔다", () => {
+  const tree = cleanTree([
+    '- Window "폴더"',
+    '  - [0] TreeItem "내 PC" [value="내 PC" selected=false]',
+    '  - [1] TreeItem "로컬 디스크 (C:)" [value="로컬 디스크 (C:)" selected=true]',
+    '  - [2] SplitButton "사용자"', '    - [3] Text "사용자"',
+    '  - [4] ListItem "메모 1.txt" [value="메모 1.txt" selected=true]',
+    '    - [5] Edit "이름" [value="메모 1.txt"]', '    - [6] Edit "수정한 날짜" [value="\u200e2026-\u200e12-\u200e18 오전 4:23"]', '    - [7] Edit "유형" [value="텍스트 문서"]', '    - [8] Edit "크기"',
+    '  - [9] ListItem "할 일" [selected=false]', '    - [10] Edit "내용" [value="장보기"]', '    - [11] Edit "기한" [value="내일"]',
+  ].join("\n"));
+  assert.equal(tree, ['Window "폴더"', ' [0] TreeItem "내 PC"', ' [1] TreeItem "로컬 디스크 (C:)" [selected=true]', ' [2] SplitButton "사용자"', ' [4] ListItem "메모 1.txt" [selected=true] (수정한 날짜="2026-12-18 오전 4:23" 유형="텍스트 문서")', ' [9] ListItem "할 일"', '  [10] Edit "내용" [value="장보기"]', '  [11] Edit "기한" [value="내일"]'].join("\n"));
+});
+
+test("숫자로 시작하거나 따옴표가 든 이름도 그 이름대로 누른다", async () => {
+  const labels = ["메모.txt", "보고서", '"보고서" 새로 고침(F5)', "2 사진.jpg", "자료"];
+  const { hand, desk } = setup([{ id: 1, app: "explorer.exe", title: "폴더", elements: labels.map((label) => ({ role: "ListItem", label })) }]);
+  await desk.call("look", { window: 1 });
+  for (const label of ["2 사진.jpg", '"보고서" 새로 고침(F5)', '[4] ListItem "자료"', "0 메모.txt"]) await desk.call("click", { window: 1, label });
+  assert.deepEqual(hand.acts().map(([, args]) => args.element_token.split(":")[1]), ["3", "2", "4", "0"]);
+});

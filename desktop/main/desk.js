@@ -353,9 +353,11 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     const number = /^\[?(\d+)\]?(?=\s|$)/.exec(said)?.[1];
     // 계산기의 "1", 쪽 번호 "3"처럼 이름이 숫자인 것이 먼저다. "[3]"은 번호다
     const digits = /^\d+$/.test(said) && [...(snaps.get(win.id)?.elements.values() || [])].some((element) => (element.label || "").trim() === said && !/^(text|document|pane|group|window)$/i.test(element.role || ""));
-    if (number && !digits && pick(win, number)) return { hit: pick(win, number) };
-    const key = (text) => String(text || "").replace(/\s+/g, "").toLowerCase();
-    const want = key(/"([^"]+)"/.exec(said)?.[1] || said);
+    const key = (text) => String(text || "").replace(/[\s\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, "").toLowerCase();
+    // "12 사진.jpg"처럼 이름이 숫자로 시작하거나 "\"문서\" 새로 고침"처럼 따옴표가 든 이름은 그 이름 그대로가 먼저다
+    const exact = !!key(said) && [...(snaps.get(win.id)?.elements.values() || [])].some((element) => key(element.label) === key(said));
+    if (number && !digits && !exact && pick(win, number)) return { hit: pick(win, number) };
+    const want = key((!exact && /"([^"]+)"/.exec(said)?.[1]) || said);
     // 창 왼쪽 위의 숨은 '시스템' 메뉴는 설정 앱의 '시스템'과 이름이 겹친다
     const all = want ? [...(snaps.get(win.id)?.elements.values() || [])].filter((element) => key(element.label) && !(/^menuitem$/i.test(element.role || "") && /^(시스템|system)$/i.test(element.label)) && !/^(text|document|pane|group|window)$/i.test(element.role || "")) : [];
     const same = all.filter((element) => key(element.label) === want);

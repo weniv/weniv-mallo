@@ -373,6 +373,18 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
     return { ok: false, text: clip(textOf(result), 500) };
   };
 
+  /** 앞에 있을 때만 휠을 받는 프로그램 (Qt로 만든 카카오톡 등) */
+  const wheelInFront = new Set();
+  /** 뒤에서 넘기면 성공이라고 하고 아무 일도 없는 프로그램인지. 글이 그대로일 때만 손에게 창의 종류를 묻는다 */
+  const ignoresWheel = async (win) => {
+    await sleep(settleMs);
+    const before = full.get(win.id);
+    const { snap } = await snapshot(win);
+    if (snap.tree !== before) return false;
+    const asked = await hand.call("scroll", { ...base(win), direction: "up", amount: 1, by: "line", x: 1, y: 1 });
+    return !!asked.isError && /window class 'Qt/.test(textOf(asked));
+  };
+
   // ── 파일 붙이기 ──
   /** 파일 단추를 누르고, 뜬 파일 고르기 창에 그 파일을 넣는다. 이미 떠 있는 창이면 어느 대화방 것인지 몰라 하지 않는다 */
   const chooseFile = async (win, token, file) => {
@@ -755,7 +767,12 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       void show("stay", "화면 넘기기", win);
       const spot = Number.isFinite(args.x) && Number.isFinite(args.y) && snaps.get(win.id).scale ? { x: args.x, y: args.y } : {};
       const amount = Math.min(Math.max(Math.round(args.amount || 5), 1), 30);
-      const done = await deliver("scroll", { ...base(win), ...spot, direction: args.direction, amount, by: "line" });
+      const wheel = { ...base(win), ...spot, direction: args.direction, amount, by: "line" };
+      const done = await deliver("scroll", wheel, { front: wheelInFront.has(exeBase(win.app)) });
+      if (done.ok && done.where === "뒤에서" && (await ignoresWheel(win))) {
+        wheelInFront.add(exeBase(win.app));
+        await deliver("scroll", wheel, { front: true });
+      }
       if (!done.ok) return { text: `넘기지 못했어요: ${done.text}` };
       return { text: await report(win, `${args.direction === "up" ? "위" : "아래"}로 넘겼어요.`, known) };
     },

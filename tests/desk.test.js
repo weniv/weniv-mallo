@@ -322,3 +322,19 @@ test("앞에서 눌러 그 프로그램의 새 창이 나온 것은 된 것이�
     assert.match(text, pid === 10 ? /눌렀어요: 김하나[\s\S]*새로 열린 창/ : /누르지 못했어요/);
   }
 });
+
+test("뒤에서 넘겨도 그대로인 Qt 프로그램(카카오톡)은 앞에서 넘기고, 다음부터는 바로 앞에서 넘긴다", async () => {
+  const room = chat();
+  const { hand, desk } = setup([room], { answer: true });
+  const call = hand.call.bind(hand);
+  hand.call = async (tool, args) => {
+    if (tool === "scroll" && args.x === 1) return { isError: true, content: [{ type: "text", text: "Background delivery is not available for target window class 'Qt6103QWindowIcon'" }] };
+    if (tool === "scroll" && args.delivery_mode === "foreground") room.elements[2] = { role: "Text", label: `앞의 대화 ${hand.calls.length}` };
+    return call(tool, args);
+  };
+  await desk.call("look", { window: 1 });
+  const result = await desk.call("scroll", { window: 1, direction: "up" });
+  assert.match(result.text, /앞의 대화/);
+  await desk.call("scroll", { window: 1, direction: "up" });
+  assert.deepEqual(hand.calls.filter(([tool]) => tool === "scroll").map(([, args]) => args.delivery_mode || "background"), ["background", "foreground", "foreground"]);
+});

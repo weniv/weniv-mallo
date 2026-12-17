@@ -65,7 +65,7 @@ const plan = (blocks) => {
 /** 항목·값 두 열이 길게 늘어선 표는 네 열로 접는다 */
 const folded = (rows) => {
   const body = rows.slice(1);
-  if (rows[0]?.length !== 2 || body.length < 4 || !/^(항목|구분)$/.test(rows[0][0]) || !/^내용$/.test(rows[0][1]) || body.some((row) => row.length !== 2 || row[1].length > 24 || row[0].length > 8)) return null;
+  if (rows[0]?.length !== 2 || body.length < 4 || !/^(항목|구분)$/.test(rows[0][0]) || !/^내용$/.test(rows[0][1]) || body.some((row) => row.length !== 2 || row[1].length > 21 || row[0].length > 8)) return null;
   return Array.from({ length: Math.ceil(body.length / 2) }, (_, index) => [...body[index * 2], ...(body[index * 2 + 1] || ["", ""])]);
 };
 /** 그래프로 그린 표는 눕혀 두 줄로 줄인다 (쪽 끝에서 끊기지 않게) */

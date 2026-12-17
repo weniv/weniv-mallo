@@ -209,7 +209,7 @@ function start() {
     if (panel && !panel.isDestroyed()) panel.setIgnoreMouseEvents(active);
   };
   const ownPids = () => [process.pid, hand.pid(), ...app.getAppMetrics().map((item) => item.pid)].filter(Boolean);
-  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), hints: hints(), logins, apps: family, ask, ownPids, waitUntilFree, onFront, onStep: setStep, log: log.add });
+  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), writeClipboard: (text) => (text ? clipboard.writeText(text) : clipboard.clear()), hints: hints(), logins, apps: family, ask, ownPids, waitUntilFree, onFront, onStep: setStep, log: log.add });
 
   const createConversation = (options) => {
     if (settings.get("ai") === "claude") return claude.createConversation({ ...options, model: () => settings.get("claudeModel") });

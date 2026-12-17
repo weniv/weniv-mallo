@@ -56,7 +56,7 @@ const PATH_NAME = /(path|folder|file|output|save_as|dir)s?$/i;
  * @param {string} name 앱 이름
  * @param {{ name: string, annotations?: object }} tool 앱이 알려 준 도구
  */
-const judgeApp = (name, tool, args = {}, { exists = fs.existsSync } = {}) => {
+const judgeApp = (name, tool, args = {}, { exists = fs.existsSync, made = () => false } = {}) => {
   const app = APPS[name];
   const texts = strings(args);
   // 다른 컴퓨터의 자리(\\서버)나 인터넷 주소를 파일 자리로 주면 이 컴퓨터 밖으로 나간다
@@ -70,7 +70,7 @@ const judgeApp = (name, tool, args = {}, { exists = fs.existsSync } = {}) => {
   if (app.sees?.includes(tool.name)) return { verdict: "confirm", kind: "see", reason: "그림이 쓰고 있는 AI로 가요. 보이면 안 되는 것이 없는지 확인해 주세요." };
   const target = args.path || args.project || "";
   if (app.saves.includes(tool.name)) {
-    if (args.save_as) return { verdict: "allow" };
+    if (args.save_as || made(target)) return { verdict: "allow" };
     // 새 파일을 만드는 것은 묻지 않는다
     if (name === "wenote" && path.isAbsolute(String(target)) && !exists(target)) return { verdict: "allow" };
     return { verdict: "confirm", kind: "save", reason: "원래 파일에 덮어써요. 저장한 뒤에는 앞의 내용으로 되돌리기 어려워요." };
@@ -135,6 +135,9 @@ const connect = ({ file, args, env, spawn }) => {
  */
 const createApps = ({ download, programs, roaming, temp, places = {}, home, ask, onStep = () => {}, log = () => {}, installers = INSTALLERS, spawn = spawnProcess, startTimeout = START_TIMEOUT }) => {
   const open = new Map();
+  /** 이번에 켠 동안 mallo가 새로 만든 파일. 덮어쓸 원래 내용이 없으니 저장할 때 묻지 않는다 */
+  const made = new Set();
+  const keyOf = (file) => (path.isAbsolute(String(file || "")) ? path.normalize(String(file)).toLowerCase() : "");
   const exeOf = (name) => path.join(programs, APPS[name].folder, `${name}.exe`);
   const installed = (name) => fs.existsSync(exeOf(name));
   const list = () => NAMES.map((name) => ({ name, what: APPS[name].what, installed: installed(name), size: installers[name]?.size || 0 }));
@@ -242,7 +245,7 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
       if (!entry) return refused;
       const tool = entry.tools.find((item) => item.name === toolName);
       if (!tool) return { text: `${app}에 없는 도구예요: ${toolName}. app_tools로 먼저 확인하세요.`, error: true };
-      const verdict = judgeApp(app, tool, args);
+      const verdict = judgeApp(app, tool, args, { made: (file) => made.has(keyOf(file)) });
       if (verdict.verdict === "deny") return { text: verdict.reason, error: true };
       if (verdict.verdict === "confirm") {
         const target = args.path || args.project;
@@ -251,8 +254,10 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
         if (!answer) return refused;
       }
       onStep(/^request_/.test(toolName) ? `${app} 창에서 폴더를 허락해 주세요` : `${app} 앱에서 일하고 있어요`);
+      const fresh = /^create_/.test(toolName) && keyOf(args.path) && !fs.existsSync(args.path);
       const result = await entry.link.request("tools/call", { name: toolName, arguments: args }, { timeout: CALL_TIMEOUT, signal });
       log({ type: "app", app, tool: toolName, ok: !result.isError });
+      if (fresh && !result.isError) made.add(keyOf(args.path));
       const content = result.content || [];
       const pictures = content.filter((item) => item.type === "image");
       const words = content.filter((item) => item.type === "text").map((item) => item.text).join("\n");

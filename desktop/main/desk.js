@@ -1,6 +1,8 @@
 // 책상: AI가 부르는 도구를 실제 행동으로 바꾸는 곳. 모든 행동은 safety.judge를 지나고, 필요하면 사용자에게 묻고,
 // 한 뒤에는 화면을 다시 읽어 무엇이 바뀌었는지 AI에게 돌려준다.
-const { judge, outgoing, isFolderBar, checkWindow, normalizeKeys, isSecretField, exeBase, BROWSERS } = require("./safety");
+const fs = require("node:fs");
+const path = require("node:path");
+const { judge, outgoing, checkSendPath, isFolderBar, checkWindow, normalizeKeys, isSecretField, exeBase, BROWSERS } = require("./safety");
 const { validate } = require("./tools");
 const { hintsFor } = require("./hints");
 const { visibleTab } = require("./tabs");
@@ -10,7 +12,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const textOf = (result) => (result?.content || []).filter((item) => item.type === "text").map((item) => item.text).join("\n");
 const SYSTEM_WINDOWS = /^(textinputhost|searchhost|startmenuexperiencehost|shellexperiencehost)$/;
 const MORE = "아래가 더 있어요. scroll로 넘기거나 look의 query로 찾으세요.";
+const BUSY = "사용자가 마우스를 쓰고 있어서 하지 않았어요. 잠시 뒤 다시 하거나 사용자에게 알리세요.";
 const stopped = () => Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
+
+/** 물을 때 보이는 프로그램 이름. 실행 파일 이름(Windows가 알려 준 값)으로만 정하고, 모르는 것은 그대로 보인다 */
+const APP_NAMES = { kakaotalk: "카카오톡", kakaotalkui: "카카오톡", discord: "디스코드", slack: "슬랙", telegram: "텔레그램", line: "라인", outlook: "아웃룩", olk: "아웃룩", chrome: "크롬", msedge: "엣지", whale: "웨일", explorer: "파일 탐색기", notepad: "메모장" };
+const placeOf = (win) => `${clip(win.title, 80)} (${APP_NAMES[exeBase(win.app)] || win.app})`;
 
 /** 읽지 않은 수 같은 앞머리는 빼고 견준다 */
 const sameTitle = (a, b) => a.replace(/^[(*\d)+\s]+/, "") === b.replace(/^[(*\d)+\s]+/, "");
@@ -90,7 +97,7 @@ const selectedNames = (snap) => {
   return files.length ? files : chosen(/^treeitem$/i);
 };
 
-const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readClipboard = () => "", ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, log = () => {}, settleMs = 450 }) => {
+const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readClipboard = () => "", writeClipboard = () => {}, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, log = () => {}, settleMs = 450 }) => {
   const windows = new Map();
   const snaps = new Map();
   /** AI가 마지막으로 본 창 전체 글 (찾기로 거른 것은 빼고). 무엇이 바뀌었는지 견줄 때 쓴다 */
@@ -212,7 +219,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
   const approvalRows = (action, kind) => {
     const { win } = action;
     const rows = [];
-    if (win) rows.push({ name: kind === "send" ? "보낼 곳" : "창", value: `${clip(win.title, 80)} (${win.app})` });
+    if (win) rows.push({ name: kind === "send" ? "보낼 곳" : "창", value: placeOf(win) });
     const site = win && siteOf(snaps.get(win.id));
     if (site) rows.push({ name: "사이트", value: site });
     if (action.url) rows.push({ name: "주소", value: action.url });
@@ -301,7 +308,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
 
   // ── 손에 넘기기 ──
   /** 뒤에서 먼저 하고, 안 되는 프로그램이면 잠깐 앞으로 가져와서 한다 */
-  const deliver = async (tool, args, { front = false } = {}) => {
+  const deliver = async (tool, args, { front = false, free = false } = {}) => {
     alive();
     if (!front) {
       const result = await hand.call(tool, args, 40000);
@@ -309,7 +316,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       if (!result.isError) return { ok: true, where: "뒤에서" };
       if (code !== "background_unavailable") return { ok: false, text: clip(textOf(result), 500) };
     }
-    if (!(await waitUntilFree(signal))) return { ok: false, text: "사용자가 마우스를 쓰고 있어서 하지 않았어요. 잠시 뒤 다시 하거나 사용자에게 알리세요." };
+    if (!free && !(await waitUntilFree(signal))) return { ok: false, text: BUSY };
     alive();
     onFront(true);
     let result;
@@ -634,6 +641,73 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readCli
       if (!done.ok) return { text: `끌지 못했어요: ${done.text}` };
       log({ type: "drag", app: win.app });
       return { text: await report(win, "끌어 옮겼어요.", known) };
+    },
+
+    /** 파일을 복사해서 붙여 넣는다. 붙이는 순간 보내는 프로그램이 있어(카카오톡) 붙이기 전에 늘 묻는다 */
+    async attach_file(args) {
+      const { win, known, error } = await target(args);
+      if (error) return { text: error };
+      const verdict = checkSendPath(args.path);
+      const no = (reason) => {
+        log({ type: "deny", action: "attach_file", app: win.app, reason });
+        return { text: `하지 않았어요. ${reason}` };
+      };
+      if (verdict.verdict !== "allow") return no(verdict.reason);
+      // 바로 가기(연결)를 거쳐 다른 파일을 가리킬 수 있어 실제 파일로 다시 본다
+      const read = () => {
+        try {
+          const file = fs.realpathSync(String(args.path).trim());
+          const stat = fs.statSync(file);
+          return stat.isFile() ? { file, size: stat.size, time: stat.mtimeMs } : null;
+        } catch { return null; }
+      };
+      const item = read();
+      if (!item) return { text: "그 파일을 찾지 못했어요. 만든 파일이면 먼저 저장했는지 확인하세요." };
+      const real = checkSendPath(item.file);
+      if (real.verdict !== "allow") return no(real.reason);
+      if (!item.size) return { text: "파일이 비어 있어요. 먼저 저장했는지 확인하세요." };
+      if (sends >= 5) return { ok: false, text: "하지 않았어요. 한 번에 여러 곳으로 보내는 일은 하지 않아요. 사용자에게 알리고 끝내세요." };
+      const { snap } = await snapshot(win);
+      const before = stateOf(snap);
+      const site = siteOf(snap);
+      alive();
+      const answer = await ask({
+        kind: "file",
+        reason: "파일을 이 창에 붙여요. 붙이면 바로 보내질 수 있어요.",
+        rows: [
+          { name: "보낼 곳", value: placeOf(win) },
+          ...(site ? [{ name: "사이트", value: site }] : []),
+          { name: "보낼 파일", value: `${path.basename(item.file)} (${item.size < 1048576 ? `${Math.max(1, Math.round(item.size / 1024))}KB` : `${(item.size / 1048576).toFixed(1)}MB`})` },
+          { name: "있는 곳", value: path.dirname(item.file) },
+        ],
+      });
+      alive();
+      log({ type: "ask", action: "attach_file", kind: "file", app: win.app, answer: answer ? "허용" : "거절" });
+      if (!answer) return { ok: false, refused: true, text: "사용자가 거절했어요. 같은 일을 다른 방법으로 다시 하지 말고, 거절했다고 짧게 말하고 끝내세요." };
+      const problem = await recheck({ win }, before);
+      if (problem) return { ok: false, text: problem };
+      const now = read();
+      if (now?.file !== item.file || now.size !== item.size || now.time !== item.time) return { ok: false, text: "묻는 사이에 파일이 바뀌어서 보내지 않았어요. 다시 부르세요." };
+      // 복사한 뒤에 기다리면 그사이 사용자가 복사한 다른 것이 붙을 수 있다. 먼저 기다리고, 복사와 붙이기는 잇달아 한다
+      if (!(await waitUntilFree(signal))) return { ok: false, text: BUSY };
+      alive();
+      sends += 1;
+      onStep(`${clip(win.title, 30)}에 파일을 붙이고 있어요`);
+      const kept = readClipboard();
+      const copied = await hand.call("copy_file", { path: item.file });
+      if (copied.isError) return { text: `파일을 붙이지 못했어요: ${clip(textOf(copied), 200)}` };
+      let done;
+      try {
+        done = await deliver("hotkey", { ...base(win), keys: ["ctrl", "v"] }, { front: true, free: true });
+        await sleep(settleMs * 3);
+      } finally {
+        // 사용자가 복사해 둔 글을 돌려놓는다. 보낸 파일이 클립보드에 남지 않게 한다
+        writeClipboard(kept);
+      }
+      if (!done.ok) return { text: `파일을 붙이지 못했어요: ${done.text}` };
+      stale(win);
+      log({ type: "attach_file", app: win.app, size: item.size });
+      return { text: await report(win, `${path.basename(item.file)} 파일을 붙였어요. 보내졌는지 아래에서 확인하고, '전송' 단추가 있는 작은 창이 떴으면 그것을 누르세요.${sendByUser(win) ? " 이 프로그램의 보내기는 사용자가 직접 눌러야 해요." : ""}`, known) };
     },
 
     async wait(args) {

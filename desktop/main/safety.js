@@ -6,7 +6,9 @@
 //   deny     하지 않는다 (까닭을 AI에게 돌려준다)
 //
 // AI가 하는 설명은 믿지 않는다. 화면에서 직접 읽은 값(창의 프로그램 이름, 단추 이름, 입력 칸의 종류)으로 판정하고,
-// AI의 설명은 더 엄하게 만드는 데만 쓴다. 이 파일은 다른 것에 기대지 않는 순수 함수라 tests/safety.test.js로 전부 시험한다.
+// AI의 설명은 더 엄하게 만드는 데만 쓴다. 이 파일은 컴퓨터를 건드리지 않는 순수 함수라 tests/safety.test.js로 전부 시험한다.
+
+const path = require("node:path").win32;
 
 const exeBase = (name) => String(name || "").toLowerCase().replace(/\.exe$/, "").trim();
 
@@ -44,6 +46,8 @@ const SEARCH = /(검색|찾기|주소창|주소\s*표시|필터)|\b(search|find|
 const RUNS = /\.(exe|msi|msix|msixbundle|appx|appxbundle|appinstaller|bat|cmd|com|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|scr|pif|lnk|url|reg|jar|cpl|msc|inf|py|pyw|appref-ms|ahk|settingcontent-ms|iso|img|vhdx?)(?=$|[\s"'),])/i;
 /** 열어도 되는 문서·그림 (매크로가 든 문서는 뺀다) */
 const DOCUMENT = /\.(txt|md|pdf|docx|xlsx|pptx|hwp|hwpx|csv|png|jpe?g|gif|webp|bmp|mp4|mov|mkv|mp3|wav|m4a)$/i;
+/** 열쇠·비밀번호가 든 파일. 화면의 글에 속아 보내지 않게 아예 막는다 */
+const SECRET_FILE = /([\\/]\.(ssh|aws|gnupg|kube|docker)[\\/]|[\\/]\.env[^\\/]*$|\.(pem|pfx|p12|key|ppk|kdbx?|jks|keystore)$|[\\/](id_(rsa|dsa|ecdsa|ed25519)|login data|cookies|credentials?(\.json)?|token(s)?\.(json|md|txt))$|[\\/]npki[\\/]|[\\/]appdata[\\/](local|locallow|roaming)[\\/])/i;
 const OPEN = /^(열기|open|실행|run)(\(.\))?$/i;
 
 const PRESSABLE = new Set(["button", "splitbutton", "menuitem", "hyperlink", "link", "checkbox", "radiobutton", "togglebutton", "custom", "image", "group"]);
@@ -244,6 +248,19 @@ const judge = (action, context = {}) => {
   return deny(`모르는 행동이에요: ${type}`);
 };
 
+/**
+ * 보낼 파일의 자리가 괜찮은지. 괜찮아도 사용자에게 늘 묻는다 (desk의 attach_file).
+ * 다른 컴퓨터의 자리(\\\\서버)는 있는지 보기만 해도 로그인 정보가 나갈 수 있어 열어 보기 전에 막는다
+ */
+const checkSendPath = (file) => {
+  const value = String(file || "").trim();
+  if (!/^[a-z]:[\\/]/i.test(value)) return deny("이 컴퓨터에 있는 파일의 전체 경로(C:\\부터)를 주세요.");
+  if (value.slice(2).includes(":")) return deny("파일 이름이 올바르지 않아요.");
+  if (RUNS.test(path.basename(value))) return deny("실행되는 파일은 보내지 않아요. 사용자가 직접 보내야 해요.");
+  if (SECRET_FILE.test(value)) return deny("비밀번호나 열쇠가 들었을 수 있는 파일이라 보내지 않아요. 사용자가 직접 보내야 해요.");
+  return allow();
+};
+
 /** 묻지 않고 한 행동이 밖으로 내보낸 글자 수 */
 const outgoing = (action, typed) => {
   try {
@@ -260,4 +277,4 @@ const isSecretName = (label) => SECRET.test(label || "");
 
 const isFolderBar = (label) => FOLDER_BAR.test(label || "");
 
-module.exports = { judge, outgoing, isFolderBar, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };
+module.exports = { judge, outgoing, checkSendPath, isFolderBar, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };

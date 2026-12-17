@@ -57,7 +57,7 @@ test("허용 창에는 화면의 입력 칸에서 읽은 글과 창 제목이 �
   await desk.call("look", { window: 1 });
   await desk.call("type_text", { window: 1, element: 0, text: "안녕하세요" });
   await desk.call("click", { window: 1, element: 1, label: "전송" });
-  assert.deepEqual(asked[0].rows.map((row) => row.value), ["홍길동 (KakaoTalkUI.exe)", "안녕하세요", "전송"]);
+  assert.deepEqual(asked[0].rows.map((row) => row.value), ["홍길동 (카카오톡)", "안녕하세요", "전송"]);
   assert.deepEqual(hand.acts().map(([tool]) => tool), ["type_text", "click"]);
 });
 

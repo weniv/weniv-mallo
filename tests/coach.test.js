@@ -203,6 +203,10 @@ test("되물은 말에 짧게 답하면 앞 부탁과 이어서 본다", () => {
   const draft = { user: "정하늘 메일에 답장 초안만 써 줘. 보내지는 마", ai: "초안을 써 두었어요. 이대로 보낼까요?" };
   assert.equal(wishOf("응", draft), "응. 보내 줘");
   assert.equal(wishOf("응", { user: "메모장에 적어 줘", ai: "적었어요." }), "응"); // 묻지 않았으면 잇지 않는다
+  // 새 부탁, 나중으로 미루는 말, 인사는 앞 부탁과 잇지 않는다
+  for (const said of ["카톡 온 거 정리해 줘", "내일 날씨 어때?", "네이버 열어 줘", "어제 온 메일 보여 줘", "예산 얼마야", "나중에", "고마워"]) for (const before of [who, draft]) assert.equal(wishOf(said, before), said, said);
+  assert.equal(wishOf("응", { user: "가족방에 늦는다고 보내 줘", ai: "보냈어요. 더 도와드릴까요?" }), "응");
+  assert.equal(wishOf("응 근데 8시로 바꿔서", draft), "응 근데 8시로 바꿔서. 보내 줘");
   assert.equal(wishOf("카톡 온 거 있어?", undefined), "카톡 온 거 있어?");
   const now = { text: "안 읽은 글은 2개예요. 나머지 글은 열어서 확인해야 할까요?", steps: 2, calls: 2, acts: 0, wrote: false, looked: true };
   assert.match(createCoach("하늘상사한테 온 카톡 뭐야?\n응", "응")(now).again, /이미 그러라고/);

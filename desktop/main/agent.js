@@ -26,20 +26,23 @@ const TIPS = [
 ];
 const tipsFor = (request) => TIPS.filter(([when, unless]) => when.test(request) && !unless.test(request)).map(([, , tip]) => `- ${tip}`).join("\n");
 
-const NO = /^(아니|아뇨|됐|취소|그만|하지 ?마|괜찮|싫|no\b|nope|cancel|stop)/i;
-const YES = /^(응|어|네|넵|예|그래|좋아|좋습니다|맞아|ㅇㅇ|ㅇㅋ|오케이|okay|ok|yes|yep|sure|그렇게|부탁해|해 ?줘|해줘)/i;
+const NO = /^(아니|아뇨|됐|취소|그만|하지 ?마|괜찮|싫|나중|다음에|이따|잠깐|잠시|고마|감사|no\b|later|thanks?\b|nope|cancel|stop)/i;
+const YES = /^(응|어|네|넵|예|그래|좋아|좋습니다|맞아|ㅇㅇ|ㅇㅋ|오케이|okay|ok|yes|yep|sure|그렇게|부탁해|해 ?줘)(요)?(?![가-힣a-z])/i;
+/** 그 말만으로 뜻이 서는 새 부탁이나 물음 */
+const WHOLE = /(줘|주세요|주라|해|해라|봐|하자|보내|열어|꺼|켜|지워|적어|정리|요약|[?])[\s.!~]*$|뭐|언제|어디|얼마|어때|몇/;
 /**
  * mallo가 되물은 말에 "바다물산", "응"이라고만 답하면 그 말만으로는 무엇을 부탁했는지 알 수 없다.
  * 앞의 부탁과 이어서 본다. 사용자가 한 말만 잇고, AI의 답이나 화면 글은 넣지 않는다
  */
 const wishOf = (request, last) => {
   const said = request.trim();
-  if (!last || said.length > 40 || NO.test(said)) return request;
+  const yes = YES.test(said);
+  if (!last || said.length > 40 || NO.test(said) || (!yes && WHOLE.test(said))) return request;
   const answer = String(last.ai || "").replace(/\n\(만든 파일: [^\n]*\)$/, "").trim();
   const asked = answer.slice(-160);
-  if (!/\?|까요|주세요|알려 ?주|말씀해/.test(asked)) return request;
+  if (!/\?|까요|주세요|알려 ?주|말씀해/.test(asked) || /(더|다른|또) [^.?!\n]{0,14}(까요|있으면|있으시면|주세요)[^?\n]*\??$/.test(asked)) return request;
   // 초안만 써 달라고 했던 부탁이라도, 보낼지 물은 말에 그러라고 했으면 보내 달라는 말이다
-  if (YES.test(said) && /(보낼까요|보내 ?(드릴|줄)까요|보내도 (될|돼)|전송할까요)/.test(asked)) return `${said}. 보내 줘`;
+  if (yes && /(보낼까요|보내 ?(드릴|줄)까요|보내도 (될|돼)|전송할까요)/.test(asked)) return `${said}. 보내 줘`;
   return `${String(last.user || "").replace(/^\([^)]*\)\s*/, "")}\n${request}`;
 };
 

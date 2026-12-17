@@ -12,10 +12,10 @@
     "sha256": "6ba13c4fa5a1af00d9154141004a14f88641f5e8c7114be9afa8b36a62c305d7"
   },
   "wepdf": {
-    "version": "0.9.1",
-    "url": "https://github.com/weniv/wenote-releases/releases/download/wepdf-v0.9.1/wepdf-0.9.1-windows-x64-setup.exe",
-    "size": 135566944,
-    "sha256": "493c01e0e4f80cb40ac5cf2717cff6e6f0d9312a22bac4b050831530f42d5c00"
+    "version": "0.9.2",
+    "url": "https://github.com/weniv/wenote-releases/releases/download/wepdf-v0.9.2/wepdf-0.9.2-windows-x64-setup.exe",
+    "size": 135547648,
+    "sha256": "a2485edf26c646f7f52dbed8103b29d6d863929358f4da636dd32812a79bc084"
   },
   "wecut": {
     "version": "0.9.2",

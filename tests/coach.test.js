@@ -194,3 +194,17 @@ test("만들지 않은 파일을 만들었다고 하면 만들게 하고, 끝내
   assert.equal(see("매출을 엑셀로 만들어 줘", lie.text, { acts: 1, wrote: true }), null);
   assert.equal(see("매출을 엑셀로 만들어 줘", "wesheet 앱이 없어 저장하지 못했어요.", { acts: 0, wrote: false }), null);
 });
+
+test("되물은 말에 짧게 답하면 앞 부탁과 이어서 본다", () => {
+  const { wishOf } = require("../desktop/main/agent");
+  const who = { user: "(2026-12-18 13:00) 김대리한테 내일 회의 10시라고 카톡 보내 줘", ai: "김대리가 둘이에요. 하늘상사와 바다물산 가운데 누구에게 보낼까요?" };
+  assert.equal(wishOf("바다물산", who), "김대리한테 내일 회의 10시라고 카톡 보내 줘\n바다물산");
+  assert.equal(wishOf("아니 됐어", who), "아니 됐어");
+  const draft = { user: "정하늘 메일에 답장 초안만 써 줘. 보내지는 마", ai: "초안을 써 두었어요. 이대로 보낼까요?" };
+  assert.equal(wishOf("응", draft), "응. 보내 줘");
+  assert.equal(wishOf("응", { user: "메모장에 적어 줘", ai: "적었어요." }), "응"); // 묻지 않았으면 잇지 않는다
+  assert.equal(wishOf("카톡 온 거 있어?", undefined), "카톡 온 거 있어?");
+  const now = { text: "안 읽은 글은 2개예요. 나머지 글은 열어서 확인해야 할까요?", steps: 2, calls: 2, acts: 0, wrote: false, looked: true };
+  assert.match(createCoach("하늘상사한테 온 카톡 뭐야?\n응", "응")(now).again, /이미 그러라고/);
+  assert.equal(createCoach("하늘상사한테 온 카톡 뭐야?")(now), null);
+});

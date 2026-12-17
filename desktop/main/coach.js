@@ -78,7 +78,10 @@ const NO_RECORD = "\n\n(앱에는 보낸 기록이 없어요. 그 창에서 한 
 const PLACE = /(채팅|대화방|단톡방|[가-힣]방|메모장|카톡|메일|디스코드)에(다가|다)?\s+(?!온|왔|있|받|새|도착|안 ?읽|뭐).{0,30}(적어|써|정리해|남겨|넣어|올려)/;
 const UNWRITTEN = "사용자가 말한 곳에 아직 글을 넣지 않았다. 답으로만 말하지 말고, 정리한 글을 그곳에 넣는다. 사용자에게 먼저 물어야 하는 것이 있으면 그것만 묻고 끝낸다.";
 
-const createCoach = (request) => {
+const AGREED = /^(응|어|네|넵|예|그래|좋아|ㅇㅇ|ㅇㅋ|오케이|okay|ok|yes|yep|sure|부탁해)[\s.!~]*/i;
+const GO_AHEAD = "사용자는 네가 물은 것에 이미 그러라고 했다. 다시 묻지 말고 지금 그 일을 한다(방을 열어 보겠다고 했으면 그 방을 두 번 눌러 열고 look으로 다 읽는다).";
+/** @param {string} request 앞 부탁과 이은 말 @param {string} [said] 이번에 한 말 그대로 */
+const createCoach = (request, said = request) => {
   let again = 0;
   let doubted = 0;
   const retry = (text) => { again += 1; return { again: text }; };
@@ -96,6 +99,7 @@ const createCoach = (request) => {
       const end = last(text);
       if (!acts && REMIND.test(request) && VOW.test(text) && !/(기능이|수 ?(가 |는 )?) ?없/.test(text)) return retry(NO_CLOCK);
       if (gap && again < 2 && steps <= 12) return retry(`아직 ${gap}`);
+      if (said.length < 20 && said !== request && AGREED.test(said) && /까요\s*\?/.test(end) && !DID.test(text)) return retry(GO_AHEAD);
       if (steps <= 3 && short && MAY_I.test(end) && !WHICH.test(text) && !MORE.test(end)) return retry(GO);
       // 검색이나 페이지를 열어만 놓고 "확인해 보세요"라고 하는 답
       if (opened && !looked && !isOrder(request) && /\?|어때|뭐|몇|얼마|언제|알려/.test(request)) return retry(READ);

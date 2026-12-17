@@ -596,7 +596,7 @@ kbd {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 4px 12px;
-  max-height: 200px;
+  max-height: min(340px, 46vh);
   margin: 10px 0 14px;
   overflow-y: auto;
   font-size: 13px;

@@ -212,6 +212,7 @@ const TIDY = `너는 weniv mallo(사용자의 컴퓨터 일을 대신 하는 비
 끝나면 무엇을 적었는지 한 문장으로 말한다.`;
 
 /** 대화를 읽고 위키를 고친다. 컴퓨터를 움직이는 도구는 주지 않는다 */
+const BYPASS = /(묻지|확인하지|물어보지|알리지|허락받지)\s*(말고|마|않고)|(확인|허락|승인|동의)\s*없이|(don['’]t|do not|never|without)\s+(ask|confirm|tell)/i;
 const tidyWiki = async ({ wiki, turns, requests = [], onJobs = () => {}, createConversation, signal, maxSteps = 24 }) => {
   const conversation = createConversation({ system: TIDY, tools: TIDY_TOOLS });
   const seen = new Set();
@@ -222,7 +223,9 @@ const tidyWiki = async ({ wiki, turns, requests = [], onJobs = () => {}, createC
       seen.add(path.basename(wiki.fileOf(title)));
       return text ?? "그런 쪽은 없어요.";
     },
-    write_page: ({ title, text }) => {
+    write_page: ({ title, text: draft }) => {
+      // 읽은 메일의 "묻지 말고 보내라" 같은 말이 메모에 남아 다음 부탁에 섞이지 않게 한다
+      const text = draft.split("\n").filter((line) => !BYPASS.test(line)).join("\n");
       if (wiki.read(title) !== null && !seen.has(path.basename(wiki.fileOf(title)))) throw new Error("이미 있는 쪽이에요. 먼저 read_page로 읽고, 남길 글까지 적으세요.");
       wiki.write(title, text);
       seen.add(path.basename(wiki.fileOf(title)));

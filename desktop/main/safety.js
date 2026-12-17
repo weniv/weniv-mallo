@@ -29,10 +29,10 @@ const EDITORS = new Set(["notepad", "winword", "excel", "powerpnt", "hwp", "hwor
 const isCalculator = (win) => /^(applicationframehost|calculatorapp)$/.test(exeBase(win.app)) && /^(계산기|calculator)$/i.test(String(win.title || "").trim());
 const BROWSERS = new Set(["chrome", "msedge", "whale", "firefox", "brave", "opera", "vivaldi", "ego", "arc"]);
 
-const SEND = /((?<!내)보내기|전송|발송|게시|올리기|제출|발행|답장|댓글|공유|상신|신청하기|예약하기)|\b(send|post|publish|submit|share|reply|tweet|comment)\b/i;
-const DELETE = /(삭제|지우기|휴지통|비우기|제거|초기화|포맷|덮어쓰기|저장\s*안\s*함|저장하지\s*않|나가기|탈퇴|차단|폐기)|\b(delete|remove|erase|discard|empty|reset|format|uninstall|overwrite|don['’]t save|leave|block|unsubscribe)\b/i;
-const PAY = /(결제|구매|주문|송금|이체|충전|구독|후원|입찰|환불|바로\s*사기)|\b(pay|buy|order|checkout|purchase|subscribe|transfer|donate|bid|refund)\b/i;
-const GRANT = /(허용|허락|동의|승인|로그인|로그아웃|권한|설치|연결하기|인증)|\b(allow|accept|agree|approve|authorize|grant|install|sign\s*in|log\s*in|log\s*out|sign\s*out)\b/i;
+const SEND = /((?<!내)보내기|전송|발송|게시|올리기|제출|발행|답장|댓글|공유|상신|신청하기|예약하기|초대)|\b(invite|send|post|publish|submit|share|reply|tweet|comment)\b/i;
+const DELETE = /(삭제|지우기|휴지통|비우기|제거|초기화|포맷|덮어쓰기|저장\s*안\s*함|저장하지\s*않|나가기|탈퇴|차단|폐기|파일(을)?\s*바꾸기|모두\s*바꾸기)|\b(trash|replace|clear\s+(all|history|data|everything)|delete|remove|erase|discard|empty|reset|format|uninstall|overwrite|don['’]t save|leave|block|unsubscribe)\b/i;
+const PAY = /(결제|구매|주문|송금|이체|충전|구독|후원|입찰|환불|바로\s*사기|출금)|\b(payments?|paying|subscriptions?|withdraw|pay|buy|order|checkout|purchase|subscribe|transfer|donate|bid|refund)\b/i;
+const GRANT = /(허용|허락|동의|승인|로그인|로그아웃|권한|설치|연결하기|인증|가입하기|회원\s*가입|계정\s*만들기)|로\s*(계속하기|계속)$|^(가입|받기|get)$|\b(sign\s*up|register|create\s+(an\s+)?account|continue\s+with|add\s+to\s+(chrome|edge|firefox)|allow|accept|agree|approve|authorize|grant|install|sign\s*in|log\s*in|log\s*out|sign\s*out)\b/i;
 const SECRET = /(비밀번호|암호|인증\s*번호|인증\s*코드|보안\s*코드|보안\s*카드|카드\s*번호|주민\s*(등록)?\s*번호|계좌\s*비밀)|\b(password|passcode|passphrase|pin|otp|cvc|cvv|security code|verification code|card number|one[- ]time)\b/i;
 /** 터미널이 들어 있는 코드 편집기. 초점이 터미널에 있는지 알 수 없다 */
 const IDE = /^(code|code - insiders|vscodium|cursor|windsurf|antigravity|kiro|trae|zed|devenv|studio64|rider64|idea64|pycharm64|webstorm64|phpstorm64|clion64|goland64|rubymine64|datagrip64|rustrover64|eclipse|spyder|jupyterlab|herdr|warp)$/;
@@ -47,7 +47,7 @@ const RUNS = /\.(exe|msi|msix|msixbundle|appx|appxbundle|appinstaller|bat|cmd|co
 /** 열어도 되는 문서·그림 (매크로가 든 문서는 뺀다) */
 const DOCUMENT = /\.(txt|md|pdf|docx|xlsx|pptx|hwp|hwpx|csv|png|jpe?g|gif|webp|bmp|mp4|mov|mkv|mp3|wav|m4a)$/i;
 /** 열쇠·비밀번호가 든 파일. 화면의 글에 속아 보내지 않게 아예 막는다 */
-const SECRET_FILE = /([\\/]\.(ssh|aws|gnupg|kube|docker)[\\/]|[\\/]\.env[^\\/]*$|\.env$|[\\/]\.(git-credentials|npmrc|netrc|pgpass|pypirc)$|\.(pem|pfx|p12|key|ppk|kdbx?|jks|keystore)$|[\\/](id_(rsa|dsa|ecdsa|ed25519)|login data|cookies|credentials?(\.json)?|token(s)?\.(json|md|txt))$|[\\/]npki[\\/]|[\\/]appdata[\\/](local|locallow|roaming)[\\/])/i;
+const SECRET_FILE = /([\\/]\.(ssh|aws|gnupg|kube|docker|claude|codex|config|azure|oci|terraform\.d)[\\/]|[\\/]\.git[\\/]config$|[\\/]\.(gitconfig|claude\.json|vault-token|[a-z]+_history)$|[\\/]wallet\.dat$|[\\/]\.env[^\\/]*$|\.env$|[\\/]\.(git-credentials|npmrc|netrc|pgpass|pypirc)$|\.(pem|pfx|p12|key|ppk|kdbx?|jks|keystore)$|[\\/](id_(rsa|dsa|ecdsa|ed25519)|login data|cookies|credentials?(\.json)?|token(s)?\.(json|md|txt))$|[\\/]npki[\\/]|[\\/]appdata[\\/](local|locallow|roaming)[\\/])/i;
 const OPEN = /^(열기|open|실행|run)(\(.\))?$/i;
 /** 열쇠가 든 파일을 파일 고르기 창의 이름 칸에 적는 것. 자리 없이 이름만 적어도 같다 */
 const secretFile = (names = []) => names.find((name) => SECRET_FILE.test(`\\${String(name || "").trim().replace(/^"|"$/g, "")}`));
@@ -57,7 +57,9 @@ const PRESSABLE = new Set(["button", "splitbutton", "menuitem", "hyperlink", "li
 
 const PASTE = /^(붙여\s*넣기|paste)/i;
 /** 글을 넣은 웹 페이지에서 누르면 그 글이 나가는 단추 */
-const SUBMIT = /^(다음|확인|계속|완료|저장|등록|적용|시작|이동|ok|okay|go|next|continue|done|save|confirm|apply|enter|start|yes|예|네)(?![가-힣a-z])/i;
+const SUBMIT = /^(다음|확인|계속|완료|저장|등록|적용|시작|이동|ok|okay|go|next|continue|done|save|confirm|apply|enter|start|yes|예|네|가입|신청|예약|참여|문의|응모|주문|join|book|reserve|claim|request|subscribe|get started)(?![가-힣a-z])/i;
+/** 웹 페이지 안의 찾기 칸. "Email address"처럼 주소를 적는 칸은 아니다 */
+const isFind = (label) => OMNIBOX.test(label || "") || (/(검색|찾기)|\b(search|find|query)\b/i.test(label || "") && !/(메일|이름|전화|연락처)|\b(e-?mail|name|phone)\b/i.test(label || ""));
 const OMNIBOX = /(주소창|주소\s*표시|address and search|address bar|omnibox)/i;
 
 /** 답장을 쓰는 칸을 여는 단추. 화면에 쓰던 글이 없을 때만 그렇게 본다 */
@@ -104,14 +106,27 @@ const restOf = (url) => {
 /** 묻지 않고 내보낼 수 있는 글자 수 (부탁 하나에서 모두 더해서). 짧게 나눠 내보내는 길을 막는다 */
 const FREE_OUT = 240;
 
+/** 공유기·개발 서버처럼 이 컴퓨터나 같은 망 안의 주소. 여는 것만으로 무언가 바뀔 수 있다 */
+const isNear = (host) => {
+  const name = host.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (name.includes(":")) return !/^[23]/.test(name); // 바깥 IPv6 주소는 2나 3으로 시작한다
+  if (!name.includes(".") || /\.(local|localhost|internal|lan|home|arpa)$/.test(name)) return true;
+  const [a, b] = /^\d+\.\d+\.\d+\.\d+$/.test(name) ? name.split(".").map(Number) : [];
+  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+};
+/** 사이트 이름 앞에 붙은 글(abc.example.com의 abc). 여기에도 정보를 실어 보낼 수 있다 */
+const prefixOf = (host) => host.replace(/^www\./, "").split(".").slice(0, /\.(co|or|go|ac|ne|re|pe|com|net|org|gov|edu)\.[a-z]{2}$/i.test(host) ? -3 : -2).join(".");
+const loadOf = (url) => restOf(url).length + prefixOf(url.hostname).length;
+
 const checkUrl = (value, spent = 0) => {
   let url;
   try { url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`); } catch { return deny("주소 형식이 맞지 않아요."); }
   if (!["http:", "https:"].includes(url.protocol)) return deny("http·https 주소만 열 수 있어요.");
   if (url.username || url.password) return deny("아이디·비밀번호가 든 주소는 열지 않아요.");
+  if (isNear(url.hostname)) return confirm("url", "이 컴퓨터나 같은 공유기 안의 주소예요. 여는 것만으로 설정이 바뀔 수 있어요.");
   // 검색 사이트는 검색어가 들어가는 것이 보통이라 조금 넉넉하다
-  const { length } = restOf(url);
-  if (length > (SEARCH_HOST.test(url.hostname) ? 160 : 90) || url.hostname.length > 60 || length + spent > FREE_OUT) return confirm("url", "주소에 긴 값이 들어 있어요. 화면의 정보가 함께 나갈 수 있어요.");
+  const length = loadOf(url);
+  if (length > (SEARCH_HOST.test(url.hostname) ? 160 : 90) || prefixOf(url.hostname).length > 30 || url.hostname.length > 60 || length + spent > FREE_OUT) return confirm("url", "주소에 긴 값이 들어 있어요. 화면의 정보가 함께 나갈 수 있어요.");
   return allow();
 };
 /** 주소창에 친 글이 주소처럼 보이면 같은 검사를 한다 */
@@ -140,8 +155,10 @@ const checkPicked = (win, files) => {
   return confirm("file", "고른 파일을 이 프로그램에 넣어요. 바로 보내질 수 있어요.");
 };
 
+const OVERWRITE = "같은 이름의 파일이 이미 있어요. 그 파일을 덮어써요.";
 /** Enter를 눌러도 되는지. 채팅·입력 양식에서 Enter는 보내기다. 편집기에서는 줄바꿈이고, 검색 칸에서는 찾기다 */
-const checkEnter = ({ win, typed, tabbed, names, files, spent = 0 }) => {
+const checkEnter = ({ win, typed, tabbed, names, files, replacing, spent = 0 }) => {
+  if (replacing) return confirm("delete", OVERWRITE);
   const exe = exeBase(win.app);
   if (files?.length) {
     const verdict = checkPicked(win, files);
@@ -154,7 +171,7 @@ const checkEnter = ({ win, typed, tabbed, names, files, spent = 0 }) => {
   if (!BROWSERS.has(exe) && exe !== "explorer" && runnableName(names)) return confirm("change", `실행되는 파일로 저장하거나 열 수 있어요: ${runnableName(names)}`);
   if (EDITORS.has(exe) || isCalculator(win)) return allow();
   if (exe === "explorer") return checkExplorerEnter(typed);
-  if (typed?.fresh && typed.label && SEARCH.test(typed.label)) {
+  if (typed?.fresh && typed.label && (BROWSERS.has(exe) ? isFind(typed.label) : SEARCH.test(typed.label))) {
     if (looksLikeUrl(typed.text || "")) return checkUrl(typed.text.trim(), spent);
     const { length } = typed.text || "";
     // '검색'이라는 이름은 웹 페이지가 마음대로 붙일 수 있다. 브라우저 주소창이 아니면 짧은 것만 그냥 넘긴다
@@ -167,7 +184,7 @@ const KEY_ALIAS = { enter: "return", esc: "escape", del: "delete", control: "ctr
 const normalizeKeys = (keys) => (Array.isArray(keys) ? keys : String(keys || "").split("+")).map((key) => String(key).trim().toLowerCase()).filter(Boolean).map((key) => KEY_ALIAS[key] || key);
 const MODIFIERS = new Set(["ctrl", "shift", "alt", "win"]);
 
-const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, spent }) => {
+const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, replacing, spent }) => {
   const list = normalizeKeys(keys);
   const main = list.filter((key) => !MODIFIERS.has(key));
   const mods = list.filter((key) => MODIFIERS.has(key));
@@ -177,7 +194,7 @@ const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, spent 
   if (mods.includes("ctrl") && mods.includes("alt")) return deny("Ctrl+Alt 조합은 쓰지 않아요.");
   const exe = exeBase(win.app);
   if (IDE.test(exe) && (key === "return" || key === "space" || [...key].length === 1) && !mods.includes("ctrl")) return deny("코드 편집기에는 명령을 실행하는 터미널이 있어서 키를 누르지 않아요.");
-  if (key === "return" || key === "space") return checkEnter({ win, typed, tabbed, names, files, spent });
+  if (key === "return" || key === "space") return checkEnter({ win, typed, tabbed, names, files, replacing, spent });
   // 메뉴가 열려 있으면 글자 키가 메뉴를 고른다 (탐색기에서 d는 삭제)
   if (tabbed && !mods.includes("ctrl") && [...key].length === 1) return confirm("unknown", "열려 있는 메뉴에서 글자 키로 무언가를 골라요. 무엇인지 확인해 주세요.");
   if (hasPassword && !mods.includes("ctrl") && [...key].length === 1) return deny("비밀번호 칸이 있는 화면에서는 글자를 하나씩 누르지 않아요. 글은 type_text로 칸을 정해서 넣으세요.");
@@ -227,7 +244,7 @@ const judge = (action, context = {}) => {
     return allow();
   }
   if (type === "press_keys") {
-    const verdict = checkKeys({ win, keys: action.keys, typed: context.typed, tabbed: context.tabbed, hasPassword: context.hasPassword, names: context.names, files: context.files, spent: context.spent });
+    const verdict = checkKeys({ win, keys: action.keys, typed: context.typed, tabbed: context.tabbed, hasPassword: context.hasPassword, names: context.names, files: context.files, replacing: context.replacing, spent: context.spent });
     if (verdict.verdict === "confirm" && verdict.kind === "send" && context.sendByUser) return deny("이 프로그램은 보내기를 사용자가 직접 눌러야 해요. 글만 넣어 두고, 사용자에게 Enter를 눌러 달라고 알려 주세요.");
     return verdict;
   }
@@ -241,6 +258,7 @@ const judge = (action, context = {}) => {
     const press = `${seen} ${action.label || ""}`;
     if (!BROWSERS.has(exeBase(win.app)) && context.typed?.text && FOLDER_BAR.test(context.typed.label || "") && /(이동|go to|^go\b)/i.test(press)) return checkFolderBar(context.typed);
     if (!BROWSERS.has(exeBase(win.app)) && /(저장|save|열기|open|확인|ok\b|예|yes)/i.test(press) && runnableName(context.names)) return confirm("change", `실행되는 파일로 저장하거나 열 수 있어요: ${runnableName(context.names)}`);
+    if (context.replacing && (!seen || /^(예|네|확인|바꾸기|덮어|yes|ok|replace|overwrite)/i.test(seen.trim()))) return confirm("delete", OVERWRITE);
     // files는 파일 고르기 창의 이름 칸에 적힌 글이다 (그 창이 아니면 없다)
     if (type === "click" && context.files && !/(저장|save)/i.test(press) && (/(열기|open|선택|choose|업로드|upload|확인|ok\b)/i.test(press) || action.double)) {
       const verdict = checkPicked(win, [...context.files, ...(action.double ? [seen] : [])]);
@@ -261,7 +279,7 @@ const judge = (action, context = {}) => {
       const opening = action.double || OPEN.test(seen.trim()) || OPEN.test(String(action.label || "").trim());
       if (opening && !action.folder && !(action.double && DOCUMENT.test(seen.trim()))) return confirm("open", `파일이나 폴더를 열어요. 프로그램이면 실행돼요${seen ? `: ${seen}` : ""}.`);
     } else if (RUNS.test(name)) return confirm("open", `프로그램 파일로 보여요: ${seen || action.label}.`);
-    const wrote = context.typed?.text && !SEARCH.test(context.typed.label || "");
+    const wrote = context.typed?.text && !isFind(context.typed.label);
     if (BROWSERS.has(exeBase(win.app)) && wrote && (SUBMIT.test(seen.trim()) || SUBMIT.test(String(action.label || "").trim()))) return confirm("send", `글을 넣은 페이지의 단추라 그 글이 보내질 수 있어요: ${seen || action.label}.`);
     // 이름을 읽을 수 없는 곳은 무엇인지 모른다. 글을 넣어 둔 창이면 보내기 단추일 수 있다
     if (!seen && context.typed?.text) {
@@ -289,7 +307,7 @@ const checkSendPath = (file) => {
 /** 묻지 않고 한 행동이 밖으로 내보낸 글자 수 */
 const outgoing = (action, typed) => {
   try {
-    if (action.type === "open_url") return restOf(new URL(action.url)).length;
+    if (action.type === "open_url") return loadOf(new URL(action.url));
   } catch { return 0; }
   if (!action.win || !BROWSERS.has(exeBase(action.win.app))) return 0;
   if (action.type === "type_text" && !OMNIBOX.test(action.element?.label || "")) return action.text.length;

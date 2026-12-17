@@ -40,7 +40,12 @@ const fieldsOf = (snap) =>
 const writable = (snap) =>
   [...(snap?.elements.values() || [])].filter((element) => /^(edit|combobox|document)$/i.test(element.role || "") && !isSecretField(element) && !isOmnibox(element.label) && !(/^document$/i.test(element.role) && /^(https?|chrome|about|file):/i.test(element.value || "")));
 /** 화면의 글 쓰는 칸이 모두 비었는지. 읽지 못한 칸이 있으면 모르는 것으로 친다 */
-const isBlank = (snap) => !!snap && writable(snap).every((element) => element.value === "");
+const isBlank = (snap) => {
+  const fields = writable(snap);
+  return fields.length > 0 && fields.every((element) => element.value === "");
+};
+/** 같은 이름의 파일을 덮어쓸지 묻는 창이 떠 있는지 */
+const isReplacing = (win, snap) => /다른 이름으로 저장 확인|confirm save as/i.test(win.title || "") || [...(snap?.elements.values() || [])].some((element) => /^(text|window|pane|dialog|image)$/i.test(element.role || "") && (element.label || "").length < 400 && /(이미 있|이미 존재).{0,60}(바꾸|덮어|교체)|already exists.{0,80}(replace|overwrite)/is.test(element.label || ""));
 /** 보낼 글이 든 칸: 누르는 단추 바로 앞의 입력 칸 (단추를 모르면 창의 마지막 입력 칸) */
 const composerText = (snap, button) => {
   const limit = button?.element_index ?? Infinity;
@@ -63,6 +68,8 @@ const isFolder = (snap, element) => !!element && [...snap.elements.values()].som
 const siteOf = (snap) => {
   try { return /^https?:/i.test(snap?.page?.value || "") ? new URL(snap.page.value).host : ""; } catch { return ""; }
 };
+
+const OUTSIDE = "그 자리는 이 창의 바깥이에요. look을 image: true로 다시 불러 자리를 고르세요.";
 
 /** "보내지 마", "보내지는 말고" */
 const NOT_SENDING = /(보내|전송하|발송하)지\s*(는|도|만)?\s*(마|말|않(?!은|았|는))/;
@@ -294,6 +301,11 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
   };
 
   /** 그림 좌표에 있는 가장 작은 요소 */
+  /** 그림에서 고른 자리가 그 창 안인지. 밖이면 다른 창을 누르게 된다 */
+  const inside = (win, ...spots) => {
+    const scale = snaps.get(win.id)?.scale || 1;
+    return !win.bounds || spots.every(([x, y]) => x >= 0 && y >= 0 && x <= win.bounds.width * scale && y <= win.bounds.height * scale);
+  };
   const elementAt = (win, x, y) => {
     const snap = snaps.get(win.id);
     if (!snap?.scale || !win.bounds) return null;
@@ -386,6 +398,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       names: win ? [...(snaps.get(win.id)?.elements.values() || [])].filter((element) => /^(edit|combobox)$/i.test(element.role || "")).map((element) => String(element.value || "")) : [],
       files: win ? pickerFiles(win) : undefined,
       mayType: mayType.has(place),
+      replacing: win ? isReplacing(win, snaps.get(win.id)) : false,
       blank: win ? isBlank(snaps.get(win.id)) : false,
       hasPassword: win ? !!snaps.get(win.id)?.hasPassword : false,
       sendByUser: win ? sendByUser(win) : false,
@@ -727,6 +740,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
         args = { ...args, element: hit.element.element_index };
       }
       else if (!snaps.get(win.id).scale) return { text: "x·y로 누르려면 먼저 look을 image: true로 부르세요." };
+      if (!hit && !inside(win, [args.x, args.y])) return { text: OUTSIDE };
       const action = { type: "click", win, element: hit ? hit.element : elementAt(win, args.x, args.y), label: args.label, double: !!args.double };
       action.folder = isFolder(snaps.get(win.id), action.element);
       const label = action.element?.label || args.label || "";
@@ -885,7 +899,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       if (!gate.ok) return gate;
       onStep("화면을 넘기고 있어요");
       void show("stay", "화면 넘기기");
-      const spot = Number.isFinite(args.x) && Number.isFinite(args.y) && snaps.get(win.id).scale ? { x: args.x, y: args.y } : {};
+      const spot = Number.isFinite(args.x) && Number.isFinite(args.y) && snaps.get(win.id).scale && inside(win, [args.x, args.y]) ? { x: args.x, y: args.y } : {};
       const amount = Math.min(Math.max(Math.round(args.amount || 5), 1), 30);
       const wheel = { ...base(win), ...spot, direction: args.direction, amount, by: "line" };
       const done = await deliver("scroll", wheel, { front: wheelInFront.has(exeBase(win.app)) });
@@ -901,6 +915,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       const { win, known, error } = await target(args);
       if (error) return { text: error };
       if (!snaps.get(win.id).scale) return { text: "먼저 look을 image: true로 부르세요." };
+      if (!inside(win, [args.from_x, args.from_y], [args.to_x, args.to_y])) return { text: OUTSIDE };
       const gate = await pass({ type: "drag", win, element: elementAt(win, args.from_x, args.from_y), label: args.label });
       if (!gate.ok) return gate;
       onStep("끌어 옮기는 중이에요");
@@ -1015,9 +1030,10 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     },
     async save_skill(args) {
       if (!skills) return { text: "지금은 스킬을 만들 수 없어요.", error: true };
+      if (args.description.length > 220) return { text: "쓰는 때는 220자까지예요. 한두 문장으로 줄이세요.", error: true };
       if (args.text.length > 6000) return { text: "스킬은 6000자까지예요. 꼭 필요한 순서만 남겨 줄이세요.", error: true };
       onStep("스킬을 적고 있어요");
-      const answer = await ask({ kind: "skill", reason: "넣어 두면 다음부터 이 순서대로 해요. 설정의 스킬에서 고치고 지울 수 있어요.", rows: [{ name: "이름", value: args.name }, { name: "쓰는 때", value: args.description }, { name: "내용", value: args.text }] });
+      const answer = await ask({ kind: "skill", reason: "넣어 두면 다음부터 이 순서대로 해요. 설정의 스킬에서 고치고 지울 수 있어요.", rows: [{ name: "이름", value: args.name }, { name: "쓰는 때", value: args.description }, { name: `내용 (${args.text.length}자)`, value: args.text }] });
       alive();
       log({ type: "ask", action: "save_skill", kind: "skill", answer: answer ? "허용" : "거절" });
       if (!answer) return { text: "사용자가 넣지 않기로 했어요.", refused: true };

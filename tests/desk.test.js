@@ -621,3 +621,20 @@ test("파일 붙이기도 보내지 말라는 부탁이면 되돌리고, 빈 칸
   assert.match(into.element_token, /:3$/);
   assert.match((await desk.call("click", { window: 9, label: "답장 단추" })).text, /눌렀어요: 답장|사용자가 거절/);
 });
+
+test("덮어쓸지 묻는 창의 '예'는 사용자에게 묻는다", async () => {
+  const editor = { id: 1, app: "Notepad.exe", title: "메모장", elements: [{ role: "Text", label: "계약서.txt이(가) 이미 있습니다.\n바꾸시겠습니까?" }, { role: "Button", label: "예(Y)" }, { role: "Button", label: "아니요(N)" }] };
+  const { desk, asked, hand } = setup([editor], { answer: false });
+  await desk.call("look", { window: 1 });
+  await desk.call("click", { window: 1, element: 1, label: "예" });
+  assert.equal(asked[0]?.kind, "delete");
+  assert.equal(hand.acts().length, 0);
+});
+
+test("창 바깥의 자리는 누르지 않는다", async () => {
+  const { desk, hand } = setup([chat()], { answer: true });
+  await desk.call("look", { window: 1, image: true });
+  for (const [x, y] of [[-5, 10], [1200, 10], [10, 900]]) assert.match((await desk.call("click", { window: 1, x, y, label: "자리" })).text, /바깥/);
+  assert.match((await desk.call("drag", { window: 1, from_x: 10, from_y: 10, to_x: 5000, to_y: 10, label: "자리" })).text, /바깥/);
+  assert.equal(hand.acts().length, 0);
+});

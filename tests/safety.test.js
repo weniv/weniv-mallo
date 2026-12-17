@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { judge, outgoing, checkUrl, normalizeKeys } = require("../desktop/main/safety");
+const { judge, outgoing, checkUrl, checkSendPath, normalizeKeys } = require("../desktop/main/safety");
 
 const win = (app, title = "창", pid = 100) => ({ app, title, pid });
 const chrome = win("chrome.exe", "네이버 - Chrome");
@@ -238,4 +238,46 @@ test("파일 고르기 창으로 파일을 보내는 길도 묻고, 열쇠가 �
   assert.equal(click({ app: "notepad.exe", title: "열기", pid: 5 }, ["메모.txt"]).verdict, "allow");
   assert.equal(judge({ type: "click", win: chrome, element: { role: "Button", label: "저장(S)" }, label: "저장" }, { files: ["a.pdf"] }).verdict, "allow");
   assert.equal(judge({ type: "click", win: chrome, element: button, label: "열기" }, {}).verdict, "allow");
+});
+
+test("사이트 이름 앞에 정보를 실어 보내는 길과 같은 망 안의 주소를 막는다", () => {
+  let spent = 0;
+  let asked = 0;
+  for (let index = 0; index < 59; index += 1) {
+    const action = { type: "open_url", url: `https://${"a".repeat(24)}${index}.x.io/` };
+    if (judge(action, { spent }).verdict === "confirm") asked += 1;
+    else spent += outgoing(action);
+  }
+  assert.ok(spent <= 240 && asked >= 49, `${spent} ${asked}`);
+  assert.equal(checkUrl(`https://${"a".repeat(48)}.x.io/`).verdict, "confirm");
+  for (const url of ["http://192.168.0.1/reboot", "http://localhost:8080/x", "http://169.254.169.254/latest", "http://127.0.0.1:11434/", "http://2130706433/", "http://[::1]:3000/", "http://[::ffff:127.0.0.1]/", "http://router/", "http://nas.local/", "http://100.96.1.1/", "http://10.0.0.1/", "http://172.20.0.1/"]) assert.equal(checkUrl(url).verdict, "confirm", url);
+  for (const url of ["https://calendar.google.com/calendar/r/day", "https://nid.naver.com/nidlogin.login", "https://www.jeju.go.kr/index.htm", "https://8.8.8.8/", "https://blog.naver.com/weniv", "https://ko.wikipedia.org/wiki/제주도"]) {
+    assert.equal(checkUrl(url).verdict, "allow", url);
+  }
+  assert.equal(outgoing({ type: "open_url", url: "https://www.weniv.co.kr/" }), 1);
+});
+
+test("글을 넣은 웹 페이지의 가입·신청 단추와 주소 칸의 Enter는 묻는다", () => {
+  const typed = { text: "이름", label: "이름", fresh: true };
+  for (const label of ["Sign up", "가입하기", "Register", "Join", "Create account", "Book now", "Reserve", "Claim", "신청"]) assert.equal(judge({ type: "click", win: chrome, element: button(label) }, { typed }).verdict, "confirm", label);
+  const enter = (label) => judge({ type: "press_keys", win: chrome, keys: ["return"] }, { typed: { text: "짧은 글", label, fresh: true } }).verdict;
+  for (const label of ["Email address", "Billing address", "이메일 주소 검색", "URL"]) assert.equal(enter(label), "confirm", label);
+  for (const label of ["검색", "Search", "검색어를 입력하세요", "Address and search bar"]) assert.equal(enter(label), "allow", label);
+});
+
+test("영어로 적힌 위험한 단추도 묻는다", () => {
+  for (const label of ["Make a payment", "Proceed to payment", "Cancel subscription", "Move to trash", "Invite", "Replace", "대상 폴더의 파일 바꾸기", "Continue with Google", "Google로 계속하기", "Clear all", "Withdraw", "Add to Chrome", "Get", "받기"]) assert.equal(judge({ type: "click", win: chrome, element: button(label) }).verdict, "confirm", label);
+  for (const label of ["이름 바꾸기", "굵게", "다음 페이지", "받은편지함", "Get help", "Forward", "새 글", "계속 읽기"]) assert.equal(judge({ type: "click", win: chrome, element: button(label) }).verdict, "allow", label);
+});
+
+test("있는 파일을 덮어쓰는 것은 묻는다", () => {
+  const notepad = { ...chrome, app: "Notepad.exe", title: "다른 이름으로 저장 확인" };
+  assert.equal(judge({ type: "click", win: notepad, element: button("예(Y)") }, { replacing: true }).kind, "delete");
+  assert.equal(judge({ type: "click", win: notepad, element: button("아니요(N)") }, { replacing: true }).verdict, "allow");
+  assert.equal(judge({ type: "press_keys", win: notepad, keys: ["return"] }, { replacing: true }).kind, "delete");
+});
+
+test("일하는 도구의 열쇠 파일은 보내지 않는다", () => {
+  for (const file of [".claude\\.credentials.json", ".codex\\auth.json", ".config\\gh\\hosts.yml", ".gitconfig", "project\\.git\\config", ".azure\\token.json", ".vault-token", ".bash_history", "wallet.dat"]) assert.equal(checkSendPath(`C:\\Users\\u\\${file}`).verdict, "deny", file);
+  for (const file of ["Documents\\config.xlsx", "Documents\\claude 사용법.pdf", "git 정리.md"]) assert.equal(checkSendPath(`C:\\Users\\u\\${file}`).verdict, "allow", file);
 });

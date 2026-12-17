@@ -130,3 +130,13 @@ test("보면 알 수 있는 부탁을 보지도 않고 되물으면 먼저 보�
   assert.equal(see("카톡 정리", text, { ...blind, looked: true }), null);
   assert.equal(see("김대리한테 카톡 보내 줘", "뭐라고 보낼까요?", blind), null);
 });
+
+test("이미 시킨 일을 되묻거나 앱을 열어 달라고 미루면 스스로 하게 한다", () => {
+  const now = { steps: 2, calls: 2, acts: 0, wrote: false, looked: true };
+  const which = "작성해 달라는 요청이 있는 메일은 다음과 같습니다:\n1. 공사 결과보고서\n2. 사업 계획서\n\n어떤 메일의 어떤 내용을 작성해 드릴까요?";
+  assert.match(see("메일함에 온 메일 중에 작성해야 할 문서들 작성해 줘", which, now).again, /이미 그 일을/);
+  assert.equal(see("견적서 작성해 줘", "견적서에 어떤 품목을 넣어 작성할까요?", now), null);
+  const lazy = "I don't see any calendar information in your open windows. Could you please open your calendar application so I can check?";
+  assert.match(see("What is on my calendar this afternoon?", lazy, now).again, /네가 연다/);
+  assert.equal(see("네이버 메일 보여 줘", "로그인 화면이에요. 직접 로그인하고 창을 열어 주세요.", now), null);
+});

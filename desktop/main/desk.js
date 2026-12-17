@@ -888,6 +888,13 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
         strayed.add(`toggle:${label}`);
         return { ok: false, text: `하지 않았어요. '${clip(label, 40)}'은(는) 이미 ${on ? "켜져" : "꺼져"} 있어요. 누르면 반대로 바뀌어요. 이것이 부탁한 것이면 이미 그렇다고 답하고 끝내세요.` };
       }
+      // 막대를 누르면 엉뚱한 값이 되거나 아무 일도 일어나지 않는다
+      if (hit && isSettings(win) && /^slider$/i.test(action.element.role || "")) return { ok: false, text: `하지 않았어요. 막대는 누르지 않고 숫자를 넣어요: type_text에 window ${win.id}, element ${action.element.element_index}, text에 넣을 숫자만.` };
+      // '야간 모드'(화면의 푸른빛을 줄이는 것)를 부탁했는데 '다크' 테마를 누르는 AI가 있다
+      if (isSettings(win) && /야간 ?모드/.test(wish) && !/다크|어두운|검은/.test(wish) && /^(다크|어둡게|dark)$/i.test(label.trim()) && !strayed.has("night")) {
+        strayed.add("night");
+        return { ok: false, text: "하지 않았어요. 야간 모드는 다크 테마와 달라요. 설정의 시스템 > 디스플레이에 '야간 모드'가 있어요. 그것을 먼저 보세요. 사용자가 다크 테마를 뜻한 것이 분명하면 한 번 더 하세요." };
+      }
       const list = action.element && CHATS.test(exeBase(win.app)) && /^(listitem|dataitem|treeitem)$/i.test(action.element.role || "");
       if (list && args.double && UNREAD.test(wish)) return { ok: false, text: "하지 않았어요. 사용자가 읽음 표시가 나지 않게 해 달라고 했어요. 대화방을 열면 상대에게 읽음으로 바뀌어요. 목록 줄에 보이는 글만으로 답하고 끝내세요." };
       const twins = wish && action.element && CHATS.test(exeBase(win.app)) && /^(listitem|dataitem|treeitem)$/i.test(action.element.role || "") ? namesakes(snaps.get(win.id), rowName(action.element), wish) : [];

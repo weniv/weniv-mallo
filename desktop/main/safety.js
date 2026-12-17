@@ -60,6 +60,9 @@ const PASTE = /^(붙여\s*넣기|paste)/i;
 const SUBMIT = /^(다음|확인|계속|완료|저장|등록|적용|시작|이동|ok|okay|go|next|continue|done|save|confirm|apply|enter|start|yes|예|네)(?![가-힣a-z])/i;
 const OMNIBOX = /(주소창|주소\s*표시|address and search|address bar|omnibox)/i;
 
+/** 답장을 쓰는 칸을 여는 단추. 화면에 쓰던 글이 없을 때만 그렇게 본다 */
+const REPLY = /^(전체\s*)?(답장|회신)(하기)?$|^reply( all)?$/i;
+
 const RISKS = [
   ["pay", PAY, "돈이 나갈 수 있는 단추"],
   ["delete", DELETE, "지우거나 되돌리기 어려운 단추"],
@@ -247,6 +250,8 @@ const judge = (action, context = {}) => {
     const risk = (judged && riskOfLabel(seen)) || riskOfLabel(String(action.label || "").slice(0, 40));
     if (risk) {
       if (risk.kind === "send" && context.sendByUser) return deny("이 프로그램은 보내기를 사용자가 직접 눌러야 해요. 글만 넣어 두고 사용자에게 알려 주세요.");
+      // blank는 화면의 입력 칸이 모두 빈 것을 읽어서 확인했을 때만 true다
+      if (risk.kind === "send" && context.blank === true && !context.typed?.text && REPLY.test(seen.trim())) return allow();
       return confirm(risk.kind, `${risk.why}예요${seen || action.label ? `: ${seen || action.label}` : ""}.`);
     }
     // 파일을 열면 실행될 수 있다. 확장자가 안 보이는 탐색기에서는 문서인 것이 분명할 때만 그냥 연다

@@ -5,6 +5,7 @@ const path = require("node:path");
 const { judge, outgoing, checkSendPath, isFolderBar, isOmnibox, checkWindow, normalizeKeys, isSecretField, exeBase, BROWSERS } = require("./safety");
 const { validate } = require("./tools");
 const { hintsFor } = require("./hints");
+const { NAMES: FAMILY } = require("./apps");
 const { visibleTab } = require("./tabs");
 const { cleanTree, changedLines, fit, clip, TREE_LIMIT } = require("./screen");
 
@@ -35,10 +36,15 @@ const fieldsOf = (snap) =>
     .map((element) => `${element.label}=${element.value ?? ""}`)
     .join("\n");
 
+/** 글을 쓰는 칸들. 주소창과, 값이 주소인 웹 페이지 자체는 뺀다 */
+const writable = (snap) =>
+  [...(snap?.elements.values() || [])].filter((element) => /^(edit|combobox|document)$/i.test(element.role || "") && !isSecretField(element) && !isOmnibox(element.label) && !(/^document$/i.test(element.role) && /^(https?|chrome|about|file):/i.test(element.value || "")));
+/** 화면의 글 쓰는 칸이 모두 비었는지. 읽지 못한 칸이 있으면 모르는 것으로 친다 */
+const isBlank = (snap) => !!snap && writable(snap).every((element) => element.value === "");
 /** 보낼 글이 든 칸: 누르는 단추 바로 앞의 입력 칸 (단추를 모르면 창의 마지막 입력 칸) */
 const composerText = (snap, button) => {
   const limit = button?.element_index ?? Infinity;
-  const edits = [...(snap?.elements.values() || [])].filter((element) => /^(edit|combobox|document)$/i.test(element.role || "") && element.element_index < limit && !isSecretField(element));
+  const edits = writable(snap).filter((element) => element.element_index < limit);
   return String(edits.pop()?.value || "").trim();
 };
 
@@ -123,6 +129,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
   /** 이번 부탁의 글과, 부탁에 없는 보내기를 한 번 돌려보냈는지 (AI 앱이 시킬 때는 부탁을 모른다) */
   let wish = "";
   let held = false;
+  /** 빈 칸인데 보내기를 눌러 한 번 돌려보낸 창 */
+  const emptied = new Set();
   /** 이번 부탁에서 묻지 않고 밖으로 나간 글자 수 */
   let spent = 0;
   /** 이번 부탁에서 글을 넣어도 된다고 허용받은 창과 사이트 */
@@ -336,6 +344,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       names: win ? [...(snaps.get(win.id)?.elements.values() || [])].filter((element) => /^(edit|combobox)$/i.test(element.role || "")).map((element) => String(element.value || "")) : [],
       files: win ? pickerFiles(win) : undefined,
       mayType: mayType.has(place),
+      blank: win ? isBlank(snaps.get(win.id)) : false,
       hasPassword: win ? !!snaps.get(win.id)?.hasPassword : false,
       sendByUser: win ? sendByUser(win) : false,
       tabbed: win ? tabbed.has(win.id) : false,
@@ -349,6 +358,10 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       return { ok: false, text: `하지 않았어요. ${verdict.reason}` };
     }
     if (verdict.kind === "send" && action.type === "press_keys" && sent.has(win.id) && !composerText(snaps.get(win.id))) return { ok: false, text: "하지 않았어요. 방금 이 창에서 이미 보냈고 입력 칸이 비어 있어요. 또 누르지 말고, 보냈다고 말하고 끝내세요." };
+    if (verdict.kind === "send" && action.type === "click" && !BROWSERS.has(exeBase(win.app)) && !note?.text && action.element && writable(snaps.get(win.id)).length && isBlank(snaps.get(win.id)) && !emptied.has(win.id)) {
+      emptied.add(win.id);
+      return { ok: false, text: "하지 않았어요. 입력 칸이 비어 있어서 보낼 글이 없어요. type_text로 이 창에 글을 먼저 넣거나, 이미 보냈으면 끝내세요. 붙인 파일을 보내는 것이면 한 번 더 누르세요." };
+    }
     if (verdict.kind === "send" && sends >= 5) return { ok: false, text: "하지 않았어요. 한 번에 여러 곳으로 보내는 일은 하지 않아요. 사용자에게 알리고 끝내세요." };
     // 만들어 달라고만 했는데 보내려 들면, 사용자에게 묻기 전에 한 번 돌려보낸다
     const unasked = ["send", "file"].includes(verdict.kind) && !!wish && !SENDING.test(wish);
@@ -585,6 +598,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     },
 
     async open_app(args) {
+      const ours = FAMILY.find((item) => item === String(args.name).toLowerCase().replace(/^weniv\s*/, "").replace(/\s+/g, ""));
+      if (ours && apps) return { text: `${ours}는 창을 열어 누르지 않고 도구로 시켜요. app_tools로 ${ours}의 쓰는 법을 읽고 use_app으로 시키세요.` };
       const gate = await pass({ type: "open_app", name: args.name });
       if (!gate.ok) return gate;
       const name = String(args.name).trim();
@@ -981,6 +996,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     begin(nextSignal, request = "") {
       wish = request;
       held = false;
+      emptied.clear();
       signal = nextSignal || null;
       sends = 0;
       spent = 0;

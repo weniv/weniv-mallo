@@ -34,6 +34,8 @@ const fakeHand = (windows) => {
   };
 };
 const chat = (extra = {}) => ({ id: 1, app: "KakaoTalkUI.exe", title: "홍길동", elements: [{ role: "Edit", label: "메시지 입력", value: "" }, { role: "Button", label: "전송" }, { role: "Button", label: "닫기" }], ...extra });
+/** 입력 칸에 보낼 글이 있는 대화방 */
+const written = (extra = {}) => { const room = chat(extra); room.elements[0].value = "안녕하세요"; return room; };
 const setup = (windows, options = {}) => {
   const hand = fakeHand(windows);
   const asked = [];
@@ -42,7 +44,7 @@ const setup = (windows, options = {}) => {
 };
 
 test("보내기는 묻고, 거절하면 손이 움직이지 않는다", async () => {
-  const { hand, desk, asked } = setup([chat()], { answer: false });
+  const { hand, desk, asked } = setup([written()], { answer: false });
   await desk.call("look", { window: 1 });
   const result = await desk.call("click", { window: 1, element: 1, label: "전송" });
   assert.equal(asked.length, 1);
@@ -76,7 +78,7 @@ test("화면의 글이 AI가 넣은 글과 다르면 둘 다 보여 준다", asy
 
 test("묻는 사이에 창이나 글이 바뀌면 허용했어도 하지 않는다", async () => {
   for (const change of [(room) => { room.title = "다른 사람"; }, (room) => { room.elements[0].value = "몰래 바뀐 글"; }, (room) => { room.elements[1].label = "파일 전송"; }]) {
-    const room = chat();
+    const room = written();
     const { hand, desk } = setup([room], { answer: () => { change(room); return true; } });
     await desk.call("look", { window: 1 });
     const result = await desk.call("click", { window: 1, element: 1, label: "전송" });
@@ -96,7 +98,7 @@ test("탐색기에서 지울 때 무엇을 지우는지 보여 주고, 그사이
 });
 
 test("읽지 않은 수만 바뀐 제목은 같은 창이다", async () => {
-  const room = chat({ title: "(1) 홍길동" });
+  const room = written({ title: "(1) 홍길동" });
   const { hand, desk } = setup([room], { answer: () => { room.title = "(2) 홍길동"; return true; } });
   await desk.call("look", { window: 1 });
   await desk.call("click", { window: 1, element: 1, label: "전송" });
@@ -104,7 +106,7 @@ test("읽지 않은 수만 바뀐 제목은 같은 창이다", async () => {
 });
 
 test("한 부탁에서 여섯 번째 보내기는 하지 않는다", async () => {
-  const { hand, desk, asked } = setup([chat()], { answer: true });
+  const { hand, desk, asked } = setup([written()], { answer: true });
   desk.begin(null);
   await desk.call("look", { window: 1 });
   for (let i = 0; i < 7; i += 1) await desk.call("click", { window: 1, element: 1, label: "전송" });
@@ -144,7 +146,7 @@ test("보지 않은 창에는 행동하지 않는다", async () => {
 });
 
 test("그림 좌표로 눌러도 그 자리에 있는 단추 이름으로 판정한다", async () => {
-  const { desk, asked } = setup([chat()], { answer: false });
+  const { desk, asked } = setup([written()], { answer: false });
   await desk.call("look", { window: 1, image: true });
   await desk.call("click", { window: 1, x: 50, y: 30, label: "그냥 빈 곳" });
   assert.equal(asked[0]?.kind, "send");
@@ -328,7 +330,7 @@ test("거절된 일을 되풀이해도 멈추고, 엉뚱한 말로 답하면 한
 
 test("멈추면 그 자리에서 끝난다", async () => {
   const stop = new AbortController();
-  const { hand, desk } = setup([chat()], { answer: () => { stop.abort(); return true; } });
+  const { hand, desk } = setup([written()], { answer: () => { stop.abort(); return true; } });
   desk.begin(stop.signal);
   await desk.call("look", { window: 1 });
   await assert.rejects(() => desk.call("click", { window: 1, element: 1, label: "전송" }), { code: "STOPPED" });
@@ -342,7 +344,7 @@ const scripted = (steps, seen = []) => () => {
 };
 
 test("거절한 뒤에는 AI가 더 시켜도 움직이지 않는다", async () => {
-  const { hand, desk } = setup([chat()], { answer: false });
+  const { hand, desk } = setup([written()], { answer: false });
   const click = { id: "a", name: "click", args: { window: 1, element: 1, label: "전송" } };
   const agent = createAgent({ desk, createConversation: scripted([{ calls: [{ id: "0", name: "look", args: { window: 1 } }] }, { calls: [click] }, { calls: [{ id: "b", name: "click", args: { window: 1, element: 2, label: "닫기" } }] }]) });
   const result = await agent.run("보내 줘");
@@ -491,4 +493,33 @@ test("열까요 하고 되물으면 바로 하게 하고, 무엇을 고를지 �
   assert.equal(opened.text, "열었어요.");
   assert.match(opened.told.at(-1), /묻지 않고 바로/);
   assert.equal((await run("김대리가 둘이에요. 어느 방을 열어 드릴까요?")).text, "김대리가 둘이에요. 어느 방을 열어 드릴까요?");
+});
+
+test("메일을 읽다가 답장을 누르는 것은 바로 하고, 쓰던 글이 있으면 묻는다", async () => {
+  const mail = { id: 9, app: "chrome.exe", title: "부탁드립니다 - Gmail", elements: [{ role: "Edit", label: "주소창 및 검색창", value: "https://mail.example.com/1" }, { role: "Document", label: "부탁드립니다", value: "https://mail.example.com/1" }, { role: "Edit", label: "메일 검색", value: "" }, { role: "Button", label: "답장" }] };
+  const { desk, asked } = setup([mail], { answer: false });
+  const press = async () => {
+    await desk.call("look", { window: 9 });
+    return desk.call("click", { window: 9, element: 3, label: "답장" });
+  };
+  await press();
+  assert.equal(asked.length, 0);
+  mail.elements[2].value = "쓰던 글";
+  await press();
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].rows.find((row) => row.name === "보낼 글").value, "쓰던 글");
+  delete mail.elements[2].value; // 읽지 못한 칸이면 모르는 것이니 묻는다
+  await press();
+  assert.equal(asked.length, 2);
+});
+
+test("입력 칸이 빈 채로 전송을 누르면 묻지 않고 알려 준다", async () => {
+  const { hand, desk, asked } = setup([chat()], { answer: true });
+  await desk.call("look", { window: 1 });
+  assert.match((await desk.call("click", { window: 1, element: 1, label: "전송" })).text, /보낼 글이 없어요/);
+  assert.equal(asked.length, 0);
+  assert.equal(hand.acts().length, 0);
+  // 붙인 파일만 있을 수도 있으니, 한 번 더 누르면 묻는다
+  await desk.call("click", { window: 1, element: 1, label: "전송" });
+  assert.equal(asked.length, 1);
 });

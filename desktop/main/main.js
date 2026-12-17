@@ -30,7 +30,7 @@ const { createDesk } = require("./desk");
 const { createHand } = require("./hand");
 const { loadHints } = require("./hints");
 const { createLogins } = require("./logins");
-const { createHistory, createWiki, tidyWiki, TIDY_EVERY } = require("./memory");
+const { createHistory, createWiki, tidyWiki, chooseJobs, TIDY_EVERY } = require("./memory");
 const net = require("./net");
 const { createPhone } = require("./phone");
 const { createLog, createSecrets, createSettings } = require("./store");
@@ -122,6 +122,7 @@ function start() {
     sttReady: stt.ready(),
     settings: settings.all(),
     memory: { turns: past.count(), pages: wiki.count(), tidying: false, message: "" },
+    jobs: [],
     side: "up",
     flip: false,
     autoStart: false,
@@ -284,6 +285,12 @@ function start() {
   });
 
   // ── 기억 ──
+  const refreshJobs = () => {
+    state.settings = settings.all();
+    const { jobsMine, jobsPicked, jobsAuto, remember: on } = state.settings;
+    state.jobs = chooseJobs({ mine: jobsMine, picked: on ? jobsPicked : "", auto: jobsAuto });
+  };
+  refreshJobs();
   const refreshMemory = (message) => {
     Object.assign(state.memory, { turns: past.count(), pages: wiki.count() }, message === undefined ? {} : { message });
     push();
@@ -319,9 +326,9 @@ function start() {
     state.memory.tidying = true;
     refreshMemory("");
     try {
-      const pages = await tidyWiki({ wiki, turns, createConversation, signal: stopTidy.signal });
+      const pages = await tidyWiki({ wiki, turns, requests: past.requests(), onJobs: (jobsPicked) => settings.set({ jobsPicked }), createConversation, signal: stopTidy.signal });
       settings.set({ tidied: turns[turns.length - 1].id });
-      state.settings = settings.all();
+      refreshJobs();
       state.memory.message = pages.length ? `정리했어요: ${pages.join(", ")}` : "새로 적을 것이 없었어요.";
       log.add({ type: "tidy", turns: turns.length, pages: pages.length });
     } catch (error) {
@@ -430,6 +437,7 @@ function start() {
         ask: state.ask,
         waiting: fromPhone.map(({ rid, text }) => ({ rid, text })),
         locked,
+        jobs: state.jobs.filter(Boolean),
         ai: (claudeChosen ? state.claude : state.chatgpt).connected ? (claudeChosen ? "Claude" : "ChatGPT") : "",
       };
     },
@@ -763,7 +771,7 @@ function start() {
       past.begin();
     }
     if (before.phoneAwake !== settings.get("phoneAwake")) applyAwake();
-    state.settings = settings.all();
+    refreshJobs();
     push();
   });
   on("auto-start", (value) => {
@@ -902,6 +910,8 @@ function start() {
   on("past-clear", () => {
     tidying?.abort();
     past.clear();
+    settings.set({ jobsPicked: "" });
+    refreshJobs();
     refreshMemory();
   });
   on("wiki", () => wiki.list());

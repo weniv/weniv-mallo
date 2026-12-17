@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createAgent } = require("../desktop/main/agent");
-const { createHistory, createWiki, tidyWiki, scrub, RECENT } = require("../desktop/main/memory");
+const { createHistory, createWiki, tidyWiki, chooseJobs, jobLines, scrub, SAMPLES, RECENT } = require("../desktop/main/memory");
 const { createChatGPT } = require("../desktop/main/ai/chatgpt");
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), "mallo-memory-"));
@@ -102,7 +102,7 @@ test("정리: 있는 쪽은 읽은 뒤에만 고치고, 위키 도구만 준다"
       { text: "적었어요" },
     ], seen),
   });
-  assert.deepEqual(seen[0].options.tools.map((tool) => tool.name), ["read_page", "write_page", "remove_page"]);
+  assert.deepEqual(seen[0].options.tools.map((tool) => tool.name), ["read_page", "write_page", "remove_page", "set_frequent"]);
   assert.match(seen[0].sent[0], /하늘상사에 보내 줘/);
   assert.equal(seen[0].sent[1][0].error, true);
   assert.equal(seen[0].sent[2][1].error, true);
@@ -150,4 +150,27 @@ test("ChatGPT에 지난 대화를 답의 모양으로 넣는다", async () => {
   await conversation.next({ plain: true }).catch(() => {});
   assert.deepEqual(body.input.map((item) => [item.role, item.content[0].type]), [["user", "input_text"], ["assistant", "output_text"], ["user", "input_text"]]);
   assert.equal(body.tool_choice, "none");
+});
+
+test("자주 하는 일: 예시로 시작해 AI가 고른 것으로 바뀌고, 직접 적은 자리는 그대로다", () => {
+  assert.deepEqual(chooseJobs({}), [...SAMPLES, ""]);
+  assert.deepEqual(chooseJobs({ picked: "가나다 해 줘" }), ["가나다 해 줘", ...SAMPLES]);
+  assert.deepEqual(chooseJobs({ picked: "일 하나\n일 둘이\n일 셋이" }), ["일 하나", "일 둘이", "일 셋이"]);
+  assert.deepEqual(chooseJobs({ mine: "\n내가 적은 일", picked: "일 하나\n내가 적은 일\n일 셋이" }), ["일 하나", "내가 적은 일", "일 셋이"]);
+  assert.deepEqual(chooseJobs({ mine: "내가 적은 일", picked: "일 하나", auto: false }), ["내가 적은 일", "", ""]);
+  assert.deepEqual(jobLines('1. "메일 정리해 줘"\n- 카톡 정리해 줘\n\n비밀번호 abcd1234 넣어 줘\n넷째 일이야'), ["메일 정리해 줘", "카톡 정리해 줘", "비밀번호 (지움) 넣어 줘"]);
+});
+
+test("정리할 때 지금까지의 부탁을 주고, 고른 것을 받는다", async () => {
+  const seen = [];
+  let picked = "";
+  await tidyWiki({
+    wiki: createWiki({ folder: path.join(folder(), "wiki") }),
+    turns: [{ id: 1, at: Date.now(), user: "메일 정리해 줘", ai: "했어요" }],
+    requests: ["메일 정리해 줘", "오늘 온 메일 정리해 줘"],
+    onJobs: (jobs) => { picked = jobs; },
+    createConversation: scripted([{ calls: [{ id: "1", name: "set_frequent", args: { jobs: "오늘 온 메일 정리해 줘" } }] }, { text: "끝" }], seen),
+  });
+  assert.match(seen[0].sent[0], /지금까지의 부탁[\s\S]*- 오늘 온 메일 정리해 줘/);
+  assert.equal(picked, "오늘 온 메일 정리해 줘");
 });

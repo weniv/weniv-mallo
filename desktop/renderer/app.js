@@ -32,6 +32,20 @@ const fillSelect = (select, options, value) => {
   if (document.activeElement !== select) select.value = value;
 };
 
+/** 첫 화면에 올린 부탁 */
+const drawJobs = (jobs) => {
+  const list = $(".examples");
+  const key = JSON.stringify(jobs);
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  list.replaceChildren(...jobs.map((text) => {
+    const row = document.createElement("li");
+    const button = Object.assign(document.createElement("button"), { type: "button", textContent: text });
+    button.dataset.example = "";
+    row.append(button);
+    return row;
+  }));
+};
 const drawMessages = () => {
   const list = $("#messages");
   const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
@@ -198,6 +212,13 @@ const drawPhone = () => {
 
 const drawSettings = () => {
   $("#remember").checked = state.settings.remember;
+  $("#jobs-auto").checked = state.settings.jobsAuto && state.settings.remember;
+  $("#jobs-auto").disabled = !state.settings.remember;
+  const mine = state.settings.jobsMine.split("\n");
+  $$(".job").forEach((field, index) => {
+    if (document.activeElement !== field) field.value = mine[index] || "";
+    field.placeholder = mine[index] ? "" : state.jobs[index] || "자주 하는 부탁을 적으세요";
+  });
   setText("memoryCount", `지난 대화 ${state.memory.turns}개 · 위키 ${state.memory.pages}쪽`);
   setText("memoryMessage", state.memory.tidying ? "정리하고 있어요…" : state.memory.message);
   $("#wiki-tidy").disabled = state.memory.tidying;
@@ -305,6 +326,7 @@ const draw = () => {
   $$('[data-action="chatgpt-connect"]').forEach((button) => {
     button.lastChild.textContent = state.chatgpt.signing ? "브라우저에서 로그인해 주세요" : "ChatGPT로 계속하기";
   });
+  drawJobs(state.jobs.filter(Boolean));
   drawMessages();
   drawAsk();
   drawPlan(connected);
@@ -639,6 +661,8 @@ $("#close-past").addEventListener("click", () => openPast(false));
 $("#past-query").addEventListener("input", () => loadTalk());
 $("#past-more").addEventListener("click", () => loadTalk(true));
 $("#wiki-tidy").addEventListener("click", () => call("wiki-tidy"));
+$("#jobs-auto").addEventListener("change", (event) => call("settings", { jobsAuto: event.target.checked }));
+for (const field of $$(".job")) field.addEventListener("change", () => call("settings", { jobsMine: $$(".job").map((item) => item.value.trim()).join("\n") }));
 $("#remember").addEventListener("change", (event) => call("settings", { remember: event.target.checked }));
 for (const button of $$("[data-past]")) button.addEventListener("click", () => {
   pastKind = button.dataset.past;

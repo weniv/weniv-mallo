@@ -271,6 +271,20 @@ const small = (text, handler) => {
 };
 
 let drawn = "";
+/** 첫 화면에 올린 부탁 */
+const drawJobs = (jobs) => {
+  const list = $(".examples");
+  const key = JSON.stringify(jobs);
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  list.replaceChildren(...jobs.map((text) => {
+    const row = document.createElement("li");
+    const button = Object.assign(document.createElement("button"), { type: "button", textContent: text });
+    button.dataset.example = "";
+    row.append(button);
+    return row;
+  }));
+};
 const drawMessages = () => {
   const { own, view } = app;
   const list = $("#messages");
@@ -346,6 +360,7 @@ const draw = () => {
   const any = $("#messages").children.length > 0;
   show($("#messages"), any);
   show($("#empty"), !any);
+  if (Array.isArray(view?.jobs) && view.jobs.length) drawJobs(view.jobs.map(String));
   drawAsk(ask);
   const step = hearing?.sent ? "말을 글로 바꾸고 있어요" : view?.step || (busy ? "하고 있어요" : "");
   show($("#step"), !ask && !!step);

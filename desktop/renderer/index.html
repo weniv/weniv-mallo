@@ -52,9 +52,8 @@
         <h2>무엇을 해 드릴까요?</h2>
         <p class="hint"><kbd data-text="hotkey"></kbd> 키를 누르고 말하거나 아래에 적은 뒤, <kbd>Enter</kbd>를 누르세요.</p>
         <ul class="examples">
-          <li><button type="button" data-example>메일함에서 오늘 온 메일을 한글문서로 정리해 줘</button></li>
-          <li><button type="button" data-example>무선 마우스 가격을 비교해서 엑셀로 만들어 줘</button></li>
-          <li><button type="button" data-example>카톡 나와의 채팅에 '회의 자료 챙기기'라고 보내 줘</button></li>
+          <li><button type="button" data-example>메일함에 온 메일 중에 작성해야 할 문서들 작성해 줘</button></li>
+          <li><button type="button" data-example>카톡 나와의 채팅에 오늘 할 일 정리해 줘</button></li>
         </ul>
       </section>
       <ol id="messages" class="messages" aria-live="polite"></ol>
@@ -191,6 +190,17 @@
         <label class="row">지난 대화를 기억하기<input id="remember" type="checkbox" /></label>
         <p class="hint">부탁과 답을 이 컴퓨터에 두고, 부탁할 때 최근 50개와 위키를 지금 고른 AI가 함께 봐요. 일하며 읽은 화면은 남기지 않아요. 끄면 켜 둔 동안의 대화만 이어져요.</p>
         <p class="row"><span data-text="memoryCount"></span><button class="text-button" id="see-past" type="button">보기</button></p>
+      </section>
+
+      <section>
+        <h2>자주 하는 일</h2>
+        <label class="row">지난 대화를 보고 AI가 고르기<input id="jobs-auto" type="checkbox" /></label>
+        <p class="hint">첫 화면에 세 개까지 보여요. 직접 적은 자리는 그대로 두고, 비워 둔 자리는 AI가 두 번 이상 한 부탁에서 골라요.</p>
+        <div class="login-form">
+          <input class="job" type="text" maxlength="80" autocomplete="off" aria-label="자주 하는 일 1" />
+          <input class="job" type="text" maxlength="80" autocomplete="off" aria-label="자주 하는 일 2" />
+          <input class="job" type="text" maxlength="80" autocomplete="off" aria-label="자주 하는 일 3" />
+        </div>
       </section>
 
       <section>

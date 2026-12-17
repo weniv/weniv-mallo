@@ -90,6 +90,7 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
       begun = turns.length ? turns[turns.length - 1].id : 0;
     },
     after: (id) => turns.filter((turn) => turn.id > id && !turn.brief),
+    requests: () => turns.filter((turn) => !turn.brief).slice(-150).map((turn) => turn.user),
     count: () => turns.length,
     remove(id) {
       turns = turns.filter((turn) => turn.id !== id);
@@ -154,12 +155,28 @@ const createWiki = ({ folder }) => {
   };
 };
 
+/** 첫 화면에 올리는 부탁. 처음에는 이 둘을 보여 주고, 쓰다 보면 자주 하는 일로 바뀐다 */
+const SAMPLES = ["메일함에 온 메일 중에 작성해야 할 문서들 작성해 줘", "카톡 나와의 채팅에 오늘 할 일 정리해 줘"];
+const JOBS = 3;
+/** AI가 적어 준 글에서 부탁만 세 줄까지 꺼낸다 */
+const jobLines = (text) => [...new Set(scrub(text).split(/\r?\n/).map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").replace(/^["'“]|["'”]$/g, "").trim()).filter((line) => line.length >= 4 && line.length <= 80))].slice(0, JOBS);
+/**
+ * 세 자리에 올릴 부탁. 사용자가 적은 자리는 그대로, 빈 자리는 AI가 고른 것, 그것도 없으면 예시
+ * @param {{ mine: string, picked: string, auto: boolean }} options mine: 한 줄에 한 자리
+ */
+const chooseJobs = ({ mine = "", picked = "", auto = true }) => {
+  const own = Array.from({ length: JOBS }, (_, index) => (mine.split("\n")[index] || "").trim());
+  const rest = [...(auto ? jobLines(picked) : []), ...(auto || !own.some(Boolean) ? SAMPLES : [])].filter((text, index, all) => !own.includes(text) && all.indexOf(text) === index);
+  return own.map((text) => text || rest.shift() || "");
+};
+
 const page = { title: { type: "string", description: "쪽 이름 (짧은 낱말, 예: 거래처, 결과보고서 쓰는 법)" } };
 const object = (properties, required) => ({ type: "object", properties, required, additionalProperties: false });
 const TIDY_TOOLS = [
   { name: "read_page", description: "위키의 한 쪽을 읽는다.", parameters: object(page, ["title"]) },
   { name: "write_page", description: "한 쪽을 새로 쓰거나 통째로 고쳐 쓴다. 있는 쪽은 먼저 read_page로 읽고, 남길 글까지 모두 적는다.", parameters: object({ ...page, text: { type: "string", description: "마크다운. 첫 줄에 이 쪽이 무엇인지 한 문장" } }, ["title", "text"]) },
   { name: "remove_page", description: "다른 쪽에 합쳐 필요 없어진 쪽을 지운다.", parameters: object(page, ["title"]) },
+  { name: "set_frequent", description: "첫 화면에 올릴, 사용자가 자주 하는 부탁을 정한다. 앞의 목록을 통째로 바꾼다.", parameters: object({ jobs: { type: "string", description: "한 줄에 부탁 하나, 잦은 것부터 세 줄까지" } }, ["jobs"]) },
 ];
 const TIDY = `너는 weniv mallo(사용자의 컴퓨터 일을 대신 하는 비서)의 기억을 정리한다. 지난 대화를 읽고, 앞으로의 부탁을 더 잘 하는 데 쓸 내용만 위키에 적는다.
 적을 것: 자주 연락하는 사람과 거래처(어느 프로그램의 어느 대화방인지), 되풀이하는 일과 그 순서, 사용자가 좋아하거나 싫어한다고 말한 것(문서 모양, 말투, 파일 이름), 만든 파일과 그 자리, 잘 안 됐던 일과 된 방법.
@@ -170,11 +187,15 @@ const TIDY = `너는 weniv mallo(사용자의 컴퓨터 일을 대신 하는 비
 - 앞의 내용과 다르면 새것으로 고치고 날짜를 적는다 (예: 2026-12-18부터).
 - 한 쪽은 짧은 목록으로 1500자 안쪽.
 - 관련된 쪽이 있으면 글 안에서 [[쪽 이름]]으로 잇는다 (예: 하늘상사에는 [[결과보고서 쓰는 법]]대로 보낸다). 실제로 관련이 있을 때만 잇는다.
-- 적을 것이 없으면 아무 도구도 부르지 않는다.
+- 위키에 적을 것이 없으면 적지 않는다.
+자주 하는 부탁: 맨 끝에 있는 '지금까지의 부탁'에서 같은 종류가 두 번 이상 나온 일을 골라 set_frequent로 적는다.
+- 잦은 것부터 세 개까지. 두 번 이상 나온 것이 없으면 부르지 않는다.
+- 눌러서 다시 쓸 수 있는 한 문장으로 적는다 (예: 하늘상사 카톡에 온 부탁 정리해 줘). 40자 안쪽이고, 그때만 맞는 날짜·숫자는 뺀다.
+- 사용자가 실제로 한 부탁만 적고 새로 지어내지 않는다.
 끝나면 무엇을 적었는지 한 문장으로 말한다.`;
 
 /** 대화를 읽고 위키를 고친다. 컴퓨터를 움직이는 도구는 주지 않는다 */
-const tidyWiki = async ({ wiki, turns, createConversation, signal, maxSteps = 24 }) => {
+const tidyWiki = async ({ wiki, turns, requests = [], onJobs = () => {}, createConversation, signal, maxSteps = 24 }) => {
   const conversation = createConversation({ system: TIDY, tools: TIDY_TOOLS });
   const seen = new Set();
   const wrote = new Set();
@@ -197,9 +218,15 @@ const tidyWiki = async ({ wiki, turns, createConversation, signal, maxSteps = 24
       wrote.add(title);
       return "지웠어요.";
     },
+    set_frequent: ({ jobs }) => {
+      const lines = jobLines(jobs);
+      if (!lines.length) throw new Error("한 줄에 하나씩 적으세요.");
+      onJobs(lines.join("\n"));
+      return "정했어요.";
+    },
   };
   const talk = turns.map(({ at, user, ai, files = [] }) => `[${stamp(at)}]\n사용자: ${clip(user, 1000)}\nmallo의 답: ${clip(ai, 1200)}${files.length ? `\n만든 파일: ${files.join(", ")}` : ""}`).join("\n\n");
-  conversation.addUser(`지금 위키의 목차:\n${wiki.index() || "(아직 없음)"}\n\n지난 대화:\n${talk}`);
+  conversation.addUser(`지금 위키의 목차:\n${wiki.index() || "(아직 없음)"}\n\n지난 대화:\n${talk}\n\n지금까지의 부탁 (오래된 것부터):\n${requests.map((text) => `- ${clip(text.replace(/\s+/g, " "), 80)}`).join("\n")}`);
   for (let step = 0; step < maxSteps; step += 1) {
     const answer = await conversation.next({ signal });
     if (signal?.aborted) throw Object.assign(new Error("멈췄어요."), { code: "STOPPED" });
@@ -219,4 +246,4 @@ const tidyWiki = async ({ wiki, turns, createConversation, signal, maxSteps = 24
   return [...wrote];
 };
 
-module.exports = { createHistory, createWiki, tidyWiki, scrub, stamp, RECENT, TIDY_EVERY };
+module.exports = { createHistory, createWiki, tidyWiki, chooseJobs, jobLines, scrub, stamp, SAMPLES, RECENT, TIDY_EVERY };

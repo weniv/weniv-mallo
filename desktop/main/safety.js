@@ -30,7 +30,7 @@ const BROWSERS = new Set(["chrome", "msedge", "whale", "firefox", "brave", "oper
 const SEND = /((?<!내)보내기|전송|발송|게시|올리기|제출|발행|답장|댓글|공유|상신|신청하기|예약하기)|\b(send|post|publish|submit|share|reply|tweet|comment)\b/i;
 const DELETE = /(삭제|지우기|휴지통|비우기|제거|초기화|포맷|덮어쓰기|저장\s*안\s*함|저장하지\s*않|나가기|탈퇴|차단|폐기)|\b(delete|remove|erase|discard|empty|reset|format|uninstall|overwrite|don['’]t save|leave|block|unsubscribe)\b/i;
 const PAY = /(결제|구매|주문|송금|이체|충전|구독|후원|입찰|환불|바로\s*사기)|\b(pay|buy|order|checkout|purchase|subscribe|transfer|donate|bid|refund)\b/i;
-const GRANT = /(허용|동의|승인|로그인|로그아웃|권한|설치|연결하기|인증)|\b(allow|accept|agree|approve|authorize|grant|install|sign\s*in|log\s*in|log\s*out|sign\s*out)\b/i;
+const GRANT = /(허용|허락|동의|승인|로그인|로그아웃|권한|설치|연결하기|인증)|\b(allow|accept|agree|approve|authorize|grant|install|sign\s*in|log\s*in|log\s*out|sign\s*out)\b/i;
 const SECRET = /(비밀번호|암호|인증\s*번호|인증\s*코드|보안\s*코드|보안\s*카드|카드\s*번호|주민\s*(등록)?\s*번호|계좌\s*비밀)|\b(password|passcode|passphrase|pin|otp|cvc|cvv|security code|verification code|card number|one[- ]time)\b/i;
 /** 터미널이 들어 있는 코드 편집기. 초점이 터미널에 있는지 알 수 없다 */
 const IDE = /^(code|code - insiders|vscodium|cursor|windsurf|antigravity|kiro|trae|zed|devenv|studio64|rider64|idea64|pycharm64|webstorm64|phpstorm64|clion64|goland64|rubymine64|datagrip64|rustrover64|eclipse|spyder|jupyterlab|herdr|warp)$/;

@@ -14,6 +14,9 @@ const ASK = {
   login: ["저장해 둔 계정으로 로그인할까요?", "로그인하기"],
   open: ["열어도 될까요?", "열기"],
   change: ["이대로 바꿀까요?", "바꾸기"],
+  save: ["원래 파일에 저장할까요?", "저장하기"],
+  see: ["화면 그림을 AI에게 보일까요?", "보이기"],
+  install: ["앱을 설치할까요?", "설치하기"],
   unknown: ["눌러도 될까요?", "누르기"],
 };
 const HOTKEY_NAME = (value) => value.replace("Control", "Ctrl").replace(/\+/g, " + ").replace("Space", "스페이스");
@@ -136,8 +139,29 @@ const drawLogins = () => {
   );
 };
 
+const drawFamily = () => {
+  const list = $("#family");
+  const key = JSON.stringify([state.family, state.busy]);
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  list.replaceChildren(
+    ...state.family.map(({ name, what, installed, size }) => {
+      const row = Object.assign(document.createElement("li"), { className: "row" });
+      const label = document.createElement("span");
+      label.append(name, " ", Object.assign(document.createElement("span"), { className: "hint", textContent: what }));
+      const button = Object.assign(document.createElement("button"), { type: "button", className: "button small", disabled: installed || state.busy, textContent: installed ? "설치됨" : `설치 (${Math.max(1, Math.round(size / 1048576))}MB)` });
+      button.setAttribute("aria-label", installed ? `${name} 설치됨` : `${name} 설치하기`);
+      button.addEventListener("click", () => call("family-install", name));
+      row.append(label, button);
+      return row;
+    }),
+  );
+};
+
 const drawSettings = () => {
   drawLogins();
+  drawFamily();
+  setText("familyStep", state.familyStep);
   setText("loginError", state.loginError);
   const { settings, chatgpt, claude, apps } = state;
   $$("[data-ai]").forEach((button) => button.setAttribute("aria-checked", String(button.dataset.ai === settings.ai)));

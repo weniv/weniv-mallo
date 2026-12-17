@@ -2,7 +2,7 @@
 //
 //   말 → 귀(stt, 이 컴퓨터) → AI(사용자의 ChatGPT·Claude) → 안전 검사(safety) → 손(native/hand) → 화면 다시 읽기
 //
-// 서버가 없다. 밖으로 나가는 곳은 사용자가 고른 AI뿐이고(net.js), 설정·열쇠·기록은 이 컴퓨터에만 둔다(store.js).
+// 서버가 없다. 밖으로 보내는 곳은 사용자가 고른 AI뿐이고(net.js), 설정·열쇠·기록은 이 컴퓨터에만 둔다(store.js).
 const path = require("node:path");
 const fs = require("node:fs");
 const { app, BrowserWindow, Menu, Tray, clipboard, globalShortcut, ipcMain, nativeImage, safeStorage, screen, session, shell } = require("electron");
@@ -14,6 +14,7 @@ for (const name of ["disable-background-networking", "disable-component-update",
 app.commandLine.appendSwitch("disable-features", "OptimizationHints,MediaRouter,DnsOverHttps,AutofillServerCommunication,CertificateTransparencyComponentUpdater");
 
 const { createAgent } = require("./agent");
+const { createApps } = require("./apps");
 const { startBridge } = require("./bridge");
 const { createChatGPT, USAGE_URL } = require("./ai/chatgpt");
 const { createChatGPTAuth } = require("./ai/chatgptAuth");
@@ -71,6 +72,19 @@ function start() {
       appDir: app.isPackaged ? undefined : ROOT,
     });
 
+  // ── 위니브 앱 (한글문서·엑셀·PDF·영상 편집) ──
+  const family = createApps({
+    download: net.download,
+    programs: path.join(process.env.LOCALAPPDATA || path.join(app.getPath("home"), "AppData/Local"), "Programs"),
+    roaming: app.getPath("appData"),
+    temp: path.join(USER_DATA, "downloads"),
+    places: { 문서: app.getPath("documents"), "바탕 화면": app.getPath("desktop"), 다운로드: app.getPath("downloads"), 동영상: app.getPath("videos") },
+    home: path.join(app.getPath("documents"), "weniv mallo"),
+    ask: (question) => ask(question),
+    onStep: (text) => setStep(text),
+    log: (entry) => log.add(entry),
+  });
+
   // ── 화면에 보이는 것 ──
   const state = {
     version: app.getVersion(),
@@ -84,6 +98,8 @@ function start() {
     chatgpt: { connected: false, email: "", planEnabled: false, signing: false, models: [], error: "" },
     claude: { connected: false, models: CLAUDE_MODELS, error: "" },
     apps: { desktopInstalled: false, desktop: false, codeInstalled: false, code: false, message: "" },
+    family: family.list(),
+    familyStep: "",
     logins: logins.list(),
     loginError: "",
     hotkeys: HOTKEYS,
@@ -124,6 +140,7 @@ function start() {
       codeInstalled: !!claudeCode.findClaude(),
       code: claudeCode.isConnected(),
     });
+    state.family = family.list();
   };
   const loadModels = async () => {
     if (!state.chatgpt.connected) return;
@@ -182,7 +199,7 @@ function start() {
     if (panel && !panel.isDestroyed()) panel.setIgnoreMouseEvents(active);
   };
   const ownPids = () => [process.pid, hand.pid(), ...app.getAppMetrics().map((item) => item.pid)].filter(Boolean);
-  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), hints: hints(), logins, ask, ownPids, waitUntilFree, onFront, onStep: setStep, log: log.add });
+  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), hints: hints(), logins, apps: family, ask, ownPids, waitUntilFree, onFront, onStep: setStep, log: log.add });
 
   const createConversation = (options) => {
     if (settings.get("ai") === "claude") return claude.createConversation({ ...options, model: () => settings.get("claudeModel") });
@@ -549,6 +566,29 @@ function start() {
     refreshApps();
     push();
   });
+  on("family-install", async (name) => {
+    if (state.busy || !family.list().some((item) => item.name === name)) return;
+    state.busy = true;
+    stopper = new AbortController();
+    state.familyStep = `${name} 설치를 시작해요`;
+    push();
+    const timer = setInterval(() => {
+      state.familyStep = state.step;
+      push();
+    }, 300);
+    try {
+      await family.install(name, stopper.signal);
+      state.familyStep = `${name} 앱을 설치했어요.`;
+    } catch (error) {
+      state.familyStep = error.code === "STOPPED" || stopper.signal.aborted ? "멈췄어요." : error.message;
+    } finally {
+      clearInterval(timer);
+      stopper = null;
+      state.busy = false;
+      refreshApps();
+      setStep("");
+    }
+  });
   on("refresh-apps", () => {
     refreshApps();
     push();
@@ -576,6 +616,7 @@ function start() {
   app.on("will-quit", () => {
     globalShortcut.unregisterAll();
     bridge.stop();
+    family.close();
     hand.stop();
     stt.close();
     // 남은 소리 파일이 없게 한다

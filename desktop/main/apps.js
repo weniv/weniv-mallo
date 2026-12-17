@@ -1,0 +1,278 @@
+// 위니브 앱(한글문서·엑셀·PDF·영상 편집 등)을 불러 쓴다. 화면을 누르는 대신 앱이 스스로 여는 연결(MCP, 이 컴퓨터 안의 표준 입출력)로 시킨다.
+//
+// 앱은 mallo에 들어 있지 않다. 필요할 때 사용자에게 묻고 공식 설치 파일을 받아, 여기 적힌 지문(sha256)과 같을 때만 설치한다.
+// 고치기는 앱 화면에서 바로 보이고 Ctrl+Z로 되돌릴 수 있어 묻지 않는다. 되돌릴 수 없는 일(원래 파일에 덮어쓰기)과 화면 찍기는 먼저 묻는다.
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { spawn: spawnProcess } = require("node:child_process");
+const { onLines } = require("./lines");
+const { checkUrl } = require("./safety");
+const INSTALLERS = require("./installers.json");
+
+const APPS = {
+  wedocs: { what: "한글(HWPX·HWP)·Word 문서", folder: "wenote-kodocs", live: ["delete_blocks", "delete_table_rows", "delete_picture"], saves: ["save_document"] },
+  wesheet: { what: "엑셀(xlsx)·CSV 표", folder: "wenote-sheet", live: ["clear_range", "delete_rows", "delete_columns", "delete_sheet", "edit_object"], saves: ["save_workbook"] },
+  wepdf: { what: "PDF 합치기·나누기·고치기", folder: "wenote-pdf", live: [], saves: [] },
+  wecut: { what: "영상 컷 편집·자막", folder: "wenote-video", live: ["cut", "remove_silence", "remove_stills", "delete_subtitles", "remove_overlays"], saves: ["save_project"] },
+  wenote: { what: "마크다운 노트", folder: "wenote", live: [], saves: ["write_note"], links: true },
+  wepick: { what: "화면 캡처와 표시", folder: "wepick", native: true, live: [], saves: [], sees: ["capture", "get_capture"] },
+  weplay: { what: "동영상 재생", folder: "weplay", native: true, live: [], saves: [] },
+  wezoom: { what: "화면 확대·그리기", folder: "wezoom", native: true, live: ["clear", "end"], saves: [], sees: ["snapshot"] },
+};
+const NAMES = Object.keys(APPS);
+const START_TIMEOUT = 20_000;
+const CALL_TIMEOUT = 15 * 60_000;
+
+const stopped = () => Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
+const clip = (text, size) => (text.length > size ? `${text.slice(0, size)}…` : text);
+
+/** 값 설명(JSON Schema)을 짧은 글로 줄인다. 그대로 보내면 AI가 읽을 글이 두 배가 된다 */
+const typeOf = (schema, depth = 0) => {
+  if (!schema || typeof schema !== "object") return "값";
+  if (schema.enum) return schema.enum.map((item) => JSON.stringify(item)).join("|");
+  const many = schema.anyOf || schema.oneOf;
+  if (many) return [...new Set(many.map((item) => typeOf(item, depth + 1)))].join("|");
+  if (schema.type === "array") return `[${typeOf(schema.items, depth + 1)}]`;
+  if (schema.type === "object" && schema.properties && depth < 5) return `{${fieldsOf(schema, depth + 1)}}`;
+  return Array.isArray(schema.type) ? schema.type.join("|") : schema.type || "값";
+};
+const fieldsOf = (schema, depth = 0) =>
+  Object.entries(schema?.properties || {}).map(([name, item]) => `${name}${(schema.required || []).includes(name) ? "" : "?"}: ${typeOf(item, depth)}${item.description ? ` (${item.description})` : ""}`).join(depth ? ", " : "\n  ");
+const guideOf = (name, { instructions = "", tools }) =>
+  `${name}: ${APPS[name].what}\n\n[쓰는 법]\n${instructions || "특별한 것 없음"}\n\n[도구] use_app의 tool과 args로 부른다. ?가 붙은 값은 없어도 된다.\n${tools.map((tool) => `- ${tool.name}: ${tool.description || ""}${Object.keys(tool.inputSchema?.properties || {}).length ? `\n  ${fieldsOf(tool.inputSchema)}` : ""}`).join("\n")}`;
+
+/** 도구에 준 값 속의 글을 모두 (이름과 함께) */
+const strings = (value, key = "") => {
+  if (typeof value === "string") return [[key, value]];
+  if (Array.isArray(value)) return value.flatMap((item) => strings(item, key));
+  if (value && typeof value === "object") return Object.entries(value).flatMap(([name, item]) => strings(item, name));
+  return [];
+};
+const PATH_NAME = /(path|folder|file|output|save_as|dir)s?$/i;
+
+/**
+ * 도구 부르기를 판정한다. 화면을 다루는 쪽의 safety.js와 같은 셋(allow·confirm·deny)이다.
+ * @param {string} name 앱 이름
+ * @param {{ name: string, annotations?: object }} tool 앱이 알려 준 도구
+ */
+const judgeApp = (name, tool, args = {}, { exists = fs.existsSync } = {}) => {
+  const app = APPS[name];
+  const texts = strings(args);
+  // 다른 컴퓨터의 자리(\\서버)나 인터넷 주소를 파일 자리로 주면 이 컴퓨터 밖으로 나간다
+  for (const [key, value] of texts) if (PATH_NAME.test(key) && (/^\s*([\\/]{2}|[a-z][a-z0-9+.-]+:)/i.test(value) && !/^tab:\d+$/i.test(value.trim()))) return { verdict: "deny", reason: `이 컴퓨터 안의 파일만 쓸 수 있어요: ${clip(value, 80)}` };
+  // 문서에 든 그림 주소는 열기만 해도 요청이 나간다
+  if (app.links) {
+    for (const [, value] of texts) {
+      for (const [address] of value.matchAll(/https?:\/\/[^\s"'<>)\]]+/gi)) if (checkUrl(address).verdict !== "allow") return { verdict: "confirm", kind: "change", reason: "글에 긴 인터넷 주소가 들어 있어요. 화면의 정보가 함께 나갈 수 있어요.", rows: [{ name: "주소", value: clip(address, 400) }] };
+    }
+  }
+  if (app.sees?.includes(tool.name)) return { verdict: "confirm", kind: "see", reason: "그림이 쓰고 있는 AI로 가요. 보이면 안 되는 것이 없는지 확인해 주세요." };
+  const target = args.path || args.project || "";
+  if (app.saves.includes(tool.name)) {
+    if (args.save_as) return { verdict: "allow" };
+    // 새 파일을 만드는 것은 묻지 않는다
+    if (name === "wenote" && path.isAbsolute(String(target)) && !exists(target)) return { verdict: "allow" };
+    return { verdict: "confirm", kind: "save", reason: "원래 파일에 덮어써요. 저장한 뒤에는 앞의 내용으로 되돌리기 어려워요." };
+  }
+  if (tool.annotations?.destructiveHint && !tool.annotations.readOnlyHint && !app.live.includes(tool.name)) return { verdict: "confirm", kind: "change", reason: "되돌리기 어려울 수 있는 일이에요." };
+  return { verdict: "allow" };
+};
+
+/** 켜 둔 앱 연결 하나 (JSON-RPC, 한 줄에 하나) */
+const connect = ({ file, args, env, spawn }) => {
+  const child = spawn(file, args, { env, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+  const waiting = new Map();
+  let next = 1;
+  let closed = false;
+  const close = (error = new Error("앱과의 연결이 끊겼어요.")) => {
+    closed = true;
+    for (const { reject } of waiting.values()) reject(error);
+    waiting.clear();
+  };
+  child.on("error", close);
+  child.on("exit", () => close());
+  child.stdin.on("error", () => {});
+  onLines(child.stdout, (line) => {
+    let message;
+    try { message = JSON.parse(line); } catch { return; }
+    const entry = waiting.get(message.id);
+    if (!entry) return;
+    waiting.delete(message.id);
+    if (message.error) entry.reject(new Error(message.error.message || "앱이 하지 못했어요."));
+    else entry.resolve(message.result);
+  });
+  const request = (method, params, { timeout, signal } = {}) =>
+    new Promise((resolve, reject) => {
+      if (closed) return reject(new Error("앱과의 연결이 끊겼어요."));
+      const id = (next += 1);
+      const timer = setTimeout(() => finish(reject)(new Error("앱이 너무 오래 답하지 않아요.")), timeout);
+      const abort = () => finish(reject)(stopped());
+      const finish = (action) => (value) => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+        waiting.delete(id);
+        action(value);
+      };
+      waiting.set(id, { resolve: finish(resolve), reject: finish(reject) });
+      signal?.addEventListener("abort", abort, { once: true });
+      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+    });
+  return {
+    request,
+    notify: (method) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method })}\n`),
+    alive: () => !closed,
+    kill: () => {
+      close();
+      child.kill();
+    },
+  };
+};
+
+/**
+ * @param {{ download: Function, programs: string, roaming: string, temp: string, places?: object, ask: Function, onStep?: Function, log?: Function, installers?: object, spawn?: Function }} options
+ *   programs 앱이 설치되는 폴더, roaming 앱 설정이 있는 폴더, temp 받은 파일을 잠깐 두는 폴더, places 사용자의 문서·바탕 화면 폴더, home 새 파일을 두는 폴더
+ */
+const createApps = ({ download, programs, roaming, temp, places = {}, home, ask, onStep = () => {}, log = () => {}, installers = INSTALLERS, spawn = spawnProcess, startTimeout = START_TIMEOUT }) => {
+  const open = new Map();
+  const exeOf = (name) => path.join(programs, APPS[name].folder, `${name}.exe`);
+  const installed = (name) => fs.existsSync(exeOf(name));
+  const list = () => NAMES.map((name) => ({ name, what: APPS[name].what, installed: installed(name), size: installers[name]?.size || 0 }));
+
+  const start = async (name, signal) => {
+    const now = open.get(name);
+    if (now?.link.alive()) return now;
+    const exe = exeOf(name);
+    const env = { ...process.env };
+    let args = ["--mcp"];
+    if (APPS[name].native) delete env.ELECTRON_RUN_AS_NODE;
+    else {
+      env.ELECTRON_RUN_AS_NODE = "1";
+      args = [path.join(path.dirname(exe), "resources/app.asar.unpacked/desktop/mcp/server.cjs"), "--user-data", path.join(roaming, name)];
+    }
+    const link = connect({ file: exe, args, env, spawn });
+    try {
+      const hello = await link.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "weniv-mallo", version: require("../../package.json").version } }, { timeout: startTimeout, signal });
+      link.notify("notifications/initialized");
+      const { tools } = await link.request("tools/list", {}, { timeout: startTimeout, signal });
+      const entry = { link, tools, instructions: hello.instructions };
+      open.set(name, entry);
+      return entry;
+    } catch (error) {
+      link.kill();
+      throw error.code === "STOPPED" ? error : Object.assign(new Error(`${name} 앱에 연결하지 못했어요.`), { code: "OLD" });
+    }
+  };
+
+  /** 공식 설치 파일을 받아 설치한다. 묻는 것은 부르는 쪽이 한다 */
+  const install = async (name, signal) => {
+    const item = installers[name];
+    if (!item) throw new Error(`${name} 설치 파일을 몰라요.`);
+    open.get(name)?.link.kill();
+    open.delete(name);
+    fs.mkdirSync(temp, { recursive: true });
+    const file = path.join(temp, path.basename(item.url));
+    try {
+      const hash = crypto.createHash("sha256");
+      const out = fs.openSync(file, "w");
+      let size = 0;
+      try {
+        for await (const chunk of await download(item.url, { signal })) {
+          if (signal?.aborted) throw stopped();
+          size += chunk.length;
+          if (size > item.size) break;
+          hash.update(chunk);
+          fs.writeSync(out, chunk);
+          onStep(`${name} 설치 파일을 받고 있어요 (${Math.floor((size / item.size) * 100)}%)`);
+        }
+      } finally {
+        fs.closeSync(out);
+      }
+      if (size !== item.size || hash.digest("hex") !== item.sha256) throw new Error("받은 설치 파일이 위니브가 올린 것과 달라서 설치하지 않았어요.");
+      onStep(APPS[name].native ? `${name} 설치 창에서 설치를 눌러 주세요` : `${name} 앱을 설치하고 있어요`);
+      const code = await new Promise((resolve, reject) => {
+        const child = spawn(file, APPS[name].native ? [] : ["/S"], { stdio: "ignore" });
+        const timer = setTimeout(() => reject(new Error("설치가 너무 오래 걸려요.")), 5 * 60_000);
+        child.on("error", (error) => { clearTimeout(timer); reject(error); });
+        child.on("exit", (value) => { clearTimeout(timer); resolve(value); });
+      });
+      // 다른 AI 앱이 이 앱을 쓰고 있으면 파일이 잠겨 설치 프로그램이 2로 끝난다 (2026-12-17 확인). 옛 판이 남아 있어도 성공이 아니다
+      if (code !== 0 || !installed(name)) throw new Error(`${name} 앱을 설치하지 못했어요 (${code}). 이 앱과, 이 앱을 연결해 둔 다른 AI 앱(Claude·ChatGPT 등)을 끄고 다시 해 주세요.`);
+      log({ type: "install", app: name });
+    } finally {
+      fs.rmSync(file, { force: true });
+    }
+  };
+
+  const refused = { refused: true, text: "사용자가 거절했어요. 같은 일을 다른 방법으로 다시 하지 말고, 거절했다고 짧게 말하고 끝내세요." };
+  const offer = async (name, signal, old) => {
+    const item = installers[name];
+    const answer = await ask({
+      kind: "install",
+      reason: old ? "설치된 판이 오래돼 연결되지 않아요. 새 판을 위에 설치하고 이어서 할게요." : "이 일을 하는 위니브 앱이 아직 없어요. 무료 오픈소스 앱이고, 설치한 뒤 이어서 할게요.",
+      rows: [{ name: "앱", value: `${name} · ${APPS[name].what}` }, { name: "크기", value: `약 ${Math.max(1, Math.round(item.size / 1048576))}MB` }, { name: "받는 곳", value: "github.com/weniv/wenote-releases" }],
+    });
+    if (signal?.aborted) throw stopped();
+    if (!answer) return false;
+    await install(name, signal);
+    return true;
+  };
+  /** 앱을 켠다. 없거나 너무 옛 판이면 묻고 설치한다 */
+  const ready = async (name, signal) => {
+    if (!installed(name) && !(await offer(name, signal, false))) return null;
+    onStep(`${name} 앱을 준비하고 있어요`);
+    try {
+      return await start(name, signal);
+    } catch (error) {
+      if (error.code !== "OLD") throw error;
+      return (await offer(name, signal, true)) ? start(name, signal) : null;
+    }
+  };
+
+  const tools = {
+    async app_tools({ app }, signal) {
+      const entry = await ready(app, signal);
+      if (!entry) return refused;
+      const where = Object.entries(places).map(([name, folder]) => `${name}: ${folder}`).join("\n");
+      fs.mkdirSync(home, { recursive: true });
+      return { text: `${guideOf(app, entry)}\n\n[이 컴퓨터의 폴더]\n${where}\n새 파일은 부탁에 자리가 없으면 ${home} 에 만든다. path에는 늘 C:\\부터 시작하는 전체 경로를 준다. 앱이 볼 수 없는 폴더라고 하면 그 파일이 든 폴더만 request_folder_access로 허락을 받고, 허락하면 하던 일을 이어서 한다.` };
+    },
+    async use_app({ app, tool: toolName, args = {} }, signal) {
+      const entry = await ready(app, signal);
+      if (!entry) return refused;
+      const tool = entry.tools.find((item) => item.name === toolName);
+      if (!tool) return { text: `${app}에 없는 도구예요: ${toolName}. app_tools로 먼저 확인하세요.`, error: true };
+      const verdict = judgeApp(app, tool, args);
+      if (verdict.verdict === "deny") return { text: verdict.reason, error: true };
+      if (verdict.verdict === "confirm") {
+        const target = args.path || args.project;
+        const answer = await ask({ kind: verdict.kind, reason: verdict.reason, rows: [{ name: "앱", value: app }, { name: "할 일", value: tool.title || tool.annotations?.title || clip((tool.description || toolName).split(/[.。]\s/)[0], 80) }, ...(target ? [{ name: "파일", value: String(target) }] : []), ...(verdict.rows || [])] });
+        if (signal?.aborted) throw stopped();
+        if (!answer) return refused;
+      }
+      onStep(/^request_/.test(toolName) ? `${app} 창에서 폴더를 허락해 주세요` : `${app} 앱에서 일하고 있어요`);
+      const result = await entry.link.request("tools/call", { name: toolName, arguments: args }, { timeout: CALL_TIMEOUT, signal });
+      log({ type: "app", app, tool: toolName, ok: !result.isError });
+      const content = result.content || [];
+      const pictures = content.filter((item) => item.type === "image");
+      const words = content.filter((item) => item.type === "text").map((item) => item.text).join("\n");
+      return {
+        text: `${words || (pictures.length ? "그림을 받았어요." : "했어요.")}${pictures.length > 1 ? `\n(그림 ${pictures.length}장 중 첫 장만 보여요. 한 장씩 부르세요.)` : ""}`,
+        image: pictures[0] ? { data: pictures[0].data, mime: pictures[0].mimeType } : null,
+        error: !!result.isError,
+      };
+    },
+  };
+
+  return {
+    tools,
+    list,
+    install,
+    close() {
+      for (const { link } of open.values()) link.kill();
+      open.clear();
+    },
+  };
+};
+
+module.exports = { createApps, judgeApp, guideOf, APPS, NAMES };

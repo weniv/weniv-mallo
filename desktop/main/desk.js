@@ -90,7 +90,7 @@ const selectedNames = (snap) => {
   return files.length ? files : chosen(/^treeitem$/i);
 };
 
-const createDesk = ({ hand, hints = [], logins = null, ask, readClipboard = () => "", ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, log = () => {}, settleMs = 450 }) => {
+const createDesk = ({ hand, hints = [], logins = null, apps = null, ask, readClipboard = () => "", ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, log = () => {}, settleMs = 450 }) => {
   const windows = new Map();
   const snaps = new Map();
   /** AI가 마지막으로 본 창 전체 글 (찾기로 거른 것은 빼고). 무엇이 바뀌었는지 견줄 때 쓴다 */
@@ -641,6 +641,14 @@ const createDesk = ({ hand, hints = [], logins = null, ask, readClipboard = () =
       await sleep(Math.min(Math.max(Number(args.seconds) || 1, 0.5), 15) * 1000);
       alive();
       return { text: "기다렸어요. look으로 확인하세요." };
+    },
+
+    async app_tools(args) {
+      return apps ? apps.tools.app_tools(args, signal) : { text: "지금은 앱을 부를 수 없어요.", error: true };
+    },
+
+    async use_app(args) {
+      return apps ? apps.tools.use_app(args, signal) : { text: "지금은 앱을 부를 수 없어요.", error: true };
     },
   };
 

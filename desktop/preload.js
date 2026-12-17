@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 const CALLS = [
   "ready", "run", "stop", "answer", "hide", "quit", "copy", "open-link", "new-chat", "listen", "listening", "voice", "voice-live", "settings", "auto-start",
-  "chatgpt-connect", "chatgpt-cancel", "chatgpt-disconnect", "welcome-done", "claude-key", "claude-app", "login-add", "login-remove", "refresh-apps", "traffic", "open-logs", "clear-logs", "open-hints",
+  "chatgpt-connect", "chatgpt-cancel", "chatgpt-disconnect", "welcome-done", "claude-key", "claude-app", "login-add", "login-remove", "refresh-apps", "family-install", "traffic", "open-logs", "clear-logs", "open-hints",
 ];
 const EVENTS = ["state", "listen-start", "listen-stop", "speak"];
 

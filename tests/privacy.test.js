@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { createFetch, HOSTS } = require("../desktop/main/net");
+const { createFetch, download, HOSTS } = require("../desktop/main/net");
 
 const ROOT = path.join(__dirname, "..");
 const files = (folder) =>
@@ -38,6 +38,27 @@ test("다른 주소로 넘겨주면 따라가지 않는다", async () => {
     return { status: 200 };
   })("https://api.anthropic.com/v1/models", { redirect: "follow" });
   assert.equal(init.redirect, "error");
+});
+
+test("설치 파일은 위니브의 공개 저장소에서만, 아무것도 보내지 않고 받는다", async () => {
+  const good = "https://github.com/weniv/wenote-releases/releases/download/wedocs-v1.7.2/a.exe";
+  const sent = [];
+  const impl = async (url, init) => {
+    sent.push([url, init]);
+    if (url === good) return { status: 302, headers: new Headers({ location: "https://release-assets.githubusercontent.com/x" }) };
+    return { status: 200, headers: new Headers(), body: "파일" };
+  };
+  assert.equal(await download(good, {}, impl), "파일");
+  for (const [, init] of sent) {
+    assert.equal(init.method, "GET");
+    assert.equal(init.body, undefined);
+    assert.equal(init.headers, undefined);
+    assert.equal(init.redirect, "manual");
+  }
+  sent.length = 0;
+  for (const url of ["https://github.com/other/repo/releases/download/a.exe", "http://github.com/weniv/wenote-releases/releases/download/a.exe", "https://github.com/weniv/wenote-releases/releases/download/../../../../other/a.exe", "https://example.com/a.exe"]) await assert.rejects(() => download(url, {}, impl), /주소가 아니에요/, url);
+  assert.equal(sent.length, 0);
+  await assert.rejects(() => download(good, {}, async () => ({ status: 302, headers: new Headers({ location: "https://evil.example/a.exe" }) })), /허락하지 않은 주소/);
 });
 
 test("net.js 밖에서는 인터넷 기능을 쓰지 않는다", () => {

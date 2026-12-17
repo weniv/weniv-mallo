@@ -31,7 +31,7 @@ test("보내기·지우기·결제·허락 단추는 묻는다", () => {
     send: ["전송", "보내기", "게시", "올리기", "댓글 등록하기 공유", "Send", "Post", "Submit", "답장"],
     delete: ["삭제", "휴지통 비우기", "저장 안 함", "저장하지 않음(N)", "채팅방 나가기", "Delete", "Don't save", "차단"],
     pay: ["결제하기", "구매", "주문하기", "송금", "Buy now", "Checkout", "구독"],
-    grant: ["허용", "동의하고 계속", "로그인", "로그아웃", "설치", "Allow", "Sign in"],
+    grant: ["허용", "허락", "동의하고 계속", "로그인", "로그아웃", "설치", "Allow", "Sign in"],
   };
   for (const [want, labels] of Object.entries(cases)) {
     for (const label of labels) {

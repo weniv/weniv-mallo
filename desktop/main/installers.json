@@ -1,0 +1,50 @@
+{
+  "wedocs": {
+    "version": "1.7.3",
+    "url": "https://github.com/weniv/wenote-releases/releases/download/wedocs-v1.7.3/wedocs-1.7.3-windows-x64-setup.exe",
+    "size": 160108056,
+    "sha256": "6376717c3f504ecd984b07f9528466ce27857ec2020795dd3910c6683735de2f"
+  },
+  "wesheet": {
+    "version": "0.8.1",
+    "url": "https://github.com/weniv/wenote-releases/releases/download/wesheet-v0.8.1/wesheet-0.8.1-windows-x64-setup.exe",
+    "size": 112971184,
+    "sha256": "6ba13c4fa5a1af00d9154141004a14f88641f5e8c7114be9afa8b36a62c305d7"
+  },
+  "wepdf": {
+    "version": "0.9.1",
+    "url": "https://github.com/weniv/wenote-releases/releases/download/wepdf-v0.9.1/wepdf-0.9.1-windows-x64-setup.exe",
+    "size": 135566944,
+    "sha256": "493c01e0e4f80cb40ac5cf2717cff6e6f0d9312a22bac4b050831530f42d5c00"
+  },
+  "wecut": {
+    "version": "0.9.2",
+    "url": "https://github.com/weniv/wenote-releases/releases/download/wecut-v0.9.2/wecut-0.9.2-windows-x64-setup.exe",
+    "size": 145170440,
+    "sha256": "cc45d4c4e3cc45c548df91cde5576c2455b14d6a506af002ec24b320089a82fc"
+  },
+  "wenote": {
+    "version": "0.11.2",
+    "url": "https://github.com/weniv/wenote-releases/releases/download/wenote-v0.11.2/wenote-0.11.2-windows-x64-setup.exe",
+    "size": 131089784,
+    "sha256": "8159d77874f340248917792e88854bd90231d70a6f5fa0f3f54510aadc3bcc71"
+  },
+  "wepick": {
+    "version": "0.4.1",
+    "url": "https://github.com/weniv/wenote-releases/releases/download/wepick-v0.4.1/wepick-0.4.1-windows-setup.exe",
+    "size": 851720,
+    "sha256": "cf4193b0d8dcf2f15f5a3874034fef3ee5b8ff862bf899dcf9774ebd05fe42b8"
+  },
+  "weplay": {
+    "version": "0.3.2",
+    "url": "https://github.com/weniv/wenote-releases/releases/download/weplay-v0.3.2/weplay-0.3.2-windows-setup.exe",
+    "size": 48045312,
+    "sha256": "7fb656bc96a37cf777f6f5ee048c35a3a39e12e1ac3cf067e3e3473b123e5b66"
+  },
+  "wezoom": {
+    "version": "0.2.1",
+    "url": "https://github.com/weniv/wenote-releases/releases/download/wezoom-v0.2.1/wezoom-0.2.1-windows-setup.exe",
+    "size": 21375232,
+    "sha256": "da24892f7e2794698d0622fcc5a64d1be9fe6a69761e0eaad56a13d51bc36500"
+  }
+}

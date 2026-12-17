@@ -218,3 +218,24 @@ test("메뉴가 열린 뒤의 글자 키는 묻는다", () => {
 test("모르는 행동은 하지 않는다", () => {
   assert.equal(verdict({ type: "run_shell", win: notepad }), "deny");
 });
+
+test("파일 고르기 창으로 파일을 보내는 길도 묻고, 열쇠가 든 파일은 막는다", () => {
+  const chrome = { app: "chrome.exe", title: "열기", pid: 5 };
+  const button = { role: "Button", label: "열기(O)" };
+  const click = (win, files, more = {}) => judge({ type: "click", win, element: button, label: "열기", ...more }, { files });
+  assert.equal(click(chrome, ["C:\\문서\\보고서.hwpx"]).kind, "file");
+  assert.equal(click({ ...chrome, app: "KakaoTalk.exe" }, ["보고서.hwpx"]).kind, "file");
+  for (const name of ["C:\\Users\\a\\.ssh\\id_rsa", "id_rsa", '"key.pem"', ".env", "prod.env", ".git-credentials", ".npmrc"]) {
+    assert.equal(click(chrome, [name]).verdict, "deny", name);
+    assert.equal(click({ app: "notepad.exe", title: "열기", pid: 5 }, [name]).verdict, "deny", name);
+    assert.equal(judge({ type: "type_text", win: chrome, element: { role: "Edit", label: "파일 이름(N):" }, text: name }, { files: [] }).verdict, "deny", name);
+    assert.equal(judge({ type: "press_keys", win: chrome, keys: ["enter"] }, { files: [name] }).verdict, "deny", name);
+  }
+  assert.equal(judge({ type: "press_keys", win: chrome, keys: ["enter"] }, { files: ["a.hwpx"] }).kind, "file");
+  // 목록에서 두 번 누르는 것도 고르는 것이다
+  assert.equal(judge({ type: "click", win: chrome, element: { role: "ListItem", label: "보고서.hwpx" }, label: "보고서", double: true }, { files: [] }).kind, "file");
+  // 메모장에서 여는 것과 저장 창은 전과 같다
+  assert.equal(click({ app: "notepad.exe", title: "열기", pid: 5 }, ["메모.txt"]).verdict, "allow");
+  assert.equal(judge({ type: "click", win: chrome, element: { role: "Button", label: "저장(S)" }, label: "저장" }, { files: ["a.pdf"] }).verdict, "allow");
+  assert.equal(judge({ type: "click", win: chrome, element: button, label: "열기" }, {}).verdict, "allow");
+});

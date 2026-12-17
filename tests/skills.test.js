@@ -80,16 +80,33 @@ test("압축 파일·폴더·글 파일에서 스킬을 넣는다", () => {
 test("폴더 밖으로 나가는 파일과 깨진 파일은 넣지 않는다", () => {
   const root = folder();
   const skills = createSkills({ folder: path.join(root, "skills") });
-  assert.throws(() => skills.add(save("bad.zip", zip([["SKILL.md", SKILL], ["../../밖.md", "x"]]))), /자리가 이상해서/);
+  assert.throws(() => skills.add(save("bad.zip", zip([["SKILL.md", SKILL], ["../../밖.md", "x"]]))), /이름이나 자리가 이상해서/);
   assert.deepEqual(fs.readdirSync(root), ["skills"]);
+  assert.deepEqual(fs.readdirSync(skills.folder), []);
   assert.deepEqual(skills.list(), [], "하다 만 스킬이 목록에 남았다");
   for (const [name, data] of [["a.zip", Buffer.from("zip이 아니다, 그냥 글이다 그냥 글")], ["b.zip", zip([["readme.md", "글"]])], ["c.md", "# 글"], ["d.txt", SKILL]]) assert.throws(() => skills.add(save(name, data)), name);
   skills.save({ name: "a", description: "설명", text: "글" });
   assert.match(skills.read("a", "../../../x"), /없어요/);
   assert.equal(skills.read("없는 것"), null);
   const bomb = zip([["SKILL.md", "x".repeat(1000)]]);
+  bomb.writeUInt16LE(0, bomb.length - 22 - 46 - 8 + 10);
   bomb.writeUInt32LE(31 * 1024 * 1024, bomb.length - 22 - 46 - 8 + 24);
-  assert.throws(() => unzip(bomb), /너무 커요/);
+  assert.throws(() => unzip(bomb), /읽지 못했어요|너무 커요/);
+});
+
+test("크기를 속인 압축 파일과 Windows가 다르게 만드는 이름은 넣지 않는다", () => {
+  const skills = createSkills({ folder: path.join(folder(), "skills") });
+  // 목록에는 1바이트라고 적고 실제로는 8MB
+  const bomb = zip([["SKILL.md", SKILL], ["big.txt", "x".repeat(8 * 1024 * 1024), true]]);
+  bomb.writeUInt32LE(1, bomb.lastIndexOf(Buffer.from("big.txt")) - 46 + 24);
+  assert.throws(() => skills.add(save("bomb.zip", bomb)), /읽지 못했어요/);
+  for (const name of ["run.exe::$DATA", "run.exe.", "run.exe ", "con.txt", "a/nul", "x/AUX.md", "C:foo"]) assert.throws(() => skills.add(save("bad.zip", zip([["SKILL.md", SKILL], [name, "x"]]))), /이름이나 자리가 이상해서/, name);
+  for (const name of ["con", "nul", "com1"]) assert.equal(parseSkill(`---\nname: ${name}\n---\n글`), null, name);
+  assert.deepEqual(fs.readdirSync(skills.folder), [], "하다 만 폴더가 남았다");
+  // 실행되는 파일은 빼고 넣는다
+  skills.add(save("run.zip", zip([["SKILL.md", SKILL], ["a.jar", "x"], ["b.URL", "x"], ["c.lnk", "x"], ["d.py", "print(1)"]])));
+  assert.deepEqual(fs.readdirSync(skills.homeOf("monthly-report")).sort(), ["SKILL.md", "d.py"]);
+  assert.equal(skills.nameOf("monthly report"), "monthly-report");
 });
 
 test("대화로 만든 스킬: 바로 앞에서 한 순서를 주고, 목록은 부탁마다 준다", async () => {

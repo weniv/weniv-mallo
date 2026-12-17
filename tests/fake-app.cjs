@@ -15,6 +15,10 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   else if (method === "tools/list") answer({ tools });
   else if (method === "tools/call" && params.name === "picture") answer({ content: [{ type: "image", data: "AA==", mimeType: "image/png" }, { type: "image", data: "BB==", mimeType: "image/png" }] });
   else if (method === "tools/call" && params.name === "create_document" && params.arguments.title === "새 보고서") answer({ content: [{ type: "text", text: "새 문서를 만들었어요: C:\\문서\\새 보고서.hwpx\n앱에서 열었어요 (tab:3)." }] });
+  else if (method === "tools/call" && params.name === "create_document" && params.arguments.at) {
+    require("node:fs").writeFileSync(params.arguments.at, "처음");
+    answer({ content: [{ type: "text", text: `새 문서를 만들었어요: ${params.arguments.at}` }] });
+  }
   else if (method === "tools/call" && params.name === "get_open_documents") answer({ content: [{ type: "text", text: "- C:\\문서\\계약서.hwpx (tab:2)\n- [지금 보는 탭] C:\\문서\\새 보고서.hwpx (tab:3) (저장하지 않은 고친 내용 있음)\n- tab:4 (저장 안 한 새 문서 '메모')" }] });
   else if (method === "tools/call" && params.name !== "slow") answer({ content: [{ type: "text", text: `${params.name} ${JSON.stringify(params.arguments)}` }] });
 });

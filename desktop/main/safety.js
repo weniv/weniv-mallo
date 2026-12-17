@@ -47,8 +47,11 @@ const RUNS = /\.(exe|msi|msix|msixbundle|appx|appxbundle|appinstaller|bat|cmd|co
 /** 열어도 되는 문서·그림 (매크로가 든 문서는 뺀다) */
 const DOCUMENT = /\.(txt|md|pdf|docx|xlsx|pptx|hwp|hwpx|csv|png|jpe?g|gif|webp|bmp|mp4|mov|mkv|mp3|wav|m4a)$/i;
 /** 열쇠·비밀번호가 든 파일. 화면의 글에 속아 보내지 않게 아예 막는다 */
-const SECRET_FILE = /([\\/]\.(ssh|aws|gnupg|kube|docker)[\\/]|[\\/]\.env[^\\/]*$|\.(pem|pfx|p12|key|ppk|kdbx?|jks|keystore)$|[\\/](id_(rsa|dsa|ecdsa|ed25519)|login data|cookies|credentials?(\.json)?|token(s)?\.(json|md|txt))$|[\\/]npki[\\/]|[\\/]appdata[\\/](local|locallow|roaming)[\\/])/i;
+const SECRET_FILE = /([\\/]\.(ssh|aws|gnupg|kube|docker)[\\/]|[\\/]\.env[^\\/]*$|\.env$|[\\/]\.(git-credentials|npmrc|netrc|pgpass|pypirc)$|\.(pem|pfx|p12|key|ppk|kdbx?|jks|keystore)$|[\\/](id_(rsa|dsa|ecdsa|ed25519)|login data|cookies|credentials?(\.json)?|token(s)?\.(json|md|txt))$|[\\/]npki[\\/]|[\\/]appdata[\\/](local|locallow|roaming)[\\/])/i;
 const OPEN = /^(열기|open|실행|run)(\(.\))?$/i;
+/** 열쇠가 든 파일을 파일 고르기 창의 이름 칸에 적는 것. 자리 없이 이름만 적어도 같다 */
+const secretFile = (names = []) => names.find((name) => SECRET_FILE.test(`\\${String(name || "").trim().replace(/^"|"$/g, "")}`));
+const NO_SECRET = "비밀번호나 열쇠가 들었을 수 있는 파일이라 열거나 보내지 않아요. 사용자가 직접 해야 해요.";
 
 const PRESSABLE = new Set(["button", "splitbutton", "menuitem", "hyperlink", "link", "checkbox", "radiobutton", "togglebutton", "custom", "image", "group"]);
 
@@ -127,9 +130,20 @@ const checkExplorerEnter = (typed) => {
   return confirm(typed?.fresh ? "change" : "open", typed?.fresh ? "이름을 정하거나 고른 것을 열어요." : "고른 파일이나 폴더를 열어요. 프로그램이면 실행돼요.");
 };
 
+/** 파일 고르기 창에서 고른 파일을 여는 것. 편집기에서는 여는 것뿐이지만, 대화방·메일·웹 페이지에서는 파일을 보내는 것이다 */
+const checkPicked = (win, files) => {
+  if (secretFile(files)) return deny(NO_SECRET);
+  if (EDITORS.has(exeBase(win.app)) || exeBase(win.app) === "explorer") return null;
+  return confirm("file", "고른 파일을 이 프로그램에 넣어요. 바로 보내질 수 있어요.");
+};
+
 /** Enter를 눌러도 되는지. 채팅·입력 양식에서 Enter는 보내기다. 편집기에서는 줄바꿈이고, 검색 칸에서는 찾기다 */
-const checkEnter = ({ win, typed, tabbed, names, spent = 0 }) => {
+const checkEnter = ({ win, typed, tabbed, names, files, spent = 0 }) => {
   const exe = exeBase(win.app);
+  if (files?.length) {
+    const verdict = checkPicked(win, files);
+    if (verdict) return verdict;
+  }
   // Tab으로 옮겨 간 자리는 '저장 안 함' 같은 단추일 수 있다 (엑셀의 Tab은 옆 칸으로 가는 것이라 괜찮다)
   if (tabbed && !/^(excel|hcell|scalc)$/.test(exe)) return confirm("send", "Tab으로 옮겨 간 단추를 눌러요. 무엇인지 확인해 주세요.");
   // 메모장의 '열기' 창 같은 곳에도 명령을 실행하는 폴더 주소창이 있다
@@ -150,7 +164,7 @@ const KEY_ALIAS = { enter: "return", esc: "escape", del: "delete", control: "ctr
 const normalizeKeys = (keys) => (Array.isArray(keys) ? keys : String(keys || "").split("+")).map((key) => String(key).trim().toLowerCase()).filter(Boolean).map((key) => KEY_ALIAS[key] || key);
 const MODIFIERS = new Set(["ctrl", "shift", "alt", "win"]);
 
-const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, spent }) => {
+const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, spent }) => {
   const list = normalizeKeys(keys);
   const main = list.filter((key) => !MODIFIERS.has(key));
   const mods = list.filter((key) => MODIFIERS.has(key));
@@ -160,7 +174,7 @@ const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, spent }) => {
   if (mods.includes("ctrl") && mods.includes("alt")) return deny("Ctrl+Alt 조합은 쓰지 않아요.");
   const exe = exeBase(win.app);
   if (IDE.test(exe) && (key === "return" || key === "space" || [...key].length === 1) && !mods.includes("ctrl")) return deny("코드 편집기에는 명령을 실행하는 터미널이 있어서 키를 누르지 않아요.");
-  if (key === "return" || key === "space") return checkEnter({ win, typed, tabbed, names, spent });
+  if (key === "return" || key === "space") return checkEnter({ win, typed, tabbed, names, files, spent });
   // 메뉴가 열려 있으면 글자 키가 메뉴를 고른다 (탐색기에서 d는 삭제)
   if (tabbed && !mods.includes("ctrl") && [...key].length === 1) return confirm("unknown", "열려 있는 메뉴에서 글자 키로 무언가를 골라요. 무엇인지 확인해 주세요.");
   if (hasPassword && !mods.includes("ctrl") && [...key].length === 1) return deny("비밀번호 칸이 있는 화면에서는 글자를 하나씩 누르지 않아요. 글은 type_text로 칸을 정해서 넣으세요.");
@@ -196,6 +210,7 @@ const judge = (action, context = {}) => {
     const text = String(action.text ?? "");
     if (isSecretField(element) || (!element && context.hasPassword)) return deny("비밀번호·인증번호·카드 번호 칸에는 AI가 글을 넣지 않아요. 사용자가 직접 넣어야 해요.");
     if (element && /(터미널|terminal)/i.test(element.label || "")) return deny("터미널에는 글을 넣지 않아요.");
+    if (context.files && secretFile([text])) return deny(NO_SECRET);
     const exe = exeBase(win.app);
     const editor = EDITORS.has(exe);
     if (IDE.test(exe) && (!element || /[\r\n]/.test(text))) return deny("코드 편집기에는 명령을 실행하는 터미널이 있어요. 글을 넣을 칸을 element로 정하고 한 줄씩만 넣으세요.");
@@ -209,7 +224,7 @@ const judge = (action, context = {}) => {
     return allow();
   }
   if (type === "press_keys") {
-    const verdict = checkKeys({ win, keys: action.keys, typed: context.typed, tabbed: context.tabbed, hasPassword: context.hasPassword, names: context.names, spent: context.spent });
+    const verdict = checkKeys({ win, keys: action.keys, typed: context.typed, tabbed: context.tabbed, hasPassword: context.hasPassword, names: context.names, files: context.files, spent: context.spent });
     if (verdict.verdict === "confirm" && verdict.kind === "send" && context.sendByUser) return deny("이 프로그램은 보내기를 사용자가 직접 눌러야 해요. 글만 넣어 두고, 사용자에게 Enter를 눌러 달라고 알려 주세요.");
     return verdict;
   }
@@ -223,6 +238,11 @@ const judge = (action, context = {}) => {
     const press = `${seen} ${action.label || ""}`;
     if (!BROWSERS.has(exeBase(win.app)) && context.typed?.text && FOLDER_BAR.test(context.typed.label || "") && /(이동|go to|^go\b)/i.test(press)) return checkFolderBar(context.typed);
     if (!BROWSERS.has(exeBase(win.app)) && /(저장|save|열기|open|확인|ok\b|예|yes)/i.test(press) && runnableName(context.names)) return confirm("change", `실행되는 파일로 저장하거나 열 수 있어요: ${runnableName(context.names)}`);
+    // files는 파일 고르기 창의 이름 칸에 적힌 글이다 (그 창이 아니면 없다)
+    if (type === "click" && context.files && !/(저장|save)/i.test(press) && (/(열기|open|선택|choose|업로드|upload|확인|ok\b)/i.test(press) || action.double)) {
+      const verdict = checkPicked(win, [...context.files, ...(action.double ? [seen] : [])]);
+      if (verdict) return verdict;
+    }
     if (PASTE.test(seen.trim()) || PASTE.test(String(action.label || "").trim())) return confirm("paste", "클립보드에 든 것을 붙여 넣어요.");
     const risk = (judged && riskOfLabel(seen)) || riskOfLabel(String(action.label || "").slice(0, 40));
     if (risk) {

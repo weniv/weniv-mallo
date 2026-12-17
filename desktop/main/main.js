@@ -74,7 +74,7 @@ function start() {
   const skills = {
     on: () => skillBox.list().filter(({ name }) => !skillsOff().includes(name)),
     index: () => skillIndex(skills.on(), settings.get("ai") === "local" ? 2000 : 5000),
-    read: (name, file) => (skillsOff().includes(name) ? null : skillBox.read(name, file)),
+    read: (name, file) => (skillsOff().includes(skillBox.nameOf(name)) ? null : skillBox.read(name, file)),
     save: (item) => {
       const name = skillBox.save(item);
       refreshSkills();
@@ -206,12 +206,14 @@ function start() {
     try {
       const models = await local.listModels(settings.get("localUrl"));
       const usable = models.filter((model) => model.tools);
-      const chosen = usable.find((model) => model.id === settings.get("localModel")) || usable[0];
+      // 고른 모델이 없어졌으면 다른 것으로 슬쩍 바꾸지 않고 알린다
+      const wanted = settings.get("localModel");
+      const chosen = wanted ? usable.find((model) => model.id === wanted) : usable[0];
       Object.assign(state.local, {
         models: models.map(({ id, name, program, tools }) => ({ id, name: `${name} (${program})`, tools })),
         model: chosen?.id || "",
         connected: !!chosen,
-        error: !models.length ? "켜져 있는 AI 프로그램을 찾지 못했어요." : !chosen ? "받아 둔 모델이 컴퓨터를 다루는 도구를 쓸 수 없어요. 도구(tools)를 쓰는 모델을 받아 주세요." : "",
+        error: !models.length ? "켜져 있는 AI 프로그램을 찾지 못했어요." : usable.length && !chosen ? "골라 둔 모델이 지금은 없어요. 그 프로그램을 켜거나 다른 모델을 골라 주세요." : !chosen ? "받아 둔 모델이 컴퓨터를 다루는 도구를 쓸 수 없어요. 도구(tools)를 쓰는 모델을 받아 주세요." : "",
       });
     } catch (error) {
       Object.assign(state.local, { models: [], model: "", connected: false, error: error.message });
@@ -292,11 +294,13 @@ function start() {
   } }, ask, ownPids, waitUntilFree, onFront, onStep: setStep, onAct: (act) => {
     if (state.guest && act.label) setStep(act.label);
     return cursors.act(act);
-  }, log: log.add });
+  }, log: log.add, limit: () => (!state.guest && settings.get("ai") === "local" ? 8000 : 14000) });
 
+  let runAi = ""; // 일하는 동안에는 설정에서 AI를 바꿔도 시작한 AI로 끝낸다
   const createConversation = (options) => {
-    if (settings.get("ai") === "claude") return claude.createConversation({ ...options, model: () => settings.get("claudeModel") });
-    if (settings.get("ai") === "local") return local.createConversation({ ...options, model: () => state.local.model });
+    const ai = runAi || settings.get("ai");
+    if (ai === "claude") return claude.createConversation({ ...options, model: () => settings.get("claudeModel") });
+    if (ai === "local") return local.createConversation({ ...options, model: () => state.local.model });
     return chatgpt.createConversation({ ...options, model: chatgptModel });
   };
   // 답은 꾸밈 없는 글로 보여 준다: 링크는 이름만, 별표는 뺀다
@@ -307,7 +311,11 @@ function start() {
   const agent = createAgent({
     desk,
     createConversation,
-    recall: () => ({ history: past.recent({ sessionOnly: !settings.get("remember"), ...(settings.get("ai") === "local" ? { budget: 8000 } : {}) }), index: settings.get("remember") ? wiki.index() : "", skills: skills.index() }),
+    // 로컬 AI는 한 번에 읽는 길이가 짧아 함께 주는 글을 줄인다
+    recall: () => {
+      const small = settings.get("ai") === "local";
+      return { history: past.recent({ sessionOnly: !settings.get("remember"), ...(small ? { budget: 6000 } : {}) }), index: settings.get("remember") ? wiki.index(small ? 1500 : undefined) : "", skills: skills.index() };
+    },
     onEvent: (event) => {
       if (event.type === "thinking") {
         reply = null;
@@ -421,15 +429,28 @@ function start() {
     // 로컬 AI 프로그램은 부탁하는 사이에 켜지거나 꺼질 수 있다
     if (settings.get("ai") === "local") {
       state.busy = true; // 찾는 사이에 다른 부탁이 들어오지 않게
+      stopper = new AbortController();
+      const { signal } = stopper;
       await findLocal();
       state.busy = false;
+      stopper = null;
+      if (signal.aborted) {
+        say("note", "멈췄어요.");
+        nextFromPhone();
+        return;
+      }
     }
     if (!provider().connected) {
       say("error", { claude: "설정에서 Claude API 키를 먼저 넣어 주세요.", local: "이 컴퓨터의 AI 프로그램(Ollama·LM Studio)을 먼저 켜 주세요." }[settings.get("ai")] || "먼저 ChatGPT에 연결해 주세요.");
       push();
+      nextFromPhone();
       return;
     }
     state.busy = true;
+    // Claude 앱이 하던 일의 뒷정리가 이 부탁의 표시를 지우지 않게 한다
+    clearTimeout(guest.timer);
+    state.guest = false;
+    runAi = settings.get("ai");
     byPhone = from.phone === true;
     stopper = new AbortController();
     setTrayMenu();
@@ -457,6 +478,7 @@ function start() {
     } finally {
       reply = null;
       stopper = null;
+      runAi = "";
       byPhone = false;
       state.busy = false;
       cursors.finish();
@@ -977,8 +999,13 @@ function start() {
   on("wiki-open", (title) => shell.openPath(title ? wiki.fileOf(String(title)) : (fs.mkdirSync(wiki.folder, { recursive: true }), wiki.folder)));
   // 사용자가 직접 고쳤을 수 있는 글이라 휴지통으로 보낸다
   on("wiki-remove", async (title) => {
-    await shell.trashItem(wiki.fileOf(String(title))).catch(() => {});
-    refreshMemory("");
+    try {
+      await shell.trashItem(wiki.fileOf(String(title)));
+      wiki.forget(String(title));
+      refreshMemory("");
+    } catch {
+      refreshMemory("지우지 못했어요. 위키 폴더에서 직접 지워 주세요.");
+    }
   });
   on("wiki-clear", async () => {
     tidying?.abort();
@@ -1009,8 +1036,9 @@ function start() {
   });
   on("skill-open", (name) => shell.openPath(name ? path.join(skillBox.homeOf(String(name)), "SKILL.md") : (fs.mkdirSync(skillBox.folder, { recursive: true }), skillBox.folder)));
   on("skill-remove", async (name) => {
-    if (skillBox.list().some((item) => item.name === name)) await shell.trashItem(skillBox.homeOf(name)).catch(() => {});
-    refreshSkills();
+    let problem = "";
+    if (skillBox.list().some((item) => item.name === name)) await shell.trashItem(skillBox.homeOf(name)).catch(() => { problem = "지우지 못했어요. 폴더 열기를 눌러 직접 지워 주세요."; });
+    refreshSkills(problem);
   });
   on("wiki-tidy", () => tidy({ force: true }));
   on("open-hints", () => {

@@ -1006,3 +1006,6 @@ input[type="checkbox"] {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+.ask:focus {
+  outline: none;
+}

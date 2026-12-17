@@ -89,6 +89,18 @@ test("mallo가 새로 만든 문서는 경로로 부르든 탭 번호로 부르�
   assert.deepEqual(asked.slice(1).map((question) => question.rows.at(-1).value), ["C:\\문서\\계약서.hwpx", "tab:4"]);
 });
 
+test("mallo가 만든 문서라도 그 뒤에 사용자가 고쳤으면 덮어쓰기 전에 묻는다", async (t) => {
+  const { apps, asked, home } = setup(t, { answers: [false] });
+  const file = path.join(home, "보고서.hwpx");
+  const save = () => apps.tools.use_app({ app: "wedocs", tool: "save_document", args: { path: file } });
+  await apps.tools.use_app({ app: "wedocs", tool: "create_document", args: { title: "보고서", at: file } });
+  await save();
+  assert.equal(asked.length, 0);
+  fs.writeFileSync(file, "사용자가 고친 글");
+  assert.equal((await save()).refused, true);
+  assert.equal(asked.length, 1);
+});
+
 test("없는 도구·없는 앱은 알려 준다", async (t) => {
   const { apps } = setup(t);
   assert.equal((await apps.tools.use_app({ app: "wedocs", tool: "nope" })).error, true);

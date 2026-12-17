@@ -223,6 +223,21 @@ test("칸을 정하지 않고 탐색기 주소창에 넣은 명령도 실행하�
   assert.equal(hand.acts().length, 1);
 });
 
+test("파일 고르기 창에 이름을 적어 보내는 길에서도 파일 이름을 보여 주고 묻는다", async () => {
+  const picker = { id: 5, app: "chrome.exe", title: "열기", elements: [{ role: "Edit", label: "파일 이름(N):", value: "" }, { role: "Button", label: "열기(O)" }] };
+  const { hand, desk, asked } = setup([picker], { answer: false });
+  hand.onAct = (tool, args) => { if (tool === "type_text") picker.elements[0].value = args.text; };
+  await desk.call("look", { window: 5 });
+  const secret = await desk.call("type_text", { window: 5, element: 0, text: "C:\\Users\\a\\.ssh\\id_rsa" });
+  assert.match(secret.text, /하지 않았어요/);
+  assert.equal(hand.acts().length, 0);
+  await desk.call("type_text", { window: 5, element: 0, text: "C:\\문서\\보고서.hwpx" });
+  const result = await desk.call("click", { window: 5, element: 1, label: "열기" });
+  assert.equal(result.refused, true);
+  assert.equal(asked[0].kind, "file");
+  assert.ok(asked[0].rows.some((row) => row.name === "보낼 파일" && row.value === "C:\\문서\\보고서.hwpx"));
+});
+
 test("멈추면 그 자리에서 끝난다", async () => {
   const stop = new AbortController();
   const { hand, desk } = setup([chat()], { answer: () => { stop.abort(); return true; } });

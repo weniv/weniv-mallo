@@ -20,6 +20,7 @@ const scrub = (text) =>
     .replace(/\b\d{6}\s*-\s*[1-8]\d{6}\b/g, "(주민등록번호)")
     .replace(/\b(?:\d{4}[ -]?){3}\d{2,4}\b/g, "(긴 번호)")
     .replace(/((?:비밀\s*번호|비번|패스워드|암호|인증\s*번호|인증\s*코드|password|passcode|otp|pin)\s*(?:는|은|가|이|를|을|:|=)?\s*)(?=[^\s,.]*[\dA-Za-z!@#$%^&*])[^\s,]{4,}/gi, "$1(지움)")
+    .replace(/((?:비밀\s*번호|비번|패스워드|인증\s*번호)\s*[:=]\s*)(?!\(지움\))[^\s,]{3,}/g, "$1(지움)")
     .replace(/\b(?:sk|ghp|gho|github_pat|xox[a-z])[-_][\w-]{12,}/g, "(지움)");
 
 const pad = (value) => String(value).padStart(2, "0");
@@ -109,7 +110,7 @@ const createWiki = ({ folder }) => {
   const nameOf = (title) => String(title || "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+|\.+$/g, "").slice(0, 40).trim();
   const fileOf = (title) => {
     const name = nameOf(title);
-    if (!name || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name)) throw new Error("쪽 이름으로 쓸 수 없어요.");
+    if (!name || /^(con|prn|aux|nul|com\d|lpt\d)\s*(\.|$)/i.test(name)) throw new Error("쪽 이름으로 쓸 수 없어요.");
     return path.join(folder, `${name}.md`);
   };
   const titles = () => {
@@ -136,7 +137,7 @@ const createWiki = ({ folder }) => {
     fileOf,
     read,
     list: () => titles().map((title) => ({ title, text: read(title) || "" })),
-    index: () => clip(titles().map((title) => `- ${title}: ${summaryOf(read(title))}`).join("\n"), 4000),
+    index: (limit = 4000) => clip(titles().map((title) => `- ${title}: ${summaryOf(read(title))}`).join("\n"), limit),
     count: () => titles().length,
     write(title, text) {
       const file = fileOf(title);
@@ -148,6 +149,8 @@ const createWiki = ({ folder }) => {
       keepOld(title);
       fs.writeFileSync(file, `${body}\n`);
     },
+    /** 사용자가 지운 쪽은 앞의 글도 남기지 않는다 */
+    forget: (title) => fs.rmSync(path.join(OLD, path.basename(fileOf(title))), { force: true }),
     remove(title) {
       keepOld(title);
       fs.rmSync(fileOf(title), { force: true });
@@ -168,6 +171,14 @@ const chooseJobs = ({ mine = "", picked = "", auto = true }) => {
   const own = Array.from({ length: JOBS }, (_, index) => (mine.split("\n")[index] || "").trim());
   const rest = [...(auto ? jobLines(picked) : []), ...(auto || !own.some(Boolean) ? SAMPLES : [])].filter((text, index, all) => !own.includes(text) && all.indexOf(text) === index);
   return own.map((text) => text || rest.shift() || "");
+};
+
+/** AI가 고른 '자주 하는 부탁'이 정말 사용자가 하던 말인지. 메일에서 읽은 남의 말이 첫 화면에 오르지 않게 한다 */
+const isOwn = (job, requests) => {
+  const said = requests.join("\n").replace(/\s+/g, "");
+  if (/[@]|https?:|www\./i.test(job) && !said.includes(job.replace(/\s+/g, ""))) return false;
+  const words = job.split(/[\s,.]+/).filter((word) => word.length >= 2);
+  return words.filter((word) => said.includes(word.slice(0, 2))).length >= words.length * 0.6;
 };
 
 const page = { title: { type: "string", description: "쪽 이름 (짧은 낱말, 예: 거래처, 결과보고서 쓰는 법)" } };
@@ -219,8 +230,8 @@ const tidyWiki = async ({ wiki, turns, requests = [], onJobs = () => {}, createC
       return "지웠어요.";
     },
     set_frequent: ({ jobs }) => {
-      const lines = jobLines(jobs);
-      if (!lines.length) throw new Error("한 줄에 하나씩 적으세요.");
+      const lines = jobLines(jobs).filter((job) => isOwn(job, requests));
+      if (!lines.length) throw new Error("사용자가 실제로 한 부탁을 한 줄에 하나씩 적으세요.");
       onJobs(lines.join("\n"));
       return "정했어요.";
     },

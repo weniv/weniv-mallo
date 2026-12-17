@@ -108,6 +108,8 @@ const drawAsk = () => {
   // 창이 뜨는 순간 잘못 누르지 않게 잠깐 기다린다
   $("#ask-yes").disabled = true;
   setTimeout(() => { $("#ask-yes").disabled = false; }, 500);
+  // 글쇠로 쓰는 사람과 화면을 읽어 주는 프로그램이 물음에 바로 닿게 한다. 잘못 허락하지 않게 단추가 아니라 물음에 둔다
+  if (document.hasFocus()) $("#ask").focus();
 };
 
 const drawPlan = (connected) => {
@@ -335,6 +337,7 @@ const calmly = window.matchMedia("(prefers-reduced-motion: reduce)");
 const sheetNode = $("#sheet");
 const sheetHeight = () => (sheetNode.hidden ? 0 : sheetNode.getBoundingClientRect().height);
 let sliding = null;
+let backToInput = false; // 일이 끝나면 글쇠의 자리를 입력 칸으로 돌려놓는다
 let lastView = "";
 const slide = (from) => {
   sliding?.cancel();
@@ -370,6 +373,7 @@ const draw = () => {
   toggle($("#messages"), state.messages.length > 0);
   const stepping = (!!state.step || atWork) && !state.listening;
   toggle($("#step"), stepping);
+  if (!stepping && input.hidden) backToInput = document.hasFocus() && [document.body, $("#ask")].includes(document.activeElement);
   toggle(input, !stepping);
   toggle($("#stop"), atWork);
   toggle($("#mic"), !atWork);
@@ -399,6 +403,9 @@ const draw = () => {
   if (state.welcome && !welcome.open) welcome.showModal();
   if (!state.welcome && welcome.open) welcome.close();
   if (pointer.x >= 0) aim();
+  if (backToInput && !input.disabled && !showSettings && !showPast) input.focus();
+  backToInput = false;
+  $("#orb").setAttribute("aria-expanded", String(!document.body.classList.contains("small")));
   const view = [sheet, asking, showSettings, showPast, pastKind].join();
   if (view !== lastView) slide(before);
   lastView = view;
@@ -749,15 +756,28 @@ input.addEventListener("pointerdown", () => {
 });
 document.addEventListener("keydown", (event) => {
   // 마이크 단추를 누른 뒤에도 Enter는 '다 말했다'는 뜻이다
-  if (event.key === "Enter" && state?.listening) {
+  if (event.key === "Enter" && state?.listening && !event.target.closest("button")) {
     event.preventDefault();
     submit();
   }
-  if (event.key !== "Escape") return;
+  // 고르는 단추 묶음은 화살표로도 옮긴다
+  const radio = /^Arrow/.test(event.key) && event.target.closest('[role="radio"]');
+  if (radio) {
+    const list = [...radio.parentElement.children];
+    const next = list[(list.indexOf(radio) + (/Left|Up/.test(event.key) ? -1 : 1) + list.length) % list.length];
+    event.preventDefault();
+    next.focus();
+    next.click();
+  }
+  // 한글을 쓰다가 누른 Esc는 글자를 고치는 것이다
+  if (event.key !== "Escape" || event.isComposing) return;
   if (state?.listening) {
     window.voice.cancel();
     write("");
-  } else if (!state?.ask) shrink();
+  } else if (state?.ask) return;
+  else if (showSettings) openSettings(false);
+  else if (showPast) openPast(false);
+  else shrink();
 });
 input.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !state?.listening) {
@@ -820,7 +840,11 @@ $("#phone-copy").addEventListener("click", async (event) => {
 });
 $("#speak").addEventListener("change", (event) => call("settings", { speak: event.target.checked }));
 $("#show-cursors").addEventListener("change", (event) => call("settings", { cursors: event.target.checked }));
-$("#clear").addEventListener("input", (event) => call("settings", { clear: Number(event.target.value) }));
+let clearing = null;
+$("#clear").addEventListener("input", (event) => {
+  clearTimeout(clearing);
+  clearing = setTimeout(() => call("settings", { clear: Number(event.target.value) }), 60);
+});
 $("#auto-start").addEventListener("change", (event) => call("auto-start", event.target.checked));
 $("#clear-logs").addEventListener("click", async (event) => {
   await call("clear-logs");

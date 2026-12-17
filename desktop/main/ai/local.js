@@ -4,8 +4,9 @@ const { AIError, readEvents } = require("./chatgpt");
 
 const PLACES = ["http://127.0.0.1:11434", "http://127.0.0.1:1234"]; // Ollama, LM Studio
 const CONTEXT = 32768; // 한 번에 읽는 길이. Ollama의 기본값(4096)으로는 지시문과 화면 하나도 다 들어가지 않고 말없이 잘린다
-const ENOUGH = 16384;
-const ANSWER = 8192;
+const ENOUGH = 24576;
+const ANSWER = 6144;
+const ROOM = 7000; // 화면 하나를 더 읽을 자리
 
 /** 사용자가 적은 주소를 다듬는다. 이 컴퓨터 안의 주소가 아니면 null */
 const homeOf = (address) => {
@@ -140,6 +141,8 @@ const createLocal = ({ fetch, places = PLACES }) => {
     const wireTools = tools.map((tool) => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters } }));
     let turn = 0;
     let tokens = 0;
+    /** 프로그램이 알려 주지 않거나, 외워 둔 앞부분을 빼고 알려 줄 때는 글자 수로 친다 */
+    const guess = () => Math.round((JSON.stringify(messages).length + JSON.stringify(wireTools).length) * 0.5);
     let context = CONTEXT;
     let chosen = null;
 
@@ -202,7 +205,7 @@ const createLocal = ({ fetch, places = PLACES }) => {
         }
       },
       /** 읽을 수 있는 길이를 거의 다 썼는지 (agent가 메모로 줄인다) */
-      crowded: () => tokens > context * 0.6,
+      crowded: () => Math.max(tokens, guess()) > context - ROOM - ANSWER,
       async next({ signal, onText, plain } = {}) {
         if (!chosen) await pick(signal);
         const out = hideThinking(onText);

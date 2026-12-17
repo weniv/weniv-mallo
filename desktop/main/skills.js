@@ -8,11 +8,17 @@ const zlib = require("node:zlib");
 const MAX_FILES = 300;
 const MAX_BYTES = 30 * 1024 * 1024;
 const READ_LIMIT = 16_000;
-const BLOCKED = /\.(exe|dll|com|scr|msi|bat|cmd|ps1|vbs|vbe|jse|wsf|lnk|reg|hta|cpl)$/i;
+const MAX_TEXT = 1024 * 1024;
+const BLOCKED = /\.(exe|dll|com|scr|pif|msi|msix|msixbundle|appx|appxbundle|appinstaller|appref-ms|bat|cmd|ps1|psm1|vbs|vbe|jse|wsf|wsh|lnk|url|reg|hta|cpl|msc|inf|jar|iso|img|vhdx?|ahk|settingcontent-ms)$/i;
+/** Windows가 파일로 다루지 못하거나 다른 이름으로 바꿔 만드는 이름 */
+const BAD_NAME = /[:*?"<>|\u0000-\u001f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 const TEXT = /\.(md|txt|json|csv|tsv|html?|css|xml|ya?ml|js|mjs|cjs|ts|py|sh)$/i;
 
 const clip = (text, length) => (text.length > length ? `${text.slice(0, length)}…` : text);
-const nameOf = (value) => String(value || "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, "-").replace(/^[.-]+|[.-]+$/g, "").slice(0, 64);
+const nameOf = (value) => {
+  const name = String(value || "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, "-").slice(0, 64).replace(/^[.-]+|[.-]+$/g, "");
+  return BAD_NAME.test(name) ? "" : name;
+};
 
 /** 맨 위 --- 사이의 이름과 설명을 읽는다. 여러 줄로 적은 설명(>, |)도 읽는다 */
 const parseSkill = (source) => {
@@ -40,7 +46,7 @@ const unzip = (data) => {
   while (end >= 0 && data.readUInt32LE(end) !== 0x06054b50) end -= 1;
   if (end < 0) throw broken();
   const count = data.readUInt16LE(end + 10);
-  if (count > MAX_FILES * 2) throw new Error(`파일이 너무 많아요 (${MAX_FILES}개까지).`);
+  if (count > MAX_FILES * 4) throw new Error(`파일이 너무 많아요 (${MAX_FILES}개까지).`);
   let at = data.readUInt32LE(end + 16);
   let total = 0;
   const files = [];
@@ -54,22 +60,25 @@ const unzip = (data) => {
     const head = data.readUInt32LE(at + 42);
     at += 46 + nameLength + data.readUInt16LE(at + 30) + data.readUInt16LE(at + 32);
     if (name.endsWith("/")) continue;
-    total += size;
-    if (total > MAX_BYTES) throw new Error("스킬이 너무 커요 (30MB까지).");
     if (head + 30 > data.length) throw broken();
     const start = head + 30 + data.readUInt16LE(head + 26) + data.readUInt16LE(head + 28);
     const raw = data.subarray(start, start + packed);
     let body;
     if (method === 0) body = raw;
-    else if (method === 8) body = zlib.inflateRawSync(raw, { maxOutputLength: Math.max(size, 1) });
+    else if (method === 8 && size <= MAX_BYTES) body = zlib.inflateRawSync(raw, { maxOutputLength: Math.max(size, 1) });
     else throw broken();
+    // 목록에 적힌 크기는 속일 수 있어 실제로 꺼낸 크기로 센다
+    if (body.length !== size) throw broken();
+    total += body.length;
+    if (total > MAX_BYTES) throw new Error("스킬이 너무 커요 (30MB까지).");
     files.push({ name, data: body });
+    if (files.length > MAX_FILES) throw new Error(`파일이 너무 많아요 (${MAX_FILES}개까지).`);
   }
   return files;
 };
 
 /** 폴더 안의 파일을 모두 읽는다 */
-const readFolder = (folder) => {
+const readFolder = (folder, { names = false } = {}) => {
   const files = [];
   let total = 0;
   const visit = (at, prefix) => {
@@ -79,7 +88,7 @@ const readFolder = (folder) => {
       else if (item.isFile()) {
         total += fs.statSync(path.join(at, item.name)).size;
         if (files.length >= MAX_FILES || total > MAX_BYTES) throw new Error("스킬이 너무 커요 (파일 300개, 30MB까지).");
-        files.push({ name: `${prefix}${item.name}`, data: fs.readFileSync(path.join(at, item.name)) });
+        files.push({ name: `${prefix}${item.name}`, data: names ? null : fs.readFileSync(path.join(at, item.name)) });
       }
     }
   };
@@ -114,20 +123,26 @@ const createSkills = ({ folder }) => {
     if (fs.existsSync(home)) throw new Error(`'${skill.name}' 스킬이 이미 있어요. 바꾸려면 먼저 지워 주세요.`);
     fs.mkdirSync(folder, { recursive: true });
     const temp = fs.mkdtempSync(path.join(folder, ".넣는 중-"));
-    for (const { name, data } of files) {
-      if (BLOCKED.test(name)) continue;
-      const target = path.resolve(temp, fileName(name));
-      if (!target.startsWith(temp + path.sep)) throw new Error("스킬 안의 파일 자리가 이상해서 넣지 않았어요.");
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, data);
+    try {
+      for (const { name, data } of files) {
+        const target = path.resolve(temp, fileName(name));
+        if (name.split("/").some((part) => !part || BAD_NAME.test(part)) || !target.startsWith(temp + path.sep)) throw new Error("스킬 안의 파일 이름이나 자리가 이상해서 넣지 않았어요.");
+        if (BLOCKED.test(name)) continue;
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, data);
+      }
+      fs.renameSync(temp, home);
+    } catch (error) {
+      fs.rmSync(temp, { recursive: true, force: true });
+      throw error;
     }
-    fs.renameSync(temp, home);
     return skill.name;
   };
 
   return {
     folder,
     homeOf,
+    nameOf,
     list,
     /** 사용자가 고른 파일을 넣는다. 압축 파일에 스킬이 여럿이면 모두 넣는다. 넣은 이름들을 돌려준다 */
     add(file) {
@@ -140,6 +155,7 @@ const createSkills = ({ folder }) => {
         return tops.map((root) => put(files.filter(({ name }) => name.startsWith(root)).map(({ name, data }) => ({ name: name.slice(root.length), data }))));
       }
       if (!/\.md$/i.test(file)) throw new Error("SKILL.md, .skill, .zip 파일을 골라 주세요.");
+      if (fs.statSync(file).size > MAX_TEXT) throw new Error("글이 너무 길어요 (1MB까지).");
       const skill = parseSkill(fs.readFileSync(file, "utf8"));
       const home = path.dirname(file);
       // 스킬 폴더 안의 SKILL.md를 골랐으면 폴더를 통째로 넣는다
@@ -159,7 +175,7 @@ const createSkills = ({ folder }) => {
       if (!skill) return null;
       const home = homeOf(name);
       if (!file) {
-        const others = readFolder(home).map((item) => item.name).filter((item) => item !== "SKILL.md");
+        const others = readFolder(home, { names: true }).map((item) => item.name).filter((item) => item !== "SKILL.md");
         return `${clip(skill.body, READ_LIMIT)}${others.length ? `\n\n[함께 든 파일. 필요한 것만 file로 읽는다] ${others.slice(0, 80).join(", ")}` : ""}`;
       }
       const target = path.resolve(home, file);

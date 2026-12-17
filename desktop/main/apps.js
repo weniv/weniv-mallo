@@ -147,7 +147,15 @@ const connect = ({ file, args, env, spawn }) => {
 const createApps = ({ download, programs, roaming, temp, places = {}, home, ask, onStep = () => {}, onWork = () => {}, log = () => {}, installers = INSTALLERS, spawn = spawnProcess, startTimeout = START_TIMEOUT }) => {
   const open = new Map();
   /** 이번에 켠 동안 mallo가 새로 만든 파일. 덮어쓸 원래 내용이 없으니 저장할 때 묻지 않는다 */
-  const made = new Set();
+  const made = new Map();
+  const signOf = (file) => {
+    try {
+      const { size, mtimeMs } = fs.statSync(file);
+      return `${size}|${mtimeMs}`;
+    } catch { return ""; }
+  };
+  /** 만든 뒤 사용자나 다른 프로그램이 고쳤으면 내가 만든 그대로가 아니다 */
+  const isMine = (file) => made.has(keyOf(file)) && [signOf(file), ""].includes(made.get(keyOf(file)));
   let fresh = []; // 지금 부탁에서 새로 만든 파일 (대화에 함께 적어 둔다)
   const keyOf = (file) => (path.isAbsolute(String(file || "")) ? path.normalize(String(file)).toLowerCase() : "");
   /** "tab:번호"로 부른 문서가 지금 어느 파일인지 앱에 묻는다. 앱을 다시 켜면 같은 번호가 다른 문서일 수 있어 외워 두지 않는다 */
@@ -294,7 +302,7 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
       if (!tool) return { text: `${app}에 없는 도구예요: ${toolName}. app_tools로 먼저 확인하세요.`, error: true };
       const target = args.path || args.project;
       const file = APPS[app].saves.includes(toolName) ? await fileOf(app, entry, target, signal) : target;
-      const verdict = judgeApp(app, tool, args, { made: () => made.has(keyOf(file)) });
+      const verdict = judgeApp(app, tool, args, { made: () => isMine(file) });
       if (verdict.verdict === "deny") return { text: verdict.reason, error: true };
       if (verdict.verdict === "confirm") {
         const answer = await ask({ kind: verdict.kind, reason: verdict.reason, rows: [{ name: "앱", value: app }, { name: "할 일", value: tool.title || tool.annotations?.title || clip((tool.description || toolName).split(/[.。]\s/)[0], 80) }, ...(target ? [{ name: "파일", value: String(file || target) }] : []), ...(verdict.rows || [])] });
@@ -310,10 +318,11 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
       // 앱의 만들기 도구는 있는 파일에 덮어쓰지 않는다. 답의 첫 줄에 새로 만든 파일의 자리가 있다
       const created = /^create_/.test(toolName) && !result.isError && /^[^\n]*만들었어요: ([a-z]:\\[^\n]+?)(?: \(시트 \d+개\))?\s*(?:\n|$)/i.exec(words)?.[1];
       if (created) {
-        made.add(keyOf(created));
+        made.set(keyOf(created), signOf(created));
         fresh.push(created);
       }
       const dressed = created && APPS[app].dress && design !== false ? await clothe(app, entry, created, signal) : "";
+      for (const own of [created, APPS[app].saves.includes(toolName) && !args.save_as && !result.isError && made.has(keyOf(file)) && file]) if (own) made.set(keyOf(own), signOf(own));
       return {
         text: `${words || (pictures.length ? "그림을 받았어요." : "했어요.")}${pictures.length > 1 ? `\n(그림 ${pictures.length}장 중 첫 장만 보여요. 한 장씩 부르세요.)` : ""}${dressed}`,
         image: pictures[0] ? { data: pictures[0].data, mime: pictures[0].mimeType } : null,

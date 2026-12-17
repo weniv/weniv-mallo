@@ -103,7 +103,7 @@ const selectedNames = (snap) => {
   return files.length ? files : chosen(/^treeitem$/i);
 };
 
-const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null, skills = null, ask, readClipboard = () => "", writeClipboard = () => {}, reopen = async () => null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, settleMs = 450 }) => {
+const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null, skills = null, ask, readClipboard = () => "", writeClipboard = () => {}, reopen = async () => null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, limit = () => TREE_LIMIT, settleMs = 450 }) => {
   const windows = new Map();
   const snaps = new Map();
   /** AI가 마지막으로 본 창 전체 글 (찾기로 거른 것은 빼고). 무엇이 바뀌었는지 견줄 때 쓴다 */
@@ -265,6 +265,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       const names = selectedNames(snaps.get(win.id));
       if (names.length) rows.push({ name: "고른 것", value: `${names.slice(0, 12).join("\n")}${names.length > 12 ? `\n… 모두 ${names.length}개` : ""}` });
     }
+    if (win && kind === "file") rows.push({ name: "보낼 파일", value: [...(pickerFiles(win) || []), ...(action.double ? [action.element?.label || ""] : [])].filter(Boolean).join("\n") || "이름을 읽을 수 없어요" });
     if (action.keys) rows.push({ name: "누를 키", value: action.keys.join(" + ") });
     if (kind === "paste") rows.push({ name: "붙여 넣을 글", value: clip(readClipboard() || "글이 아닌 것 (그림·파일 등)", 2000) });
     if (action.type === "click") {
@@ -288,6 +289,12 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     return null;
   };
 
+  /** 파일 고르기(열기) 창이면 이름 칸에 적힌 파일들. 그런 창이 아니면 undefined */
+  const pickerFiles = (win) => {
+    const fields = [...(snaps.get(win.id)?.elements.values() || [])].filter((element) => /^(edit|combobox)$/i.test(element.role || "") && /^(파일\s*이름|file\s*name)/i.test((element.label || "").trim()));
+    return fields.length ? [...new Set(fields.map((element) => String(element.value || "").trim()).filter(Boolean))] : undefined;
+  };
+
   const pass = async (action) => {
     alive();
     const { win } = action;
@@ -300,6 +307,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       typed: note,
       spent,
       names: win ? [...(snaps.get(win.id)?.elements.values() || [])].filter((element) => /^(edit|combobox)$/i.test(element.role || "")).map((element) => String(element.value || "")) : [],
+      files: win ? pickerFiles(win) : undefined,
       mayType: mayType.has(place),
       hasPassword: win ? !!snaps.get(win.id)?.hasPassword : false,
       sendByUser: win ? sendByUser(win) : false,
@@ -474,7 +482,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     const changed = changedLines(before, snap.tree);
     if (changed && !changed.length) return `${done}${title}\n화면 글에는 바뀐 것이 보이지 않아요. 필요하면 look으로 그림을 보세요.${extra}`;
     if (changed) return `${done}${title}\n바뀐 줄:\n<screen>\n${changed.join("\n")}\n</screen>${extra}`;
-    const shown = fit(snap.tree);
+    const shown = fit(snap.tree, limit());
     return `${done}${title}\n지금 화면 (번호가 새로 매겨졌어요):\n<screen>\n${shown.text}\n</screen>${shown.cut || snap.truncated ? `\n${MORE}` : ""}${extra}`;
   };
 
@@ -527,7 +535,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       void show("read", "읽는 중");
       const guides = hintsFor(hints, win).filter((hint) => !hinted.has(hint.name));
       guides.forEach((hint) => hinted.add(hint.name));
-      const shown = fit(snap.tree, args.more ? TREE_LIMIT * 3 : TREE_LIMIT);
+      const shown = fit(snap.tree, args.more ? limit() * 3 : limit());
       const parts = [`창 ${describe(win)}`];
       if (guides.length) parts.push(`이 프로그램을 쓰는 법:\n${guides.map((hint) => hint.body).join("\n\n")}`);
       if (image) parts.push(`그림 크기 ${snap.imageSize?.join("×")} (click의 x·y는 이 그림의 점 위치)`);
@@ -800,7 +808,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       // 바로 가기(연결)를 거쳐 다른 파일을 가리킬 수 있어 실제 파일로 다시 본다
       const read = () => {
         try {
-          const file = fs.realpathSync(String(args.path).trim());
+          const file = fs.realpathSync.native(String(args.path).trim()); // 짧은 이름(APPDAT~1)도 풀린다
           const stat = fs.statSync(file);
           return stat.isFile() ? { file, size: stat.size, time: stat.mtimeMs } : null;
         } catch { return null; }
@@ -884,8 +892,9 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     },
     async save_skill(args) {
       if (!skills) return { text: "지금은 스킬을 만들 수 없어요.", error: true };
+      if (args.text.length > 6000) return { text: "스킬은 6000자까지예요. 꼭 필요한 순서만 남겨 줄이세요.", error: true };
       onStep("스킬을 적고 있어요");
-      const answer = await ask({ kind: "skill", reason: "넣어 두면 다음부터 이 순서대로 해요. 설정의 스킬에서 고치고 지울 수 있어요.", rows: [{ name: "이름", value: args.name }, { name: "쓰는 때", value: args.description }, { name: "내용", value: clip(args.text, 1500) }] });
+      const answer = await ask({ kind: "skill", reason: "넣어 두면 다음부터 이 순서대로 해요. 설정의 스킬에서 고치고 지울 수 있어요.", rows: [{ name: "이름", value: args.name }, { name: "쓰는 때", value: args.description }, { name: "내용", value: args.text }] });
       alive();
       log({ type: "ask", action: "save_skill", kind: "skill", answer: answer ? "허용" : "거절" });
       if (!answer) return { text: "사용자가 넣지 않기로 했어요.", refused: true };

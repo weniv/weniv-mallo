@@ -184,7 +184,10 @@ function start() {
     if (settings.get("ai") === "claude") return claude.createConversation({ ...options, model: () => settings.get("claudeModel") });
     return chatgpt.createConversation({ ...options, model: chatgptModel });
   };
+  // 답은 꾸밈 없는 글로 보여 준다: 링크는 이름만, 별표는 뺀다
+  const plain = (text) => text.replace(/!?\[([^\]]+)\]\([^)\s]*\)?/g, "$1").replace(/\*\*/g, "");
   let reply = null;
+  let raw = "";
   const agent = createAgent({
     desk: newDesk(),
     createConversation,
@@ -195,13 +198,15 @@ function start() {
       } else if (event.type === "delta") {
         if (!reply) {
           reply = { role: "ai", text: "" };
+          raw = "";
           state.messages.push(reply);
         }
-        reply.text += event.text;
+        raw += event.text;
+        reply.text = plain(raw);
         push();
       } else if (event.type === "done") {
-        if (reply) reply.text = event.text;
-        else say("ai", event.text);
+        if (reply) reply.text = plain(event.text);
+        else say("ai", plain(event.text));
       }
     },
   });

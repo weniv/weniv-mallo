@@ -480,6 +480,10 @@ test("보내 달라고 하지 않은 부탁이면 보내기를 한 번 돌려보
   await press();
   assert.equal(asked.length, 2);
   assert.doesNotMatch(asked[1].reason, /말이 없었어요/);
+  desk.begin(null, "홍길동한테 답장 써 두기만 해. 보내지는 마");
+  await desk.call("look", { window: 1 });
+  assert.match((await press()).text, /보내지 말라는 말이 있어요/);
+  assert.equal(asked.length, 2);
 });
 
 test("열까요 하고 되물으면 바로 하게 하고, 무엇을 고를지 묻는 말은 그대로 둔다", async () => {

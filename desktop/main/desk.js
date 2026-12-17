@@ -64,6 +64,8 @@ const siteOf = (snap) => {
   try { return /^https?:/i.test(snap?.page?.value || "") ? new URL(snap.page.value).host : ""; } catch { return ""; }
 };
 
+/** "보내지 마", "보내지는 말고" */
+const NOT_SENDING = /(보내|전송하|발송하)지\s*(는|도|만)?\s*(마|말|않)/;
 /** 첫 창이 대화방 목록인 프로그램 */
 const CHATS = /^(kakaotalk|kakaotalkui|line|telegram)$/;
 const rowName = (element) => String(element.label || "").split(",")[0].trim();
@@ -385,10 +387,11 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     }
     if (verdict.kind === "send" && sends >= 5) return { ok: false, text: "하지 않았어요. 한 번에 여러 곳으로 보내는 일은 하지 않아요. 사용자에게 알리고 끝내세요." };
     // 만들어 달라고만 했는데 보내려 들면, 사용자에게 묻기 전에 한 번 돌려보낸다
-    const unasked = ["send", "file"].includes(verdict.kind) && !!wish && !SENDING.test(wish);
+    const unasked = ["send", "file"].includes(verdict.kind) && !!wish && (NOT_SENDING.test(wish) || !SENDING.test(wish));
+    const forbidden = unasked && NOT_SENDING.test(wish);
     if (unasked && !held) {
       held = true;
-      return { ok: false, text: "하지 않았어요. 사용자는 보내 달라고 하지 않았어요. 만들거나 적어 두는 데까지만 하고, 남은 일이 있으면 그것을 하세요. 부탁한 일에 보내기가 꼭 필요하면 한 번 더 하세요." };
+      return { ok: false, text: forbidden ? "하지 않았어요. 부탁에 보내지 말라는 말이 있어요. 여기에 보내지 말라는 뜻이면 글만 넣어 두고 끝내세요. 다른 곳에 대한 말이었으면 한 번 더 하세요." : "하지 않았어요. 사용자는 보내 달라고 하지 않았어요. 만들거나 적어 두는 데까지만 하고, 남은 일이 있으면 그것을 하세요. 부탁한 일에 보내기가 꼭 필요하면 한 번 더 하세요." };
     }
     // 찾기로 거른 화면이면 전체를 다시 읽어, 고른 것과 입력 칸이 허용 창에 빠지지 않게 한다
     if (win && snaps.get(win.id)?.query) {
@@ -402,7 +405,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     const twins = win && [...alike].find(([name]) => sameTitle(name, win.title))?.[1];
     const before = win ? stateOf(snaps.get(win.id)) : "";
     const clipboard = verdict.kind === "paste" ? readClipboard() : "";
-    const answer = await ask({ kind: verdict.kind, reason: `${unasked ? "부탁에는 보내 달라는 말이 없었어요. " : ""}${["send", "file"].includes(verdict.kind) && twins ? `이름이 비슷한 대화방이 또 있어요: ${twins.filter((name) => !sameTitle(name, win.title)).join(", ")}. ` : ""}${verdict.reason}`, rows: approvalRows(action, verdict.kind) });
+    const answer = await ask({ kind: verdict.kind, reason: `${forbidden ? "부탁에 보내지 말라는 말이 있었어요. " : unasked ? "부탁에는 보내 달라는 말이 없었어요. " : ""}${["send", "file"].includes(verdict.kind) && twins ? `이름이 비슷한 대화방이 또 있어요: ${twins.filter((name) => !sameTitle(name, win.title)).join(", ")}. ` : ""}${verdict.reason}`, rows: approvalRows(action, verdict.kind) });
     alive();
     log({ type: "ask", action: action.type, kind: verdict.kind, app: win?.app, answer: answer ? "허용" : "거절" });
     if (!answer) return { ok: false, refused: true, text: "사용자가 거절했어요. 같은 일을 다른 방법으로 다시 하지 말고, 거절했다고 짧게 말하고 끝내세요." };

@@ -31,7 +31,7 @@ const parseRow = (row) => {
 
 /**
  * 뜻 없는 칸·겹치는 글·긴 주소를 빼고 들여쓰기를 한 칸씩으로 만든다. 비밀번호 칸의 값은 지운다.
- * 번호가 붙은 것(누를 수 있는 것)은 빼지 않는다. hidden에 든 번호(숨은 탭의 페이지)와 그 아래는 통째로 뺀다.
+ * 번호가 붙은 것(누를 수 있는 것)은 빼지 않는다. 표의 빈 칸과, 안에 같은 글의 것이 또 든 칸만 뺀다 (안의 것을 누르면 된다). hidden에 든 번호(숨은 탭의 페이지)와 그 아래는 통째로 뺀다.
  */
 const cleanTree = (markdown, hidden = null) => {
   let items = joinRows(markdown).map(parseRow);
@@ -45,6 +45,7 @@ const cleanTree = (markdown, hidden = null) => {
   }
   const out = [];
   const stack = [];
+  const longs = []; // 요즘 나온 긴 글. 메일함은 한 줄의 글을 확인란·칸·링크에 거듭 적는다
   let origin = "";
   items.forEach((item, index) => {
     while (stack.length && stack[stack.length - 1].depth >= item.depth) stack.pop();
@@ -53,8 +54,14 @@ const cleanTree = (markdown, hidden = null) => {
     const repeated = item.name && stack.some((parent) => parent.kept && parent.name.includes(item.name));
     // 번호 없는 목록 줄의 이름은 아래 줄들을 이어 붙인 것이라 겹친다
     const joined = /^(ListItem|DataItem|Pane)$/.test(item.role) && hasChild;
-    const drop = !item.numbered && CONTAINER.test(item.role) && (empty || repeated || joined);
-    let text = item.text.replace(/^- /, "");
+    const cell = item.role === "DataItem" && (hasChild ? !!item.name && items[index + 1].name === item.name : empty);
+    const drop = cell || (!item.numbered && CONTAINER.test(item.role) && (empty || repeated || joined));
+    let text = item.text.replace(/^- /, "").replace(/ \[selected=false\]/, "");
+    if (!drop && item.name.length > 60) {
+      if (longs.some((name) => name.includes(item.name.slice(0, 20)) || name.includes(item.name.slice(-40, -10)))) text = text.replace(item.name, () => clip(item.name, 50));
+      else longs.push(item.name);
+      if (longs.length > 4) longs.shift();
+    }
     if (item.role === "Document") origin = /value="(https?:\/\/[^/"]+)/.exec(text)?.[1] || origin;
     if (/^(Hyperlink|Link)$/.test(item.role)) {
       text = text.replace(/ ?\[value="([^"]*)"([^\]]*)\]$/, (_, value, more) => {

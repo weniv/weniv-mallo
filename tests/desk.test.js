@@ -273,6 +273,16 @@ test("화면 글을 줄이되 누를 수 있는 것은 남긴다", () => {
   assert.match(long.text, /\[9\] Edit "메시지 입력"$/);
 });
 
+test("메일함 한 줄에 거듭 적힌 글은 한 번만 길게 준다", () => {
+  const body = "회의 자료를 붙입니다. 금요일까지 보시고 고칠 곳을 적어 답장해 주세요. 빠진 표는 월요일에 다시 보냅니다.";
+  const whole = `읽지 않음, 김하늘 , 주간 회의 자료 안내 , 오전 9:10 , ${body}`;
+  const tree = cleanTree(`- DataGrid\n  - [1] DataItem [selected=false]\n  - [2] DataItem "${whole}" [selected=false]\n    - [3] CheckBox "${whole}" [selected=false]\n  - [4] DataItem "주간 회의 자료 안내 - ${body}" [selected=false]\n    - [5] Hyperlink "주간 회의 자료 안내 - ${body}"\n  - [6] DataItem "오전 9:10" [selected=false]`);
+  assert.equal(tree.split(body).length, 2, tree);
+  // 누를 수 있는 것은 그대로 있다
+  for (const row of ['[3] CheckBox "읽지 않음', '[5] Hyperlink "주간 회의', '[6] DataItem "오전 9:10"']) assert.ok(tree.includes(row), tree);
+  assert.ok(!tree.includes("[1]") && !tree.includes("[2]"), tree);
+});
+
 test("길잡이 읽기와 도구 값 검사", () => {
   const hint = parseHint("a.md", "---\napp: Discord, x\nsend: user\n---\n본문");
   assert.deepEqual([hint.apps, hint.sendByUser, hint.body], [["discord", "x"], true, "본문"]);

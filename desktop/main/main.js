@@ -508,7 +508,8 @@ function start() {
       panel.focus();
       if (open) panel.webContents.send("shown");
     } else panel.showInactive();
-    panel.setAlwaysOnTop(true, "floating");
+    // "floating"은 작업 표시줄 바로 뒤에 둔다. 전체 화면 프로그램이 떠 있으면 작업 표시줄이 맨 위에서 내려와 있어서 위젯까지 함께 내려간다
+    panel.setAlwaysOnTop(true, "pop-up-menu");
   };
   const createPanel = () => {
     panel = new BrowserWindow({

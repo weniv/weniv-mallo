@@ -77,12 +77,13 @@ const createCoach = (request) => {
    * @param {{ text: string, steps: number, calls: number, acts: number, wrote: boolean, left?: number }} now calls: 부른 도구, acts: 읽기 말고 한 일, wrote: 글을 넣었나, left: 밖으로 나갔을 일의 수
    * @returns {{ again?: string, say?: string } | null} again: 되돌리며 할 말, say: 답 대신 전할 말
    */
-  return ({ text, steps, calls, acts, wrote, left, looked = true }) => {
+  return ({ text, steps, calls, acts, wrote, left, looked = true, gap = "" }) => {
     const short = text.length < 160;
     if (!calls && again < 2 && text.length < 500 && CANNOT_EN.test(text) && !SECRET.test(request + text)) return retry(CAN);
     if (!calls && again < 2 && (short || isOrder(request)) && text.length < 500 && CANNOT.test(text) && !TALK.test(request) && !SECRET.test(request + text)) return retry(CAN);
     if (again < 2) {
       const end = last(text);
+      if (gap && steps <= 12) return retry(`아직 ${gap}`);
       if (steps <= 3 && short && MAY_I.test(end) && !WHICH.test(text) && !MORE.test(end)) return retry(GO);
       if (!looked && short && /까요\s*\?|주세요\s*[.?]?\s*$|\?\s*(\([^)]*\))?\s*$/.test(text) && SEEN_THERE.test(request) && !TO_SEND.test(request) && !TO_WHOM.test(request) && !TALK.test(request) && !SECRET.test(request + text)) return retry(LOOK);
       if (looked && !acts && isOrder(request) && SEEN_THERE.test(request) && repeats(request, end)) return retry(ALREADY);
@@ -116,9 +117,17 @@ const SOURCES = [
 const createScout = (request) => {
   let on = TODO[0].test(request) && !TODO[1].test(request) && isOrder(request);
   const seen = new Set();
+  let told = false;
+  const calendar = /캘린더|calendar/i.test(request) && !/(등록|추가|넣어|적어|만들|잡아|add|create|schedule a|put )/i.test(request);
   return {
     saw(name, text) {
       if (name === "look") for (const [place, sign] of SOURCES) if (sign.test(text)) seen.add(place);
+    },
+    /** 캘린더를 물었는데 메일만 보고 답하려 하면 어디를 봐야 하는지 (한 번만) */
+    gap() {
+      if (!calendar || told || seen.has("오늘 캘린더")) return "";
+      told = true;
+      return `캘린더를 보지 않았다. ${SOURCES[0][2]}. 그 일정으로 답한다.`;
     },
     /** @returns {string} 돌려보낼 때 할 말. 그대로 해도 되면 빈 글 */
     stop(name, args = {}) {

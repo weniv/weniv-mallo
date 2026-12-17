@@ -140,3 +140,18 @@ test("이미 시킨 일을 되묻거나 앱을 열어 달라고 미루면 스스
   assert.match(see("What is on my calendar this afternoon?", lazy, now).again, /네가 연다/);
   assert.equal(see("네이버 메일 보여 줘", "로그인 화면이에요. 직접 로그인하고 창을 열어 주세요.", now), null);
 });
+
+test("캘린더를 물었는데 메일만 보고 답하려 하면 캘린더를 열게 한다", () => {
+  const ask = "What is on my calendar this afternoon?";
+  const blind = createScout(ask);
+  blind.saw("look", "받은편지함 (5) - Gmail");
+  const gap = blind.gap();
+  assert.match(gap, /open_url로 https:\/\/calendar/);
+  assert.match(see(ask, "You have two emails this afternoon.", { gap }).again, /캘린더를 보지 않았다/);
+  assert.equal(blind.gap(), "");
+  const fine = createScout(ask);
+  fine.saw("look", "Google Calendar - 12월 18일");
+  assert.equal(fine.gap(), "");
+  assert.equal(createScout("캘린더에 내일 3시 회의 등록해 줘").gap(), "");
+  assert.equal(createScout("메모장에 적어 줘").gap(), "");
+});

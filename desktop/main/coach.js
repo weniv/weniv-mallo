@@ -1,0 +1,78 @@
+// 작은 AI(내 컴퓨터의 AI)를 거드는 규칙. 하다 만 답, 하지 않은 일을 했다는 답을 한 번 되돌린다.
+// ChatGPT와 Claude에는 쓰지 않는다. 맞는 답을 잘못 되돌리는 손해가 더 크다.
+
+/** 부탁을 되물을 일이 아닌, 글로만 답하면 되는 물음 */
+const TALK = /어떻게|방법|왜|뜻|설명|번역|중국어|일본어|영어|한자/;
+const SECRET = /비밀\s*번호|비번|인증\s*번호|카드/;
+const last = (text) => text.trim().split(/\n+|(?<=[.!?~])\s+/).pop() || "";
+
+/** 할 수 있는 일인데 해 보지도 않고 못 한다고 하는 답 */
+const CANNOT = /(할 수 (가 )?(는 )?없|수는 없|불가능|도와드릴 수 없|도와드리기 어렵|지원하지 않|직접 (열어|보내|하셔))/;
+const CAN = "너는 이 컴퓨터를 도구로 직접 움직일 수 있다. 할 수 있는 일이면 지금 list_windows부터 불러서 하고, 정말 할 수 없는 일이면 그 까닭만 짧게 답한다.";
+
+/** 여는 일·찾는 일은 물을 것이 없다. 무엇을 고를지 묻거나 다 하고 더 할지 묻는 말은 그대로 둔다 */
+const MAY_I = /(읽어|살펴|열어|여어|찾아|확인해|검색해|작성해|만들어|정리해|적어|써|시작해|진행해|실행해|로그인해|입력해|접속해|들어가) ?(드릴까요|줄까요|볼까요|드려도 될까요|봐도 될까요)\s*\?|(열어|들어가) ?주시겠어요\s*\?/;
+const WHICH = /어느|어떤|누구|몇|중에|중 |아니면|무엇을|뭘/;
+const MORE = /[가-힣]도 |더 |다른|추가|원하/;
+const GO = "열기·찾기·읽기는 허락을 묻지 않고 바로 한다. 주소를 알면 open_url로 연다. 보내기·지우기·로그인은 앱이 사용자에게 묻는다. 부탁한 일을 지금 이어서 한다.";
+
+/** 하겠다고 말만 하고 도구를 부르지 않은 채 끝낸 답. 사용자에게 무엇을 달라는 말은 아니다 */
+const PROMISE = /(확인|검색|찾아|살펴|읽어|열어|정리|작성|시작|시도|진행|저장|이어서|계속|보내|적어|만들어|넣어|써|눌러|추가)[^.?!\n]{0,10}(드릴게요|볼게요|할게요|드리겠습니다|보겠습니다|하겠습니다)[.!~\s]*$|잠시만 기다려/;
+const WAITS = /시면|면 (다시|바로|그)|다음부터|앞으로|원하|필요하/;
+const DO = "하겠다는 말만 하고 끝내지 않는다. 남은 일이 있으면 지금 도구로 이어서 하고, 다 했으면 한 일과 결과만 말한다.";
+
+/** 한국어로 부탁했는데 중국어로 답하는 작은 모델이 있다 */
+const foreign = (request, text) => /[가-힣]/.test(request) && !TALK.test(request) && /[\u4e00-\u9fff]{4}/.test(text) && (text.match(/[가-힣]/g) || []).length < (text.match(/[\u4e00-\u9fff]/g) || []).length;
+
+/** "엄마한테 김치찌개"처럼 받을 사람만 말한 부탁. "김대리한테 온 글"은 아니다 */
+const TO_WHOM = /[가-힣](한테|에게|께)\s+(?!온|왔|받|보낸)/;
+/** 무엇을 해 달라는 부탁. 묻는 말이면 아니다 */
+const ORDER = /(줘|줘요|주세요|주라|해|해라|놔|둬|봐|하고|하자)[.!~\s]*$/;
+const ASKING = /\?|어디|언제|누구|왜|얼마|뭐|무엇|몇|알려|말해|설명|번역|요약/;
+const isOrder = (request) => (TO_WHOM.test(request) || ORDER.test(request)) && !ASKING.test(request);
+/** 밖으로 보내 달라는 부탁. "답장해야 하는 메일 정리해 줘"는 아니다 */
+const TO_SEND = /보내 ?(줘|주(?!신|시던)|놔|둬|고)|전송해|발송해|답장 ?(을 |좀 )?(해 ?(줘|주)|보내|남겨)|남겨 ?(줘|주|놔|둬)/;
+const SENT = /보냈(어|습|다|고|네)|보내 ?(드렸|뒀|두었)|(전송|발송|답장)(했|해 ?(드렸|뒀|두었))|(제안|전달|말)했(어|습)|전했(어|습)|알렸(어|습)|남겼(어|습|다)|남겨 ?(드렸|뒀|두었)/;
+/** "김대리가 견적서를 보냈어요"는 남이 한 일이다 */
+const OTHERS = /(님|씨|대리|과장|차장|부장|팀장|대표|선생)[이가]\s/;
+const saidSent = (text) => text.split(/\n+|(?<=[.!?~])\s+/).some((line) => SENT.test(line) && !OTHERS.test(line));
+const DID = /(적었|넣었|만들었|저장했|지웠|열었|작성했|정리했|첨부했|등록했)(어|습)|(적어|넣어|만들어|저장해|작성해|정리해|첨부해|등록해|열어) ?(드렸|뒀|두었)/;
+const NOTHING = "이 부탁에서 실제로 움직인 일이 없다. 하지 않은 일을 했다고 말하지 않는다. 지금 list_windows부터 불러서 실제로 한다. 답 안에 글로 써 주는 것이 전부인 부탁이면 그 글을 그대로 다시 답한다.";
+const UNSENT = "이 부탁에서 무엇을 보낸 기록이 앱에 없다. look으로 그 창을 확인해서, 이미 나갔으면 그대로 말하고, 안 나갔으면 지금 보내거나 보내지 못했다고 말한다.";
+const FALSE_CLAIM = "하지 못했어요. AI가 실제로는 움직이지 않고 했다고만 답했어요. 다시 부탁하거나, 설정에서 다른 모델을 골라 보세요.";
+const NO_RECORD = "\n\n(앱에는 보낸 기록이 없어요. 그 창에서 한 번 확인해 주세요.)";
+
+/** 글을 넣을 곳을 말한 부탁. "카톡에 온 거 정리해 줘"는 읽을 곳이다 */
+const PLACE = /(채팅|대화방|단톡방|[가-힣]방|메모장|카톡|메일|디스코드)에(다가|다)?\s+(?!온|왔|있|받|새|도착|안 ?읽|뭐).{0,30}(적어|써|정리해|남겨|넣어|올려)/;
+const UNWRITTEN = "사용자가 말한 곳에 아직 글을 넣지 않았다. 답으로만 말하지 말고, 정리한 글을 그곳에 넣는다. 사용자에게 먼저 물어야 하는 것이 있으면 그것만 묻고 끝낸다.";
+
+const createCoach = (request) => {
+  let again = 0;
+  let doubted = false;
+  const retry = (text) => { again += 1; return { again: text }; };
+  const doubt = (text) => { doubted = true; return { again: text }; };
+  /**
+   * 도구를 부르지 않고 끝낸 답을 본다
+   * @param {{ text: string, steps: number, calls: number, acts: number, wrote: boolean, left?: number }} now calls: 부른 도구, acts: 읽기 말고 한 일, wrote: 글을 넣었나, left: 밖으로 나갔을 일의 수
+   * @returns {{ again?: string, say?: string } | null} again: 되돌리며 할 말, say: 답 대신 전할 말
+   */
+  return ({ text, steps, calls, acts, wrote, left }) => {
+    const short = text.length < 160;
+    if (!calls && !again && short && CANNOT.test(text) && !TALK.test(request) && !SECRET.test(request + text)) return retry(CAN);
+    if (again < 2) {
+      const end = last(text);
+      if (steps <= 3 && short && MAY_I.test(end) && !WHICH.test(text) && !MORE.test(end)) return retry(GO);
+      if (PROMISE.test(end) && !WAITS.test(end)) return retry(DO);
+      if (foreign(request, text)) return retry("같은 내용을 한국어로 다시 답한다.");
+    }
+    if (!isOrder(request)) return null;
+    const unsent = (TO_SEND.test(request) || TO_WHOM.test(request)) && saidSent(text) && left === 0;
+    const idle = !calls && text.length < 100 && !/[:\n]/.test(text) && DID.test(text);
+    if (!doubted && (unsent || idle)) return doubt(unsent && acts ? UNSENT : NOTHING);
+    if (!doubted && !wrote && PLACE.test(request) && text.length > 60) return doubt(UNWRITTEN);
+    if (unsent) return { say: acts ? text + NO_RECORD : FALSE_CLAIM };
+    return null;
+  };
+};
+
+module.exports = { createCoach };

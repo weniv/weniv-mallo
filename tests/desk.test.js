@@ -274,7 +274,7 @@ test("해 보지도 않고 못 한다고 하면 한 번 다시 시킨다", async
   const answers = [{ text: "카카오톡은 직접 열어 보내셔야 해요. 도와드릴 수 없어요.", calls: [] }, { text: "", calls: [{ id: "1", name: "list_windows", args: {} }] }, { text: "할 수 없는 일이었어요.", calls: [] }];
   const agent = createAgent({
     desk: { begin() {}, reset() {}, forget() {}, call: async () => ({ text: "창" }) },
-    createConversation: () => ({ addUser: (text) => given.push(text), addResults() {}, next: async () => answers.shift() }),
+    createConversation: () => ({ small: true, addUser: (text) => given.push(text), addResults() {}, next: async () => answers.shift() }),
     onEvent: (event) => events.push(event.type),
   });
   const result = await agent.run("가족방에 늦는다고 보내 줘");
@@ -319,7 +319,7 @@ test("칸이 여럿인 웹 양식에서는 어느 칸인지 정하게 한다", a
 test("거절된 일을 되풀이해도 멈추고, 엉뚱한 말로 답하면 한국어로 다시 답하게 한다", async () => {
   let turn = 0;
   const say = [];
-  const make = (next) => createAgent({ desk: { begin() {}, reset() {}, forget() {}, call: async () => ({ ok: false, text: "하지 않았어요." }) }, createConversation: () => ({ addUser: (text) => say.push(text), addResults() {}, next }) });
+  const make = (next) => createAgent({ desk: { begin() {}, reset() {}, forget() {}, call: async () => ({ ok: false, text: "하지 않았어요." }) }, createConversation: () => ({ small: true, addUser: (text) => say.push(text), addResults() {}, next }) });
   const looped = await make(async ({ plain }) => { turn += 1; return plain ? { text: "못 했어요.", calls: [] } : { text: "", calls: [{ id: String(turn), name: "press_keys", args: { window: 1, keys: ["return"] } }] }; }).run("보내 줘");
   assert.equal(looped.text, "못 했어요.");
   assert.ok(turn <= 6, `${turn}번`);
@@ -490,7 +490,7 @@ test("열까요 하고 되물으면 바로 하게 하고, 무엇을 고를지 �
   const run = async (first) => {
     const told = [];
     const answers = [first, "로그인 화면이에요."];
-    const agent = createAgent({ desk: { begin() {}, reset() {}, forget() {}, call: async () => ({ text: "" }) }, createConversation: () => ({ addUser: (text) => told.push(text), addResults() {}, next: async () => ({ text: answers.shift(), calls: [] }) }) });
+    const agent = createAgent({ desk: { begin() {}, reset() {}, forget() {}, call: async () => ({ text: "" }) }, createConversation: () => ({ small: true, addUser: (text) => told.push(text), addResults() {}, next: async () => ({ text: answers.shift(), calls: [] }) }) });
     return { text: (await agent.run("네이버 로그인해 줘")).text, told };
   };
   const opened = await run("네이버 로그인 페이지를 열어 드릴까요?");
@@ -572,7 +572,7 @@ test("도구를 쓰지 않고 했다고 답하면 다시 시키고, 그래도 �
   const run = async (request, answers, left = 0) => {
     const told = [];
     let calls = 0;
-    const agent = createAgent({ desk: { begin() {}, reset() {}, forget() {}, left: () => left, call: async () => { calls += 1; return { text: `눌렀어요 ${calls}` }; } }, createConversation: () => ({ addUser: (text) => told.push(text), addResults() {}, next: async () => ({ calls: [], text: "", ...answers.shift() }) }) });
+    const agent = createAgent({ desk: { begin() {}, reset() {}, forget() {}, left: () => left, call: async () => { calls += 1; return { text: `눌렀어요 ${calls}` }; } }, createConversation: () => ({ small: true, addUser: (text) => told.push(text), addResults() {}, next: async () => ({ calls: [], text: "", ...answers.shift() }) }) });
     return { text: (await agent.run(request)).text, told };
   };
   const lied = { text: "김대리에게 견적서를 보내드렸어요." };

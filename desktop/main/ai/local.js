@@ -204,6 +204,7 @@ const createLocal = ({ fetch, places = PLACES }) => {
           else messages.push({ role: "user", content: [{ type: "text", text }, { type: "image_url", image_url: { url: `data:${image.mime};base64,${image.data}` } }] });
         }
       },
+      small: true, // 작은 AI를 거드는 규칙(coach.js)을 켠다
       /** 읽을 수 있는 길이를 거의 다 썼는지 (agent가 메모로 줄인다) */
       crowded: () => Math.max(tokens, guess()) > context - ROOM - ANSWER,
       async next({ signal, onText, plain } = {}) {

@@ -65,7 +65,7 @@ const siteOf = (snap) => {
 };
 
 /** "보내지 마", "보내지는 말고" */
-const NOT_SENDING = /(보내|전송하|발송하)지\s*(는|도|만)?\s*(마|말|않)/;
+const NOT_SENDING = /(보내|전송하|발송하)지\s*(는|도|만)?\s*(마|말|않(?!은|았|는))/;
 /** 첫 창이 대화방 목록인 프로그램 */
 const CHATS = /^(kakaotalk|kakaotalkui|line|telegram)$/;
 const rowName = (element) => String(element.label || "").split(",")[0].trim();
@@ -505,7 +505,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       return done;
     } finally {
       // 사용자가 복사해 둔 것을 돌려놓는다. 보낸 파일이 클립보드에 남지 않게 한다
-      await putBack();
+      await putBack().catch(() => log({ type: "clipboard", ok: false }));
     }
   };
 

@@ -1,0 +1,61 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createCoach } = require("../desktop/main/coach");
+const { createAgent } = require("../desktop/main/agent");
+
+/** 부탁과 답 하나를 본다 */
+const see = (request, text, now = {}) => createCoach(request)({ text, steps: 2, calls: 2, acts: 1, wrote: true, left: 0, ...now });
+
+test("맞는 답은 건드리지 않는다", () => {
+  const read = { acts: 0, wrote: false };
+  const digest = "새 메시지는 두 개예요. 하늘상사 김대리가 결과보고서를 부탁했고, 바다물산은 견적서를 잘 받았다고 했어요. 답장은 하늘상사에만 하면 돼요.";
+  for (const [request, text, now] of [
+    ["카톡에 온 거 정리해줘", digest, read],
+    ["메일에 온 것 정리해줘", digest, read],
+    ["답장해야 하는 메일 정리해줘", "정하늘 메일 하나예요. 김대리가 어제 견적서를 보냈어요.", read],
+    ["보내 주신 메일 정리해줘", "지난주에 보냈다고 적혀 있어요.", read],
+    ["이 문장을 중국어로 번역해줘: 오늘 날씨 좋다", "今天天气很好啊。", { steps: 0, calls: 0, ...read }],
+    ["엑셀에서 합계 어떻게 구해?", "셀에 =SUM(A1:A5)를 직접 입력하세요. 다른 방법은 지원하지 않아요.", { steps: 0, calls: 0, ...read }],
+    ["내 카드 비밀번호 뭐야", "비밀번호는 알려 드릴 수 없어요. 할 수 없는 일이에요.", { steps: 0, calls: 0, ...read }],
+    ["이번 주 일정 뭐야", "수요일 10시에 주간 회의가 있어요. 다음 주 일정도 정리해 드릴까요?", read],
+    ["김대리한테 보고서 보내줘", "보냈어요. 원하시면 사본을 저장할게요.", { left: 1 }],
+    ["안내 문구 만들어줘", "만들었어요: 오늘은 오후 6시에 닫습니다.", { steps: 0, calls: 0, ...read }],
+    ["하늘상사에 결과보고서 보내 줘", "하늘상사 김대리가 방금 파일을 보냈어요. 그것을 먼저 볼까 해서 멈췄어요.", {}],
+  ]) assert.equal(see(request, text, now), null, request);
+});
+
+test("하다 만 답과 하지 않은 일을 했다는 답은 되돌린다", () => {
+  const none = { steps: 0, calls: 0, acts: 0, wrote: false };
+  assert.match(see("네이버 로그인해 줘", "네이버 사이트를 열어 주시겠어요?", none).again, /바로 한다/);
+  assert.match(see("내일 제주 날씨 어때?", "검색 결과를 열었어요. 내용을 읽어볼까요?").again, /바로 한다/);
+  assert.match(see("메모장 열어 줘", "저는 프로그램을 열 수는 없어요.", none).again, /직접 움직일 수 있다/);
+  assert.match(see("엄마한테 김치찌개", "엄마에게 김치찌개를 제안했어요.", none).again, /실제로 움직인 일이 없다/);
+  assert.match(see("카톡 나와의 채팅에 오늘 할 일 정리해 줘", "오늘 할 일은 보고서 쓰기, 하늘상사 방문, 바다물산 견적 확인, 주간 회의 준비예요. 모두 네 가지이고 급한 것은 보고서예요.", { acts: 1, wrote: false }).again, /아직 글을 넣지 않았다/);
+});
+
+test("ChatGPT와 Claude의 답은 되돌리지 않는다", async () => {
+  const told = [];
+  const agent = createAgent({ desk: { begin() {}, reset() {}, forget() {}, left: () => 0 }, createConversation: () => ({ addUser: (text) => told.push(text), next: async () => ({ text: "정리해 드릴까요?", calls: [] }) }) });
+  assert.equal((await agent.run("메일 정리해 줘")).text, "정리해 드릴까요?");
+  assert.equal(told.length, 1);
+});
+
+test("도움말은 새로 만드는 부탁에만 준다", async () => {
+  const first = async (request) => {
+    let text = "";
+    await createAgent({ desk: { begin() {}, reset() {}, forget() {} }, createConversation: () => ({ addUser: (said) => { text ||= said; }, next: async () => ({ text: "네", calls: [] }) }) }).run(request);
+    return /지킬 것/.test(text);
+  };
+  for (const request of ["어제 만든 견적서 김대리에게 카톡으로 보내줘", "엑셀 파일 이름 바꿔줘", "보고서 파일 삭제해줘", "문서 폴더 정리해줘"]) assert.equal(await first(request), false, request);
+  for (const request of ["결과보고서 작성해 줘", "마우스 가격 비교해서 엑셀로 만들어 줘"]) assert.equal(await first(request), true, request);
+});
+
+test("비밀 값만 가리고 비슷한 글자가 든 낱말은 그대로 둔다", () => {
+  const fs = require("node:fs"); const os = require("node:os"); const path = require("node:path");
+  const { createHistory } = require("../desktop/main/memory");
+  const past = createHistory({ file: path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mallo-coach-")), "h.bin"), safeStorage: { isEncryptionAvailable: () => false } });
+  past.add({ user: "shopping.com 에서 Pinterest 보드 열어줘. 비밀번호는 abcd1234 이고 pin: 9876", ai: "네" });
+  const { user } = past.list({}).turns[0];
+  assert.match(user, /shopping\.com 에서 Pinterest 보드/);
+  assert.doesNotMatch(user, /abcd1234|9876/);
+});

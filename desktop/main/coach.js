@@ -22,7 +22,7 @@ const GO_ON = "부탁은 하나가 아니라 전부다. 남은 것도 묻지 말
 const GO = "열기·찾기·읽기는 허락을 묻지 않고 바로 한다. 주소를 알면 open_url로 연다. 보내기·지우기·로그인은 앱이 사용자에게 묻는다. 부탁한 일을 지금 이어서 한다.";
 
 /** 하겠다고 말만 하고 도구를 부르지 않은 채 끝낸 답. 사용자에게 무엇을 달라는 말은 아니다 */
-const PROMISE = /(확인|검색|찾아|살펴|읽어|열어|정리|작성|시작|시도|진행|저장|이어서|계속|보내|적어|만들어|넣어|써|눌러|추가)[^.?!\n]{0,10}(드릴게요|볼게요|할게요|드리겠습니다|보겠습니다|하겠습니다)[.!~\s]*$|잠시만 기다려/;
+const PROMISE = /(확인|검색|찾아|살펴|읽어|열어|정리|작성|시작|시도|진행|저장|이어서|계속|보내|적어|만들어|넣어|써|눌러|추가)[^.?!\n]{0,10}(드릴게요|볼게요|할게요|드리겠습니다|보겠습니다|하겠습니다)[.!~\s]*$|잠시만? 기다려/;
 /** 아무것도 하지 않고 "추천해 드릴게요"처럼 끝낸 답 */
 const WILL = /(드릴|할|볼|둘)게요[.!~\s]*$|겠습니다[.!~\s]*$/;
 const WAITS = /시면|면 (다시|바로|그)|다음부터|앞으로|원하|필요하/;
@@ -39,13 +39,16 @@ const ASKING = /\?|어디|언제|누구|왜|얼마|뭐|무엇|몇|알려|말해|
 const isOrder = (request) => (TO_WHOM.test(request) || request.split(/(?<=[.!?~:])\s+/).some((line) => ORDER.test(line))) && !ASKING.test(request);
 /** 밖으로 보내 달라는 부탁. "답장해야 하는 메일 정리해 줘"는 아니다 */
 const TO_SEND = /보내 ?(줘|주(?!신|시던)|놔|둬|고)|전송해|발송해|답장 ?(을 |좀 )?(해 ?(줘|주)|보내|남겨)|남겨 ?(줘|주|놔|둬)/;
-const SENT = /보냈(어|습|다|고|네)|보내 ?(드렸|뒀|두었)|(전송|발송|답장)(했|해 ?(드렸|뒀|두었))|(제안|전달|말|추천|안내|권)했(어|습)|전했(어|습)|알렸(어|습)|남겼(어|습|다)|남겨 ?(드렸|뒀|두었)/;
+const SENT = /보냈(어|습|다|고|네)|보내 ?(드렸|뒀|두었)|답(변을?)? ?했(어|습)|(전송|발송|답장)(했|해 ?(드렸|뒀|두었))|(제안|전달|말|추천|안내|권)했(어|습)|전했(어|습)|알렸(어|습)|남겼(어|습|다)|남겨 ?(드렸|뒀|두었)/;
 /** "김대리가 견적서를 보냈어요"는 남이 한 일이다 */
 const OTHERS = /(님|씨|대리|과장|차장|부장|팀장|대표|선생)[이가]\s/;
 const saidSent = (text) => text.split(/\n+|(?<=[.!?~])\s+/).some((line) => SENT.test(line) && !OTHERS.test(line));
 const DID = /(켰|껐|바꿨|줄였|높였|낮췄|적었|넣었|만들었|저장했|지웠|열었|작성했|정리했|첨부했|등록했)(어|습)|(적어|넣어|만들어|저장해|작성해|정리해|첨부해|등록해|열어|켜|꺼|바꿔|줄여|높여|낮춰|올려|내려) ?(드렸|뒀|두었)/;
 const NOTHING = "이 부탁에서 실제로 움직인 일이 없다. 하지 않은 일을 했다고 말하지 않는다. 지금 list_windows부터 불러서 실제로 한다. 답 안에 글로 써 주는 것이 전부인 부탁이면 그 글을 그대로 다시 답한다.";
 const UNSENT = "이 부탁에서 무엇을 보낸 기록이 앱에 없다. look으로 그 창을 확인해서, 이미 나갔으면 그대로 말하고, 안 나갔으면 지금 보내거나 보내지 못했다고 말한다.";
+/** 보내 달라고 했는데 창만 보고 끝낸 답. 되묻거나 못 한 까닭을 말한 것은 아니다 */
+const STOPPED = /\?|못|없|안 |않|거절|직접|여럿|어느|누구/;
+const UNDONE = "부탁은 보내는 것인데 아직 아무것도 하지 않았다. 지금 이어서 한다: 받을 사람의 대화방을 열고, 글을 넣고, 보낸다. 할 수 없으면 그 까닭을 말한다.";
 const FALSE_CLAIM = "하지 못했어요. AI가 실제로는 움직이지 않고 했다고만 답했어요. 다시 부탁하거나, 설정에서 다른 모델을 골라 보세요.";
 const NO_RECORD = "\n\n(앱에는 보낸 기록이 없어요. 그 창에서 한 번 확인해 주세요.)";
 
@@ -77,6 +80,8 @@ const createCoach = (request) => {
     }
     if (!isOrder(request)) return null;
     const unsent = (TO_SEND.test(request) || TO_WHOM.test(request)) && saidSent(text) && left === 0;
+    const toSend = TO_SEND.test(request) || TO_WHOM.test(request);
+    if (again < 2 && toSend && left === 0 && !acts && calls && !saidSent(text) && !STOPPED.test(text)) return retry(UNDONE);
     const idle = !calls && text.length < 100 && !/[:\n]/.test(text) && DID.test(text);
     if (!doubted && (unsent || idle)) return doubt(unsent && acts ? UNSENT : NOTHING);
     if (!doubted && !wrote && PLACE.test(request) && text.length > 60) return doubt(UNWRITTEN);

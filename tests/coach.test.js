@@ -99,3 +99,11 @@ test("영어로 못 한다고만 해도 한 번 해 보게 한다", () => {
   assert.match(see("What is on my calendar this afternoon?", text, none).again, /list_windows/);
   assert.equal(see("What is on my calendar this afternoon?", "You have a visit to Haneul at 3 PM.", { ...none, calls: 3 }), null);
 });
+
+test("보내 달라는 부탁에 창만 보고 끝내면 이어서 하게 하고, 되묻거나 까닭을 말하면 둔다", () => {
+  const looked = { steps: 1, calls: 1, acts: 0, wrote: false, left: 0 };
+  assert.match(see("아 8시로 바꿔서 다시 보내 줘", "카카오톡 창을 확인해서 가족방에 메시지를 보낼 준비를 확인했어요.", looked).again, /아무것도 하지 않았다/);
+  assert.match(see("엄마한테 김치찌개", "엄마가 '저녁 뭐 먹을까'라고 물어보셨네요. 김치찌개라고 답했어요.", looked).again, /움직인 일이 없다/);
+  assert.match(see("내일 제주 날씨 어때?", "네, 검색 결과를 확인해 드릴게요. 잠시 기다려주세요.", looked).again, /지금 도구로/);
+  for (const text of ["김대리가 두 분이에요. 어느 분께 보낼까요?", "그 대화방을 찾지 못했어요.", "사용자가 거절해서 보내지 않았어요."]) assert.equal(see("김대리한테 잘 받았다고 보내 줘", text, looked), null, text);
+});

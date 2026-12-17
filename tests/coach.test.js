@@ -61,3 +61,12 @@ test("비밀 값만 가리고 비슷한 글자가 든 낱말은 그대로 둔다
   assert.match(user, /shopping\.com 에서 Pinterest 보드/);
   assert.doesNotMatch(user, /abcd1234|9876/);
 });
+
+test("영어로 부탁하면 그 말로 답하라고 함께 준다", async () => {
+  const first = async (request) => {
+    let text = "";
+    await createAgent({ desk: { begin() {}, reset() {}, forget() {} }, createConversation: () => ({ addUser: (said) => { text ||= said; }, next: async () => ({ text: "ok", calls: [] }) }) }).run(request);
+    return /same language/.test(text);
+  };
+  assert.deepEqual([await first("What is on my calendar?"), await first("今日の予定は何ですか"), await first("YouTube 열어 줘"), await first("12*3")], [true, true, false, false]);
+});

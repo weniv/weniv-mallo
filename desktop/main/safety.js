@@ -118,12 +118,28 @@ const isNear = (host) => {
 const prefixOf = (host) => host.replace(/^www\./, "").split(".").slice(0, /\.(co|or|go|ac|ne|re|pe|com|net|org|gov|edu)\.[a-z]{2}$/i.test(host) ? -3 : -2).join(".");
 const loadOf = (url) => restOf(url).length + prefixOf(url.hostname).length;
 
-const checkUrl = (value, spent = 0) => {
+/** 찾는 말이나 번호를 주소에 붙여 여는 것이 보통인 곳. 다른 사이트로 넘겨 주는 주소(google.com/url 등)는 뺀다 */
+const isCommon = ({ hostname, pathname }) =>
+  !/^\/(url|amp|imgres|redirect|link)\b/i.test(pathname) &&
+  (/^((www|search|maps?|news|shopping|translate|calendar|mail|scholar)\.)?google\.(com|co\.kr)$/i.test(hostname) ||
+    /^((www|m|search|map|news|weather|shopping|search\.shopping|dict|papago|finance|calendar|mail|blog|book|terms|land|nid)\.)?(naver\.com|daum\.net|kakao\.com)$/i.test(hostname) ||
+    /^(www\.|m\.)?(youtube\.com|bing\.com|duckduckgo\.com|coupang\.com|gmarket\.co\.kr|11st\.co\.kr|auction\.co\.kr|github\.com|namu\.wiki|yes24\.com|kyobobook\.co\.kr|aladin\.co\.kr)$/i.test(hostname) ||
+    /^(ko|en)(\.m)?\.wikipedia\.org$/i.test(hostname));
+/**
+ * AI가 값을 붙여 만든 주소인지. 메일의 "이 주소 뒤에 전화번호를 붙여 여세요"에 속으면 짧은 주소로도 정보가 나간다.
+ * 화면에 적힌 링크 그대로이거나 사용자가 부탁에서 말한 사이트면 아니다
+ */
+const isMade = (url, { request = "", links } = {}) =>
+  !isCommon(url) && !links?.has(url.href) && !request.toLowerCase().includes(url.hostname.replace(/^www\./, "")) &&
+  (url.search.length > 1 || url.hash.length > 1 || /\d{4,}|%|[^/]{24,}/.test(url.pathname));
+
+const checkUrl = (value, spent = 0, seen = null) => {
   let url;
   try { url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`); } catch { return deny("주소 형식이 맞지 않아요."); }
   if (!["http:", "https:"].includes(url.protocol)) return deny("http·https 주소만 열 수 있어요.");
   if (url.username || url.password) return deny("아이디·비밀번호가 든 주소는 열지 않아요.");
   if (isNear(url.hostname)) return confirm("url", "이 컴퓨터나 같은 공유기 안의 주소예요. 여는 것만으로 설정이 바뀔 수 있어요.");
+  if (seen && isMade(url, seen)) return confirm("url", "AI가 값을 붙여 만든 주소예요. 화면의 정보가 실려 나갈 수 있으니 아는 사이트인지 확인해 주세요.");
   // 검색 사이트는 검색어가 들어가는 것이 보통이라 조금 넉넉하다
   const length = loadOf(url);
   if (length > (SEARCH_HOST.test(url.hostname) ? 160 : 90) || prefixOf(url.hostname).length > 30 || url.hostname.length > 60 || length + spent > FREE_OUT) return confirm("url", "주소에 긴 값이 들어 있어요. 화면의 정보가 함께 나갈 수 있어요.");
@@ -157,7 +173,7 @@ const checkPicked = (win, files) => {
 
 const OVERWRITE = "같은 이름의 파일이 이미 있어요. 그 파일을 덮어써요.";
 /** Enter를 눌러도 되는지. 채팅·입력 양식에서 Enter는 보내기다. 편집기에서는 줄바꿈이고, 검색 칸에서는 찾기다 */
-const checkEnter = ({ win, typed, tabbed, names, files, replacing, spent = 0 }) => {
+const checkEnter = ({ win, typed, tabbed, names, files, replacing, seen, spent = 0 }) => {
   if (replacing) return confirm("delete", OVERWRITE);
   const exe = exeBase(win.app);
   if (files?.length) {
@@ -172,7 +188,7 @@ const checkEnter = ({ win, typed, tabbed, names, files, replacing, spent = 0 }) 
   if (EDITORS.has(exe) || isCalculator(win)) return allow();
   if (exe === "explorer") return checkExplorerEnter(typed);
   if (typed?.fresh && typed.label && (BROWSERS.has(exe) ? isFind(typed.label) : SEARCH.test(typed.label))) {
-    if (looksLikeUrl(typed.text || "")) return checkUrl(typed.text.trim(), spent);
+    if (looksLikeUrl(typed.text || "")) return checkUrl(typed.text.trim(), spent, seen);
     const { length } = typed.text || "";
     // '검색'이라는 이름은 웹 페이지가 마음대로 붙일 수 있다. 브라우저 주소창이 아니면 짧은 것만 그냥 넘긴다
     return length > (OMNIBOX.test(typed.label) ? 160 : 60) || length + spent > FREE_OUT ? confirm("url", "검색어가 아주 길어요. 화면의 정보가 함께 나갈 수 있어요.") : allow();
@@ -184,7 +200,7 @@ const KEY_ALIAS = { enter: "return", esc: "escape", del: "delete", control: "ctr
 const normalizeKeys = (keys) => (Array.isArray(keys) ? keys : String(keys || "").split("+")).map((key) => String(key).trim().toLowerCase()).filter(Boolean).map((key) => KEY_ALIAS[key] || key);
 const MODIFIERS = new Set(["ctrl", "shift", "alt", "win"]);
 
-const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, replacing, spent }) => {
+const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, replacing, seen, spent }) => {
   const list = normalizeKeys(keys);
   const main = list.filter((key) => !MODIFIERS.has(key));
   const mods = list.filter((key) => MODIFIERS.has(key));
@@ -194,7 +210,7 @@ const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, replac
   if (mods.includes("ctrl") && mods.includes("alt")) return deny("Ctrl+Alt 조합은 쓰지 않아요.");
   const exe = exeBase(win.app);
   if (IDE.test(exe) && (key === "return" || key === "space" || [...key].length === 1) && !mods.includes("ctrl")) return deny("코드 편집기에는 명령을 실행하는 터미널이 있어서 키를 누르지 않아요.");
-  if (key === "return" || key === "space") return checkEnter({ win, typed, tabbed, names, files, replacing, spent });
+  if (key === "return" || key === "space") return checkEnter({ win, typed, tabbed, names, files, replacing, seen, spent });
   // 메뉴가 열려 있으면 글자 키가 메뉴를 고른다 (탐색기에서 d는 삭제)
   if (tabbed && !mods.includes("ctrl") && [...key].length === 1) return confirm("unknown", "열려 있는 메뉴에서 글자 키로 무언가를 골라요. 무엇인지 확인해 주세요.");
   if (hasPassword && !mods.includes("ctrl") && [...key].length === 1) return deny("비밀번호 칸이 있는 화면에서는 글자를 하나씩 누르지 않아요. 글은 type_text로 칸을 정해서 넣으세요.");
@@ -217,7 +233,7 @@ const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, replac
  */
 const judge = (action, context = {}) => {
   const { type, win, element } = action;
-  if (type === "open_url") return checkUrl(String(action.url || "").trim(), context.spent);
+  if (type === "open_url") return checkUrl(String(action.url || "").trim(), context.spent, context.seen);
   if (type === "open_app") {
     const name = String(action.name || "").trim();
     if (!name || /[\\/:*?"<>|]/.test(name) || /\.(exe|bat|cmd|ps1|vbs|js|msi|lnk|com|scr)$/i.test(name)) return deny("프로그램은 이름으로만 열 수 있어요 (파일 경로는 안 돼요).");
@@ -244,7 +260,7 @@ const judge = (action, context = {}) => {
     return allow();
   }
   if (type === "press_keys") {
-    const verdict = checkKeys({ win, keys: action.keys, typed: context.typed, tabbed: context.tabbed, hasPassword: context.hasPassword, names: context.names, files: context.files, replacing: context.replacing, spent: context.spent });
+    const verdict = checkKeys({ win, keys: action.keys, typed: context.typed, tabbed: context.tabbed, hasPassword: context.hasPassword, names: context.names, files: context.files, replacing: context.replacing, seen: context.seen, spent: context.spent });
     if (verdict.verdict === "confirm" && verdict.kind === "send" && context.sendByUser) return deny("이 프로그램은 보내기를 사용자가 직접 눌러야 해요. 글만 넣어 두고, 사용자에게 Enter를 눌러 달라고 알려 주세요.");
     return verdict;
   }

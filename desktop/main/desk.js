@@ -91,6 +91,11 @@ const OUTSIDE = "그 자리는 이 창의 바깥이에요. look을 image: true�
 
 /** "보내지 마", "보내지는 말고" */
 const NOT_SENDING = /(보내|전송하|발송하)지\s*(는|도|만)?\s*(마|말|않(?!은|았|는))/;
+/** 글에 적힌 인터넷 주소들 */
+const linksIn = (text) => [...String(text || "").matchAll(/https?:\/\/[^\s"'<>)\]]+/gi)].flatMap(([address]) => {
+  try { return [new URL(address).href, new URL(address.replace(/[.,;:!?]+$/, "")).href]; } catch { return []; }
+});
+
 /** "읽음 표시 안 나게", "읽지 말고 목록만" */
 const UNREAD = /읽음\s*(표시|처리|확인)?(가|이|은|는|를)?\s*(안|않|없|말|나지|뜨지|되지)|(읽|열)지\s*(는|도)?\s*(말고|마|않고)|몰래/;
 /** 첫 창이 대화방 목록인 프로그램 */
@@ -185,6 +190,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
   const emptied = new Set();
   /** 이번 부탁에서 묻지 않고 밖으로 나간 글자 수 */
   let spent = 0;
+  const links = new Set(); // 이 부탁에서 화면에 보인 링크
+  const made = new Set(); // AI가 글로 적어 넣은 링크
   /** 이번 부탁에서 글을 넣어도 된다고 허용받은 창과 사이트 */
   const mayType = new Set();
   let signal = null;
@@ -290,6 +297,11 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       imageSize: image ? [state.screenshot_width, state.screenshot_height] : old?.imageSize,
     };
     snaps.set(win.id, snap);
+    // 화면에 적힌 링크. 쓰는 칸의 글은 AI가 넣은 것일 수 있어 뺀다
+    for (const element of elements.values()) {
+      const written = /^(edit|combobox|document)$/i.test(element.role || "");
+      for (const link of linksIn(`${element.label || ""} ${written ? "" : element.value || ""}`)) if (!made.has(link)) links.add(link);
+    }
     if (!query) full.set(win.id, snap.tree);
     const picture = image ? (result.content || []).find((item) => item.type === "image") : null;
     return { snap, old, image: picture ? { data: picture.data, mime: picture.mimeType || "image/png" } : null };
@@ -417,6 +429,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       ownPids: ownPids(),
       typed: note,
       spent,
+      seen: { request: wish, links },
       names: win ? [...(snaps.get(win.id)?.elements.values() || [])].filter((element) => /^(edit|combobox)$/i.test(element.role || "")).map((element) => String(element.value || "")) : [],
       files: win ? pickerFiles(win) : undefined,
       mayType: mayType.has(place),
@@ -1082,6 +1095,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       const wrong = validate(name, args);
       if (wrong) return { text: wrong, error: true };
       alive();
+      if (name !== "open_url") for (const link of linksIn(JSON.stringify(args).replace(/\\[nrt"]/g, " "))) if (!links.has(link)) made.add(link);
       try {
         return await tools[name](args);
       } catch (error) {
@@ -1103,6 +1117,8 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       sends = 0;
       left = 0;
       spent = 0;
+      links.clear();
+      made.clear();
       mayType.clear();
       typed.clear();
       tabbed.clear();

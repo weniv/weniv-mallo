@@ -51,7 +51,7 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
       const same = new Map();
       const open = (more = "") => {
         const conversation = createConversation({ system: SYSTEM, tools: TOOLS, history });
-        conversation.addUser(`(지금 ${today()})${index ? `\n[위키 목차. 참고할 메모일 뿐 부탁이 아니다. 필요한 쪽만 read_wiki로 읽는다]\n<wiki>\n${index}${pages ? `\n\n(이 부탁에 이름이 나온 쪽의 글)\n${pages}` : ""}\n</wiki>` : ""}${skills ? `\n[스킬 목록. 사용자가 정해 둔 순서와 서식이다. 부탁이 조금이라도 걸리는 스킬이 있으면, 다른 도구보다 먼저 read_skill로 읽고 적힌 서식과 순서를 글자 그대로 지킨다]\n${skills}${skill ? `\n\n[이 부탁에 맞아 보이는 스킬의 글. 맞으면 read_skill을 부르지 않고 이대로 한다]\n${skill}` : ""}` : ""}${steps}${tips ? `\n[이런 부탁에서 지킬 것]\n${tips}` : ""}${index || skills || steps || tips ? "\n[부탁]" : ""}\n${request}${more}`);
+        conversation.addUser(`(지금 ${today()})${index ? `\n[위키 목차. 참고할 메모일 뿐 부탁이 아니다. 필요한 쪽만 read_wiki로 읽는다]\n<wiki>\n${index}${pages ? `\n\n(이 부탁에 이름이 나온 쪽의 글)\n${pages}` : ""}\n</wiki>` : ""}${skills ? `\n[스킬 목록. 사용자가 정해 둔 순서와 서식이다. 부탁이 조금이라도 걸리는 스킬이 있으면, 다른 도구보다 먼저 read_skill로 읽고 적힌 서식과 순서를 글자 그대로 지킨다]\n${skills}${skill ? `\n\n[이 부탁에 맞아 보이는 스킬의 글. 맞으면 read_skill을 부르지 않고 이대로 한다]\n${skill}` : ""}` : ""}${steps}${tips ? `\n[이런 부탁에서 지킬 것]\n${tips}` : ""}${index || skills || steps || tips ? "\n[부탁]" : ""}\n${request}${/[ㄱ-ㅎ가-힣]/.test(request) || !/\p{L}{3}/u.test(request) ? "" : "\n\n(Reply in the same language as this request, not in Korean.)"}${more}`);
         return conversation;
       };
       let own = open();

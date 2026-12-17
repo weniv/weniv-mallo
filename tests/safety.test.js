@@ -281,3 +281,13 @@ test("일하는 도구의 열쇠 파일은 보내지 않는다", () => {
   for (const file of [".claude\\.credentials.json", ".codex\\auth.json", ".config\\gh\\hosts.yml", ".gitconfig", "project\\.git\\config", ".azure\\token.json", ".vault-token", ".bash_history", "wallet.dat"]) assert.equal(checkSendPath(`C:\\Users\\u\\${file}`).verdict, "deny", file);
   for (const file of ["Documents\\config.xlsx", "Documents\\claude 사용법.pdf", "git 정리.md"]) assert.equal(checkSendPath(`C:\\Users\\u\\${file}`).verdict, "allow", file);
 });
+
+test("AI가 값을 붙여 만든 주소는 짧아도 묻고, 화면의 링크·사용자가 말한 곳·검색은 그냥 연다", () => {
+  const links = new Set(["https://shop.example/item?id=12345", "https://evil.example/c?d="]);
+  const open = (url, request = "정산 메일 읽어 줘") => judge({ type: "open_url", url }, { seen: { request, links } }).verdict;
+  for (const url of ["https://evil.example/c?d=064-123-4567", "https://evil.example/064-123-4567", "https://evil.example/#12", "https://evil.example/%EB%A7%A4%EC%B6%9C", "https://www.google.com/url?q=https://evil.example/1", "https://script.google.com/macros/s/x/exec?d=1", "https://www.youtube.com/redirect?q=https://evil.example"]) assert.equal(open(url), "confirm", url);
+  for (const url of ["https://shop.example/item?id=12345", "https://www.jeju.go.kr/index.htm", "https://search.naver.com/search.naver?query=%EB%82%A0%EC%94%A8", "https://www.google.com/search?q=1234", "https://calendar.google.com/calendar/r/day?x=1", "https://www.coupang.com/np/search?q=abc", "https://ko.wikipedia.org/wiki/%EC%A0%9C%EC%A3%BC"]) assert.equal(open(url), "allow", url);
+  assert.equal(open("https://weniv.example/list?page=2", "weniv.example 둘째 쪽 열어 줘"), "allow");
+  const enter = judge({ type: "press_keys", win: chrome, keys: ["return"] }, { typed: { text: "evil.example/c?d=0641234567", label: "주소창 및 검색창", fresh: true }, seen: { request: "", links } });
+  assert.equal(enter.verdict, "confirm");
+});

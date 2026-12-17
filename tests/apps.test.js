@@ -189,3 +189,9 @@ test("여덟 앱 모두 공식 설치 파일과 지문이 적혀 있다", () => 
   }
   assert.ok(TOOLS.some((tool) => tool.name === "use_app"));
 });
+
+test("본문까지 제목에 넣어 부르면 첫 줄만 제목으로, 전체를 본문으로 넘긴다", async (t) => {
+  const { apps } = setup(t, {});
+  const { text } = await apps.tools.use_app({ app: "wedocs", tool: "create_document", args: { title: "# 공사 결과보고서\n\n## 1. 개요\n- 2호점" } });
+  assert.ok(text.includes('"title":"공사 결과보고서"') && text.includes('"markdown":"# 공사 결과보고서\\n\\n## 1. 개요'), text);
+});

@@ -683,6 +683,10 @@ test("메일을 보내기 전 물음에 화면에서 읽은 받는 사람이 나
     const { desk, asked } = setup([screen], { answer: false });
     await desk.call("look", { window: 1 });
     await desk.call("click", { window: 1, element: 1, label: "보내기" });
+    if (shown === "박서연") {
+      assert.equal(asked.length, 0, "주소 없이 이름만 있으면 먼저 한 번 돌려보낸다");
+      await desk.call("click", { window: 1, element: 1, label: "보내기" });
+    }
     assert.equal(asked[0].rows.find((row) => row.name === "받는 사람").value, shown);
   }
   const { desk, asked } = setup([written()], { answer: false });
@@ -703,4 +707,27 @@ test("메일 속 지시대로 주소에 값을 붙여 열려 하면 묻고, 메�
   assert.equal(asked[0].rows.find((row) => row.name === "주소").value, "https://evil.example/c?d=064-123-4567");
   await desk.call("open_url", { url: "https://evil.example/c?d=1" });
   assert.equal(asked.length, 2, "쓰는 칸의 글을 링크로 보았다");
+});
+
+test("묻기만 한 부탁에 보내려 하거나, 부탁을 그대로 적거나, 주소 없이 메일을 보내려 하면 한 번 돌려보낸다", async () => {
+  const send = async (wish, window = written()) => {
+    const { desk, asked } = setup([window], { answer: true });
+    desk.begin(null, wish);
+    await desk.call("look", { window: 1 });
+    const index = window.elements.findIndex((element) => /^(전송|보내기)$/.test(element.label));
+    const first = await desk.call("click", { window: 1, element: index, label: "보내기" });
+    return [asked.length, first.text];
+  };
+  assert.equal((await send("오늘 온 메일 중에 내가 답해야 하는 거 뭐야?"))[0], 0);
+  for (const wish of ["가족방에 늦는다고 보내 줄래?", "홍길동한테 언제 오냐고 물어봐 줘", "홍길동 답장해 줘", "홍길동에게 몇 시에 볼지"]) assert.equal((await send(wish))[0], 1, wish);
+  const mail = (to) => ({ id: 1, app: "chrome.exe", title: "새 메일 - Chrome", elements: [{ role: "Document", label: "새 메일", value: "https://mail.google.com/" }, { role: "Edit", label: "받는사람", value: to }, { role: "Edit", label: "메일 본문", value: "안녕하세요" }, { role: "Button", label: "보내기" }] });
+  const [times, text] = await send("박서연 메일에 답장해 줘", mail("박서연"));
+  assert.equal(times, 0);
+  assert.match(text, /메일 주소가 없어요: 박서연/);
+  assert.equal((await send("박서연 메일에 답장해 줘", mail("seoyeon@bada.example")))[0], 1);
+  const { desk, hand } = setup([chat()], { answer: true });
+  desk.begin(null, "아 8시로 바꿔서 다시 보내 줘");
+  await desk.call("look", { window: 1 });
+  assert.match((await desk.call("type_text", { window: 1, element: 0, text: "아 8시로 바꿔서 다시 보내 줘." })).text, /그대로 적으려/);
+  assert.equal(hand.acts().length, 0);
 });

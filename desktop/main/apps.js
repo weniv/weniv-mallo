@@ -300,6 +300,11 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
       if (!entry) return refused;
       const tool = entry.tools.find((item) => item.name === toolName);
       if (!tool) return { text: `${app}에 없는 도구예요: ${toolName}. app_tools로 먼저 확인하세요.`, error: true };
+      // 본문까지 제목에 넣는 모델이 있다. 그대로 두면 빈 문서가 된다
+      if (toolName === "create_document" && typeof args.title === "string" && !String(args.markdown || "").trim() && /\n/.test(args.title.trim())) {
+        args.markdown = args.title;
+        args.title = args.title.trim().split("\n")[0].replace(/^#+\s*/, "").trim();
+      }
       const target = args.path || args.project;
       const file = APPS[app].saves.includes(toolName) ? await fileOf(app, entry, target, signal) : target;
       const verdict = judgeApp(app, tool, args, { made: () => isMine(file) });

@@ -2,7 +2,7 @@
 // 한 뒤에는 화면을 다시 읽어 무엇이 바뀌었는지 AI에게 돌려준다.
 const fs = require("node:fs");
 const path = require("node:path");
-const { judge, outgoing, checkSendPath, isFolderBar, isOmnibox, checkWindow, normalizeKeys, isSecretField, exeBase, BROWSERS } = require("./safety");
+const { judge, outgoing, checkSendPath, isFolderBar, isOmnibox, checkWindow, normalizeKeys, isSecretField, exeBase, BROWSERS, EDITORS } = require("./safety");
 const { validate } = require("./tools");
 const { hintsFor } = require("./hints");
 const { NAMES: FAMILY } = require("./apps");
@@ -98,6 +98,9 @@ const linksIn = (text) => [...String(text || "").matchAll(/https?:\/\/[^\s"'<>)\
 
 /** "읽음 표시 안 나게", "읽지 말고 목록만" */
 const UNREAD = /읽음\s*(표시|처리|확인)?(가|이|은|는|를)?\s*(안|않|없|말|나지|뜨지|되지)|(읽|열)지\s*(는|도)?\s*(말고|마|않고)|몰래/;
+/** "내가 답해야 하는 거 뭐야?"처럼 묻기만 한 말. 보내 달라는 말이 함께 있으면 아니다 */
+const isQuestion = (wish) => /\?\s*$|(뭐|무엇|뭔|누구|언제|어디|어때|얼마|몇)[^.!?\n]{0,10}$/.test(wish.trim()) && !/(보내|남겨|올려|전해|전달해|답장해|답해|회신해|말해|물어봐?) ?(줘|줄|주|달라)|한테|에게|께 /.test(wish);
+const onlyWords = (text) => String(text || "").replace(/[\s.!?~]+/g, "");
 /** 첫 창이 대화방 목록인 프로그램 */
 const CHATS = /^(kakaotalk|kakaotalkui|line|telegram)$/;
 const rowName = (element) => String(element.label || "").split(",")[0].trim();
@@ -165,6 +168,7 @@ const selectedNames = (snap) => {
 };
 
 const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null, skills = null, ask, readClipboard = async () => "", keepClipboard = async () => async () => {}, reopen = async () => null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, limit = () => TREE_LIMIT, sees = () => true, settleMs = 450 }) => {
+  const beat = Math.round((settleMs * 10) / 9); // 새 창이 떴는지 다시 볼 때까지 (보통 0.5초)
   const windows = new Map();
   const snaps = new Map();
   /** AI가 마지막으로 본 창 전체 글 (찾기로 거른 것은 빼고). 무엇이 바뀌었는지 견줄 때 쓴다 */
@@ -182,6 +186,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
   let left = 0;
   /** 이번 부탁의 글과, 부탁에 없는 보내기를 한 번 돌려보냈는지 (AI 앱이 시킬 때는 부탁을 모른다) */
   let wish = "";
+  let nameless = false; // 메일 주소 없이 보내려 해 한 번 돌려보냈다
   let held = false;
   /** 이름이 겹치는 대화방들과, 그 사실을 AI에게 알렸는지 */
   const alike = new Map();
@@ -409,7 +414,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
    */
   const checkWish = (win) => {
     const forbidden = !!wish && NOT_SENDING.test(wish);
-    const unasked = !!wish && (forbidden || !SENDING.test(wish));
+    const unasked = !!wish && (forbidden || !SENDING.test(wish) || isQuestion(wish));
     if (unasked && !held) {
       held = true;
       return { stop: { ok: false, text: forbidden ? "하지 않았어요. 부탁에 보내지 말라는 말이 있어요. 여기에 보내지 말라는 뜻이면 글만 넣어 두고 끝내세요. 다른 곳에 대한 말이었으면 한 번 더 하세요." : "하지 않았어요. 사용자는 보내 달라고 하지 않았어요. 만들거나 적어 두는 데까지만 하고, 남은 일이 있으면 그것을 하세요. 부탁한 일에 보내기가 꼭 필요하면 한 번 더 하세요." } };
@@ -453,6 +458,14 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       return { ok: false, text: "하지 않았어요. 입력 칸이 비어 있어서 보낼 글이 없어요. type_text로 이 창에 글을 먼저 넣거나, 이미 보냈으면 끝내세요. 붙인 파일을 보내는 것이면 한 번 더 누르세요." };
     }
     if (verdict.kind === "send" && sends >= 5) return { ok: false, text: "하지 않았어요. 한 번에 여러 곳으로 보내는 일은 하지 않아요. 사용자에게 알리고 끝내세요." };
+    // 이름만 적으면 메일이 가지 않거나 엉뚱한 사람이 골라진다
+    if (verdict.kind === "send" && action.type === "click" && !nameless) {
+      const people = recipients(win, snaps.get(win.id)) || [];
+      if (people.length && !people.some((name) => ADDRESS.test(name))) {
+        nameless = true;
+        return { ok: false, text: `하지 않았어요. 받는 사람 칸에 메일 주소가 없어요: ${people.join(", ")}. 온 메일에 답하는 것이면 이 글을 버리고, 받은편지함에서 그 사람의 메일을 열어 '답장'을 누르고 쓰세요. 주소를 모르면 사용자에게 물으세요.` };
+      }
+    }
     const leaving = ["send", "file"].includes(verdict.kind) ? checkWish(win) : { note: "" };
     if (leaving.stop) return leaving.stop;
     // 찾기로 거른 화면이면 전체를 다시 읽어, 고른 것과 입력 칸이 허용 창에 빠지지 않게 한다
@@ -665,7 +678,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       let { snap, image } = await snapshot(win, options);
       // 디스코드·슬랙처럼 웹으로 만든 프로그램은 누가 화면 글을 읽으려 할 때에야 글을 준비한다. 처음 본 창이 비어 있으면 잠깐 뒤 다시 읽는다
       if (first && !win.minimized && !args.query && snap.elements.size < 25) {
-        await sleep(1500);
+        await sleep(beat * 3);
         alive();
         ({ snap, image } = await snapshot(win, options));
       }
@@ -726,7 +739,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       let list = [];
       let hits = [];
       while (Date.now() < limit) {
-        await sleep(500);
+        await sleep(beat);
         alive();
         list = usable(await readWindows());
         hits = list.filter(mine);
@@ -752,7 +765,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       if (result.isError) return { text: `열지 못했어요: ${clip(textOf(result), 300)}` };
       let hits = [];
       for (let i = 0; i < 16; i += 1) {
-        await sleep(500);
+        await sleep(beat);
         alive();
         hits = usable(await readWindows()).filter((win) => before.get(win.id) !== win.title);
         if (hits.length && i > 2) break;
@@ -834,6 +847,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
         if (!only || rest.length) return { text: "지우고 넣을 칸을 알 수 없어요. element에 칸 번호를 넣어 다시 부르세요. 칸이 보이지 않으면 replace 없이 넣으세요." };
         hit = pick(win, only.element_index);
       }
+      if (wish && !EDITORS.has(exeBase(win.app)) && onlyWords(text).length > 8 && onlyWords(text) === onlyWords(wish)) return { ok: false, text: "하지 않았어요. 사용자의 부탁을 그대로 적으려 했어요. 부탁한 말이 아니라, 받는 사람이 읽을 글을 지어서 넣으세요." };
       const action = { type: "type_text", win, element: hit?.element || null, text };
       const gate = await pass(action);
       if (!gate.ok) return gate;
@@ -1110,6 +1124,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     begin(nextSignal, request = "") {
       wish = request;
       held = false;
+      nameless = false;
       told = false;
       alike.clear();
       emptied.clear();

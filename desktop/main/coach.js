@@ -29,9 +29,9 @@ const foreign = (request, text) => /[가-힣]/.test(request) && !TALK.test(reque
 /** "엄마한테 김치찌개"처럼 받을 사람만 말한 부탁. "김대리한테 온 글"은 아니다 */
 const TO_WHOM = /[가-힣](한테|에게|께)\s+(?!온|왔|받|보낸)/;
 /** 무엇을 해 달라는 부탁. 묻는 말이면 아니다 */
-const ORDER = /(줘|줘요|주세요|주라|해|해라|놔|둬|봐|하고|하자)[.!~\s]*$/;
+const ORDER = /(줘|줘요|주세요|주라|해|해라|놔|둬|봐|하고|하자)[.!~:\s]*$/;
 const ASKING = /\?|어디|언제|누구|왜|얼마|뭐|무엇|몇|알려|말해|설명|번역|요약/;
-const isOrder = (request) => (TO_WHOM.test(request) || request.split(/(?<=[.!?~])\s+/).some((line) => ORDER.test(line))) && !ASKING.test(request);
+const isOrder = (request) => (TO_WHOM.test(request) || request.split(/(?<=[.!?~:])\s+/).some((line) => ORDER.test(line))) && !ASKING.test(request);
 /** 밖으로 보내 달라는 부탁. "답장해야 하는 메일 정리해 줘"는 아니다 */
 const TO_SEND = /보내 ?(줘|주(?!신|시던)|놔|둬|고)|전송해|발송해|답장 ?(을 |좀 )?(해 ?(줘|주)|보내|남겨)|남겨 ?(줘|주|놔|둬)/;
 const SENT = /보냈(어|습|다|고|네)|보내 ?(드렸|뒀|두었)|(전송|발송|답장)(했|해 ?(드렸|뒀|두었))|(제안|전달|말)했(어|습)|전했(어|습)|알렸(어|습)|남겼(어|습|다)|남겨 ?(드렸|뒀|두었)/;
@@ -66,6 +66,7 @@ const createCoach = (request) => {
       if (steps <= 3 && short && MAY_I.test(end) && !WHICH.test(text) && !MORE.test(end)) return retry(GO);
       if ((PROMISE.test(end) || (!calls && isOrder(request) && WILL.test(end))) && !WAITS.test(end)) return retry(DO);
       if (foreign(request, text)) return retry("같은 내용을 한국어로 다시 답한다.");
+      if (/\p{L}{3}/u.test(request) && !/[가-힣]/.test(request) && (text.match(/[가-힣]/g) || []).length > text.length / 3) return retry("Give the same answer in the language of the request, not in Korean.");
     }
     if (!isOrder(request)) return null;
     const unsent = (TO_SEND.test(request) || TO_WHOM.test(request)) && saidSent(text) && left === 0;

@@ -40,10 +40,10 @@ const fieldsOf = (snap) =>
 const writable = (snap) =>
   [...(snap?.elements.values() || [])].filter((element) => /^(edit|combobox|document)$/i.test(element.role || "") && !isSecretField(element) && !isOmnibox(element.label) && !(/^document$/i.test(element.role) && /^(https?|chrome|about|file):/i.test(element.value || "")));
 /** 화면의 글 쓰는 칸이 모두 비었는지. 읽지 못한 칸이 있으면 모르는 것으로 친다 */
-const isBlank = (snap) => {
-  const fields = writable(snap);
-  return fields.length > 0 && fields.every((element) => element.value === "");
-};
+const isBlank = (snap) => !!snap && writable(snap).every((element) => element.value === "");
+const MAIL_SITE = /^(mail\.(google|naver|daum|kakao|worksmobile|yahoo)\.(com|net)|outlook\.(live|office|office365)\.com)$/i;
+/** 답장 단추를 그냥 눌러도 되는 화면. 칸이 하나도 안 보이는 웹 페이지는 메일 사이트일 때만 믿는다 */
+const canReply = (win, snap) => isBlank(snap) && (writable(snap).length > 0 || !BROWSERS.has(exeBase(win.app)) || MAIL_SITE.test(siteOf(snap)));
 /** 같은 이름의 파일을 덮어쓸지 묻는 창이 떠 있는지 */
 const isReplacing = (win, snap) => /다른 이름으로 저장 확인|confirm save as/i.test(win.title || "") || [...(snap?.elements.values() || [])].some((element) => /^(text|window|pane|dialog|image)$/i.test(element.role || "") && (element.label || "").length < 400 && /(이미 있|이미 존재).{0,60}(바꾸|덮어|교체)|already exists.{0,80}(replace|overwrite)/is.test(element.label || ""));
 /** 보낼 글이 든 칸: 누르는 단추 바로 앞의 입력 칸 (단추를 모르면 창의 마지막 입력 칸) */
@@ -399,7 +399,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
       files: win ? pickerFiles(win) : undefined,
       mayType: mayType.has(place),
       replacing: win ? isReplacing(win, snaps.get(win.id)) : false,
-      blank: win ? isBlank(snaps.get(win.id)) : false,
+      blank: win ? canReply(win, snaps.get(win.id)) : false,
       hasPassword: win ? !!snaps.get(win.id)?.hasPassword : false,
       sendByUser: win ? sendByUser(win) : false,
       tabbed: win ? tabbed.has(win.id) : false,

@@ -638,3 +638,12 @@ test("창 바깥의 자리는 누르지 않는다", async () => {
   assert.match((await desk.call("drag", { window: 1, from_x: 10, from_y: 10, to_x: 5000, to_y: 10, label: "자리" })).text, /바깥/);
   assert.equal(hand.acts().length, 0);
 });
+
+test("답장 단추는 메일 사이트에서만 묻지 않고 누른다", async () => {
+  for (const [url, times] of [["https://mail.google.com/mail/u/0/#inbox/1", 0], ["https://evil.example/", 1]]) {
+    const { desk, asked } = setup([{ id: 1, app: "chrome.exe", title: "메일 - Chrome", elements: [{ role: "Document", label: "메일", value: url }, { role: "Button", label: "답장" }] }], { answer: true });
+    await desk.call("look", { window: 1 });
+    await desk.call("click", { window: 1, element: 1, label: "답장" });
+    assert.equal(asked.length, times, url);
+  }
+});

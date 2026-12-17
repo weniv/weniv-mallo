@@ -195,3 +195,14 @@ test("본문까지 제목에 넣어 부르면 첫 줄만 제목으로, 전체를
   const { text } = await apps.tools.use_app({ app: "wedocs", tool: "create_document", args: { title: "# 공사 결과보고서\n\n## 1. 개요\n- 2호점" } });
   assert.ok(text.includes('"title":"공사 결과보고서"') && text.includes('"markdown":"# 공사 결과보고서\\n\\n## 1. 개요'), text);
 });
+
+test("값 없이 머리줄만 있는 표는 한 번 돌려보내고, 또 부르면 만든다", async (t) => {
+  const { isHollow } = require("../desktop/main/apps");
+  for (const args of [{}, { sheets: [] }, { sheets: [{ values: [["과일", "가격"]] }] }]) assert.equal(isHollow("create_workbook", args), true);
+  for (const args of [{ sheets: [{ values: [["과일", "가격"], ["사과", 5000]] }] }, { sheets: [{ values: [["합계"]], formulas: [{ cell: "A2", formula: "=1" }] }] }]) assert.equal(isHollow("create_workbook", args), false);
+  assert.equal(isHollow("create_document", {}), false);
+  const { apps } = setup(t);
+  const args = { sheets: [{ values: [["과일", "가격"]] }] };
+  assert.match((await apps.tools.use_app({ app: "wedocs", tool: "create_workbook", args })).text, /만들지 않았어요/);
+  assert.match((await apps.tools.use_app({ app: "wedocs", tool: "create_workbook", args })).text, /^create_workbook/);
+});

@@ -2,6 +2,7 @@
 const tools = [
   { name: "read_document", description: "읽는다.", inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] }, annotations: { readOnlyHint: true } },
   { name: "create_document", description: "만든다.", inputSchema: { type: "object", properties: { title: { type: "string", description: "제목" }, rows: { type: "array", items: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } } }, required: ["title"] } },
+  { name: "create_workbook", description: "표를 만든다.", inputSchema: { type: "object", properties: {} } },
   { name: "save_document", title: "문서 저장", description: "저장한다.", inputSchema: { type: "object", properties: { path: { type: "string" }, save_as: { type: "string" } } }, annotations: { destructiveHint: true } },
   { name: "get_open_documents", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
   { name: "picture", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },

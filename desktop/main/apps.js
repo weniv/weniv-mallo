@@ -96,6 +96,14 @@ const judgeApp = (name, tool, args = {}, { exists = fs.existsSync, made = () => 
   return { verdict: "allow" };
 };
 
+/** 머리줄만 있고 값이 없는 표를 만들려는 것. 작은 AI가 이렇게 만들고 다 했다고 답한다 */
+const isHollow = (tool, args = {}) => {
+  if (tool !== "create_workbook") return false;
+  const sheets = Array.isArray(args.sheets) && args.sheets.length ? args.sheets : [{ values: args.values || args.rows }];
+  return sheets.every((sheet) => !sheet?.formulas?.length && (!Array.isArray(sheet?.values) || sheet.values.length < 2));
+};
+const HOLLOW = "만들지 않았어요. 표에 머리줄만 있거나 아무것도 없어요. 사용자가 말한 값을 한 줄씩 모두 넣어 다시 부르세요. 빈 양식을 만들어 달라는 부탁이었으면 똑같이 한 번 더 부르세요.";
+
 /** 켜 둔 앱 연결 하나 (JSON-RPC, 한 줄에 하나) */
 const connect = ({ file, args, env, spawn }) => {
   const child = spawn(file, args, { env, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
@@ -162,6 +170,7 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
   };
   /** 만든 뒤 사용자나 다른 프로그램이 고쳤으면 내가 만든 그대로가 아니다 */
   const isMine = (file) => made.has(keyOf(file)) && [signOf(file), ""].includes(made.get(keyOf(file)));
+  let hollow = false; // 값 없는 표를 한 번 돌려보냈는지
   let fresh = []; // 지금 부탁에서 새로 만든 파일 (대화에 함께 적어 둔다)
   const keyOf = (file) => (path.isAbsolute(String(file || "")) ? path.normalize(String(file)).toLowerCase() : "");
   /** "tab:번호"로 부른 문서가 지금 어느 파일인지 앱에 묻는다. 앱을 다시 켜면 같은 번호가 다른 문서일 수 있어 외워 두지 않는다 */
@@ -311,6 +320,11 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
         args.markdown = args.title;
         args.title = args.title.trim().split("\n")[0].replace(/^#+\s*/, "").trim();
       }
+      if (isHollow(toolName, args) && !hollow) {
+        hollow = true;
+        return { text: HOLLOW, error: true };
+      }
+      hollow = false;
       const target = args.path || args.project;
       const file = APPS[app].saves.includes(toolName) ? await fileOf(app, entry, target, signal) : target;
       const verdict = judgeApp(app, tool, args, { made: () => isMine(file) });
@@ -364,4 +378,4 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
   };
 };
 
-module.exports = { createApps, judgeApp, guideOf, APPS, NAMES };
+module.exports = { createApps, judgeApp, isHollow, HOLLOW, guideOf, APPS, NAMES };

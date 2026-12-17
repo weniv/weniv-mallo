@@ -51,7 +51,7 @@ test("귀를 한 번만 켜 두고 거듭 쓴다", async () => {
 });
 
 test("조용할 때 지어내는 말은 부탁으로 삼지 않는다", async () => {
-  for (const text of ["감사합니다.", "시청해주셔서 감사합니다.", "아", "자막 제공 및 광고를 포함하고 있습니다."]) {
+  for (const text of ["감사합니다.", "시청해주셔서 감사합니다.", "아", "자막 제공 및 광고를 포함하고 있습니다.", "한글자막 by 홍길동", "네이버,"]) {
     const { stt } = setup(hears(text));
     assert.equal(await stt.transcribe(Buffer.alloc(32000)), "", text);
     stt.close();

@@ -13,7 +13,7 @@ const MODEL = "ggml-large-v3-turbo-q5_0.bin";
 // 이름만 적는다. "검색해 줘" 같은 부탁을 적어 두면 잡음만 들렸을 때 그 부탁을 지어낸다
 const PROMPT = "카카오톡, 카톡, 디스코드, 크롬, 메모장, 엑셀, 유튜브, 네이버, 나와의 채팅";
 /** 조용할 때 지어내는 말 (자막에서 배운 버릇) */
-const PHANTOM = /^(시청해\s*주셔서\s*감사합니다|구독과?\s*좋아요.*|감사합니다|고맙습니다|MBC 뉴스.*|자막\s*(제공|by).*|thank you( for watching)?|you|아|어|음)[.!\s]*$/i;
+const PHANTOM = /^(시청해\s*주셔서\s*감사합니다|구독과?\s*좋아요.*|감사합니다|고맙습니다|MBC 뉴스.*|(한글\s*)?자막\s*(제공|by).*|[가-힣]+,|thank you( for watching)?|you|아|어|음)[.!\s]*$/i;
 
 const THREADS = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)));
 

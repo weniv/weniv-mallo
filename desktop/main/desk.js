@@ -58,6 +58,9 @@ const siteOf = (snap) => {
   try { return /^https?:/i.test(snap?.page?.value || "") ? new URL(snap.page.value).host : ""; } catch { return ""; }
 };
 
+/** 어딘가로 보내거나 올려 달라는 부탁의 말 */
+const SENDING = /보내|보낼|답장|답해|답변|회신|전달|전송|발송|부쳐|부치|올려|올리|남겨|남기|알려|알리|말해|말하|물어|전해|한테|에게|께 |채팅|댓글|등록|게시|신청|제출|문자|메시지|초대|공유|안내|인사해|send|reply|post/i;
+
 /**
  * 화면에서 로그인 양식을 찾는다: 사이트, 아이디 칸, 비밀번호 칸, 로그인 단추.
  * 비밀번호 칸을 품은 페이지들의 주소를 모두 모은다. 페이지 안에 끼운 다른 사이트의 칸에는 넣지 않기 위해서다.
@@ -117,6 +120,9 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
   /** 입력 칸을 눌러 두었거나 Tab으로 옮긴 창. 칸을 정하지 않고 글을 넣어도 어디에 들어갈지 안다 */
   let placed = 0;
   let sends = 0;
+  /** 이번 부탁의 글과, 부탁에 없는 보내기를 한 번 돌려보냈는지 (AI 앱이 시킬 때는 부탁을 모른다) */
+  let wish = "";
+  let held = false;
   /** 이번 부탁에서 묻지 않고 밖으로 나간 글자 수 */
   let spent = 0;
   /** 이번 부탁에서 글을 넣어도 된다고 허용받은 창과 사이트 */
@@ -344,6 +350,12 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     }
     if (verdict.kind === "send" && action.type === "press_keys" && sent.has(win.id) && !composerText(snaps.get(win.id))) return { ok: false, text: "하지 않았어요. 방금 이 창에서 이미 보냈고 입력 칸이 비어 있어요. 또 누르지 말고, 보냈다고 말하고 끝내세요." };
     if (verdict.kind === "send" && sends >= 5) return { ok: false, text: "하지 않았어요. 한 번에 여러 곳으로 보내는 일은 하지 않아요. 사용자에게 알리고 끝내세요." };
+    // 만들어 달라고만 했는데 보내려 들면, 사용자에게 묻기 전에 한 번 돌려보낸다
+    const unasked = ["send", "file"].includes(verdict.kind) && !!wish && !SENDING.test(wish);
+    if (unasked && !held) {
+      held = true;
+      return { ok: false, text: "하지 않았어요. 사용자는 보내 달라고 하지 않았어요. 만들거나 적어 두는 데까지만 하고, 남은 일이 있으면 그것을 하세요. 부탁한 일에 보내기가 꼭 필요하면 한 번 더 하세요." };
+    }
     // 찾기로 거른 화면이면 전체를 다시 읽어, 고른 것과 입력 칸이 허용 창에 빠지지 않게 한다
     if (win && snaps.get(win.id)?.query) {
       const { snap } = await snapshot(win);
@@ -355,7 +367,7 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     }
     const before = win ? stateOf(snaps.get(win.id)) : "";
     const clipboard = verdict.kind === "paste" ? readClipboard() : "";
-    const answer = await ask({ kind: verdict.kind, reason: verdict.reason, rows: approvalRows(action, verdict.kind) });
+    const answer = await ask({ kind: verdict.kind, reason: unasked ? `부탁에는 보내 달라는 말이 없었어요. ${verdict.reason}` : verdict.reason, rows: approvalRows(action, verdict.kind) });
     alive();
     log({ type: "ask", action: action.type, kind: verdict.kind, app: win?.app, answer: answer ? "허용" : "거절" });
     if (!answer) return { ok: false, refused: true, text: "사용자가 거절했어요. 같은 일을 다른 방법으로 다시 하지 말고, 거절했다고 짧게 말하고 끝내세요." };
@@ -966,7 +978,9 @@ const createDesk = ({ hand, hints = [], logins = null, apps = null, wiki = null,
     /** 앱이 혼자 이어서 하는 일(서식 입히기)도 커서로 보인다 */
     showWork: (name, label) => void showApp(name, label),
     /** 새 부탁을 시작할 때 */
-    begin(nextSignal) {
+    begin(nextSignal, request = "") {
+      wish = request;
+      held = false;
       signal = nextSignal || null;
       sends = 0;
       spent = 0;

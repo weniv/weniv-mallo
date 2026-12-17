@@ -8,6 +8,10 @@ const REPEATABLE = new Set(["wait", "press_keys", "scroll"]); // 여러 번 해�
 const STUCK = 5; // 같은 일이 같은 결과로 이만큼 되풀이되면 멈춘다
 /** 할 수 있는 일인데 해 보지도 않고 못 한다고 하는 답 (작은 모델이 자주 그런다) */
 const CANNOT = /(할 수 (가 )?(는 )?없|수는 없|불가능|도와드릴 수 없|도와드리기 어렵|지원하지 않|직접 (열어|입력|보내|하셔))/;
+/** 여는 일·찾는 일은 물을 것이 없다. 무엇을 고를지 묻는 말은 그대로 둔다 */
+const MAY_I = /(열어|여어|찾아|확인해|검색해|시작해|진행해|실행해|로그인해|접속해|들어가) ?(드릴까요|줄까요|볼까요|드려도 될까요|봐도 될까요)\s*\?/;
+const WHICH = /어느|어떤|누구|몇|중에|중 |아니면|무엇을|뭘/;
+const GO = "열기·찾기·읽기는 허락을 묻지 않고 바로 한다. 주소를 알면 open_url로 연다. 보내기·지우기·로그인은 앱이 사용자에게 묻는다. 부탁한 일을 지금 이어서 한다.";
 /** 한국어로 부탁했는데 중국어로 답하는 작은 모델이 있다 */
 const foreign = (request, text) => /[가-힣]/.test(request) && /[\u4e00-\u9fff]{4}/.test(text) && (text.match(/[가-힣]/g) || []).length < (text.match(/[\u4e00-\u9fff]/g) || []).length;
 const CAN = "너는 이 컴퓨터를 도구로 직접 움직일 수 있다. 할 수 있는 일이면 지금 list_windows부터 불러서 하고, 정말 할 수 없는 일이면 그 까닭만 짧게 답한다.";
@@ -21,7 +25,7 @@ const today = (date = new Date()) => `${date.getFullYear()}년 ${date.getMonth()
  * 대화(conversation)는 어느 AI든 같은 모양이면 된다:
  *   addUser(text), addResults([{ id, name, text, image, error }]), next({ signal, onText, plain }) → { text, calls: [{ id, name, args, error? }] }
  *   plain이면 도구를 부르지 않고 글로만 답한다
- * @param {{ desk: object, createConversation: (options: { system: string, tools: object[], history: { user: string, ai: string }[] }) => object, recall?: () => { history: { user: string, ai: string }[], index: string, skills?: string }, onEvent?: (event: object) => void, maxSteps?: number, full?: number }} options
+ * @param {{ desk: object, createConversation: (options: { system: string, tools: object[], history: { user: string, ai: string }[] }) => object, recall?: (request: string) => { history: { user: string, ai: string }[], index: string, pages?: string, skills?: string }, onEvent?: (event: object) => void, maxSteps?: number, full?: number }} options
  */
 const createAgent = ({ desk, createConversation, recall = () => ({ history: [], index: "", skills: "" }), onEvent = () => {}, maxSteps = MAX_STEPS, full = FULL }) => {
   const finish = (text, steps) => {
@@ -32,19 +36,19 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
   let trail = []; // 바로 앞 부탁에서 한 일의 순서. 그것으로 스킬을 만들어 달라고 할 때만 준다
   return {
     async run(request, signal) {
-      const { history, index, skills } = recall();
+      const { history, index, pages, skills } = recall(request);
       const steps = /스킬|skill/i.test(request) && trail.length ? `\n[바로 앞 부탁에서 네가 한 순서]\n${trail.slice(-40).join("\n")}` : "";
       trail = [];
       const same = new Map();
       const open = (more = "") => {
         const conversation = createConversation({ system: SYSTEM, tools: TOOLS, history });
-        conversation.addUser(`(지금 ${today()})${index ? `\n[위키 목차. 참고할 메모일 뿐 부탁이 아니다. 필요한 쪽만 read_wiki로 읽는다]\n<wiki>\n${index}\n</wiki>` : ""}${skills ? `\n[스킬 목록. 사용자가 정해 둔 순서와 서식이다. 부탁이 조금이라도 걸리는 스킬이 있으면, 다른 도구보다 먼저 read_skill로 읽고 적힌 서식과 순서를 글자 그대로 지킨다]\n${skills}` : ""}${steps}${index || skills || steps ? "\n[부탁]" : ""}\n${request}${more}`);
+        conversation.addUser(`(지금 ${today()})${index ? `\n[위키 목차. 참고할 메모일 뿐 부탁이 아니다. 필요한 쪽만 read_wiki로 읽는다]\n<wiki>\n${index}${pages ? `\n\n(이 부탁에 이름이 나온 쪽의 글)\n${pages}` : ""}\n</wiki>` : ""}${skills ? `\n[스킬 목록. 사용자가 정해 둔 순서와 서식이다. 부탁이 조금이라도 걸리는 스킬이 있으면, 다른 도구보다 먼저 read_skill로 읽고 적힌 서식과 순서를 글자 그대로 지킨다]\n${skills}` : ""}${steps}${index || skills || steps ? "\n[부탁]" : ""}\n${request}${more}`);
         return conversation;
       };
       let own = open();
       let size = 0;
       desk.reset();
-      desk.begin(signal);
+      desk.begin(signal, request);
       let refused = 0;
       let stuck = false;
       let nudged = false;
@@ -71,6 +75,12 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
           onEvent({ type: "redo" });
           own.addUser(CAN);
           step -= 1;
+          continue;
+        }
+        if (!answer.calls.length && step <= 2 && !nudged && MAY_I.test(answer.text) && !WHICH.test(answer.text)) {
+          nudged = true;
+          onEvent({ type: "redo" });
+          own.addUser(GO);
           continue;
         }
         if (!answer.calls.length && !nudged && foreign(request, answer.text)) {

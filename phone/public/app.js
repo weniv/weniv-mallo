@@ -433,6 +433,11 @@ const listen = async () => {
 
 // ── 홈 화면에 추가 ──
 let installer = null;
+/** 열면서 첫 단추에 테두리가 생기지 않게, 초점은 창에 둔다 */
+const openSheet = (sheet) => {
+  if (!sheet.open) sheet.showModal();
+  sheet.focus();
+};
 const guideInstall = () => {
   show($("#install-now"), !!installer);
   show($("#install-ios"), !installer && IOS);
@@ -440,7 +445,7 @@ const guideInstall = () => {
   show($("#install-other"), !installer && !IOS);
   // iPhone의 홈 화면 앱은 브라우저와 저장하는 곳이 달라 열쇠를 주소의 # 뒤로 건넨다 (서버로 가지 않는다)
   if (IOS && !STANDALONE && app) history.replaceState(null, "", `/#d=${b64(new TextEncoder().encode(JSON.stringify({ room: app.own.room, id: app.own.id, key: app.own.key, host: app.own.host })))}`);
-  if (!$("#install").open) $("#install").showModal();
+  openSheet($("#install"));
 };
 addEventListener("beforeinstallprompt", (event) => {
   event.preventDefault();
@@ -511,7 +516,7 @@ $("#ask-no").addEventListener("click", () => answer(false));
 $("#open-menu").addEventListener("click", () => {
   show($("#menu-install"), !STANDALONE);
   $("#menu-leave").textContent = "이 휴대폰의 연결 끊기";
-  $("#menu").showModal();
+  openSheet($("#menu"));
 });
 $("#menu-close").addEventListener("click", () => $("#menu").close());
 $("#menu-new").addEventListener("click", () => {

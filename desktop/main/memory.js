@@ -138,6 +138,12 @@ const createWiki = ({ folder }) => {
     read,
     list: () => titles().map((title) => ({ title, text: read(title) || "" })),
     index: (limit = 4000) => clip(titles().map((title) => `- ${title}: ${summaryOf(read(title))}`).join("\n"), limit),
+    /** 부탁에 이름이 나온 쪽의 글. 목차만 보고 지나치지 않게 처음부터 함께 준다 */
+    matching(request, limit = 1500) {
+      const asked = String(request).replace(/\s+/g, "").toLowerCase();
+      const named = titles().filter((title) => title.length >= 2 && (asked.includes(title.replace(/\s+/g, "").toLowerCase()) || title.split(/\s+/).some((word) => word.length >= 3 && asked.includes(word.toLowerCase()))));
+      return clip(named.slice(0, 3).map((title) => `[${title}]\n${read(title)}`).join("\n\n"), limit);
+    },
     count: () => titles().length,
     write(title, text) {
       const file = fileOf(title);

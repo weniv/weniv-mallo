@@ -313,9 +313,9 @@ function start() {
     desk,
     createConversation,
     // 로컬 AI는 한 번에 읽는 길이가 짧아 함께 주는 글을 줄인다
-    recall: () => {
+    recall: (request) => {
       const small = settings.get("ai") === "local";
-      return { history: past.recent({ sessionOnly: !settings.get("remember"), ...(small ? { budget: 6000 } : {}) }), index: settings.get("remember") ? wiki.index(small ? 1500 : undefined) : "", skills: skills.index() };
+      return { history: past.recent({ sessionOnly: !settings.get("remember"), ...(small ? { budget: 6000 } : {}) }), index: settings.get("remember") ? wiki.index(small ? 1500 : undefined) : "", pages: settings.get("remember") ? wiki.matching(request) : "", skills: skills.index() };
     },
     onEvent: (event) => {
       if (event.type === "thinking") {
@@ -364,7 +364,7 @@ function start() {
       past.add({ user, ai, files: family.takeFresh() }, { save: settings.get("remember") });
       if (settings.get("remember") && !settings.get("told")) {
         settings.set({ told: true });
-        say("note", "부탁과 답은 이 컴퓨터에 기억해 두고 다음 부탁 때 참고해요. 위의 시계 단추에서 보고 지울 수 있고, 설정에서 끌 수 있어요.");
+        say("note", "부탁과 답은 이 컴퓨터에 기억해 두고 다음 부탁 때 참고해요. 위의 시계 단추에서 보고 지울 수 있고, 설정에서 끌 수 있어요.", { onPhone: "부탁과 답은 컴퓨터에 기억해 두고 다음 부탁 때 참고해요. 컴퓨터의 weniv mallo에서 보고 지우거나 끌 수 있어요. 이 휴대폰에는 남지 않아요." });
       }
       refreshMemory();
       planTidy(/기억해|기억 해|잊지 마/.test(user));
@@ -515,7 +515,7 @@ function start() {
     save: (value) => secrets.set("phone", value),
     view: () => {
       return {
-        messages: state.messages,
+        messages: state.messages.map((message) => (message.onPhone ? { ...message, text: message.onPhone } : message)),
         step: state.step,
         busy: state.busy,
         ask: state.ask,

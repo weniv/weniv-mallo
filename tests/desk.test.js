@@ -462,3 +462,33 @@ test("뒤에서 넘겨도 그대로인 Qt 프로그램(카카오톡)은 앞에�
   await desk.call("scroll", { window: 1, direction: "up" });
   assert.deepEqual(hand.calls.filter(([tool]) => tool === "scroll").map(([, args]) => args.delivery_mode || "background"), ["background", "foreground", "foreground"]);
 });
+
+test("보내 달라고 하지 않은 부탁이면 보내기를 한 번 돌려보내고, 또 하면 그 사실을 알리며 묻는다", async () => {
+  const room = chat({ elements: [{ role: "Edit", label: "메시지 입력", value: "초안" }, { role: "Button", label: "전송" }] });
+  const { desk, asked } = setup([room], { answer: true });
+  const press = () => desk.call("click", { window: 1, element: 1, label: "전송" });
+  desk.begin(null, "작성해야 할 문서들 작성해 줘");
+  await desk.call("look", { window: 1 });
+  assert.match((await press()).text, /보내 달라고 하지 않았어요/);
+  assert.equal(asked.length, 0);
+  await press();
+  assert.match(asked[0].reason, /^부탁에는 보내 달라는 말이 없었어요/);
+  desk.begin(null, "홍길동한테 초안 보내 줘");
+  await desk.call("look", { window: 1 });
+  await press();
+  assert.equal(asked.length, 2);
+  assert.doesNotMatch(asked[1].reason, /말이 없었어요/);
+});
+
+test("열까요 하고 되물으면 바로 하게 하고, 무엇을 고를지 묻는 말은 그대로 둔다", async () => {
+  const run = async (first) => {
+    const told = [];
+    const answers = [first, "열었어요."];
+    const agent = createAgent({ desk: { begin() {}, reset() {}, forget() {}, call: async () => ({ text: "" }) }, createConversation: () => ({ addUser: (text) => told.push(text), addResults() {}, next: async () => ({ text: answers.shift(), calls: [] }) }) });
+    return { text: (await agent.run("네이버 로그인해 줘")).text, told };
+  };
+  const opened = await run("네이버 로그인 페이지를 열어 드릴까요?");
+  assert.equal(opened.text, "열었어요.");
+  assert.match(opened.told.at(-1), /묻지 않고 바로/);
+  assert.equal((await run("김대리가 둘이에요. 어느 방을 열어 드릴까요?")).text, "김대리가 둘이에요. 어느 방을 열어 드릴까요?");
+});

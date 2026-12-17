@@ -195,3 +195,15 @@ test("사용자가 하지 않은 부탁은 첫 화면에 올리지 않고, 지�
   for (const name of ["con.x", "nul.txt", "AUX"]) assert.throws(() => wiki.write(name, "글"), /쓸 수 없어요/, name);
   assert.equal(scrub("비밀번호: 가나다라 로 해 줘"), "비밀번호: (지움) 로 해 줘");
 });
+
+test("부탁에 이름이 나온 위키 쪽은 글까지 함께 준다", (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mallo-wiki-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const wiki = createWiki({ folder });
+  wiki.write("하늘상사", "거래처\n- 인사말은 늘 '안녕하세요, 하늘입니다'");
+  wiki.write("월말 결산 순서", "엑셀부터 연다");
+  wiki.write("일", "한 글자 제목");
+  assert.match(wiki.matching("하늘 상사에 보낼 인사말 적어 줘"), /^\[하늘상사\]\n[\s\S]*안녕하세요, 하늘입니다/);
+  assert.equal(wiki.matching("오늘 할 일 알려 줘"), "");
+  assert.ok(wiki.matching("하늘상사", 10).length <= 11);
+});

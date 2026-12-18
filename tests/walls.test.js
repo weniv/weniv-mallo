@@ -209,3 +209,12 @@ test("검색 단추가 없으면 넣은 말과 똑같은 자동완성을 뒤에�
   assert.deepEqual(acts.map(([tool, args]) => [tool, args.delivery_mode]), [["set_value", undefined], ["click", undefined]]);
   assert.match(acts[1][1].element_token, /:5$/);
 });
+
+test("일하느라 여는 주소는 사용자의 창 뒤에 두고, 보려고 시킨 것은 앞에 띄운다", async () => {
+  for (const [wish, stay] of [["네이버에서 귤 가격 찾아 줘", true], ["", true], ["유튜브 열어서 조회수 알려 줘", true], ["유튜브 틀어 줘", undefined], ["네이버 열어줘요", undefined]]) {
+    const { desk, acts } = setup({ url: "https://www.naver.com/", elements: [] });
+    desk.begin(null, wish);
+    await desk.call("open_url", { url: "https://www.naver.com/" });
+    assert.equal(acts[0][1].stay, stay, wish);
+  }
+});

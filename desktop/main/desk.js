@@ -124,6 +124,9 @@ const isHome = (value) => {
 };
 const hostIn = (value) => { try { return /^https?:/i.test(value || "") ? new URL(value).hostname : ""; } catch { return ""; } };
 
+/** 화면을 보려고 시킨 일("유튜브 틀어 줘"). 그 밖의 일에서는 브라우저가 사용자의 창 앞으로 나오지 않게 한다 */
+const SHOWS = /(열어|켜|틀어|띄워|보여|재생해)\s*(줘|주세요|주라|줄래|봐|놔|둬)?(요)?[\s.!?~]*$/;
+
 const OUTSIDE = "그 자리는 이 창의 바깥이에요. look을 image: true로 다시 불러 자리를 고르세요.";
 
 /** "보내지 마", "보내지는 말고" */
@@ -1014,7 +1017,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       onStep(`${url.host} 여는 중이에요`);
       void show("near", `${clip(url.host, 18)} 열기`);
       const before = new Map((await readWindows()).map((win) => [win.id, win.title]));
-      const result = await hand.call("launch_app", { urls: [url.href] }, 30000);
+      const result = await hand.call("launch_app", { urls: [url.href], ...(SHOWS.test(wish.trim()) ? {} : { stay: true }) }, 30000);
       if (result.isError) return { text: `열지 못했어요: ${clip(textOf(result), 300)}` };
       let hits = [];
       for (let i = 0; i < 16; i += 1) {

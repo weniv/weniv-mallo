@@ -167,6 +167,79 @@ mod picker {
     }
 }
 
+/// 주소를 열면 브라우저가 스스로 앞으로 나와, 사용자가 다른 창에 치던 글이 브라우저로 들어간다.
+/// 잠깐 지켜보다가 브라우저가 앞을 가져가면 쓰던 창으로 돌려놓는다
+mod stay {
+    use std::ffi::c_void;
+    use std::time::{Duration, Instant};
+
+    type Handle = *mut c_void;
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetForegroundWindow() -> Handle;
+        fn SetForegroundWindow(window: Handle) -> i32;
+        fn GetWindowThreadProcessId(window: Handle, pid: *mut u32) -> u32;
+        fn AttachThreadInput(from: u32, to: u32, attach: i32) -> i32;
+        fn IsWindow(window: Handle) -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentThreadId() -> u32;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+        fn QueryFullProcessImageNameW(process: Handle, flags: u32, name: *mut u16, size: *mut u32) -> i32;
+        fn CloseHandle(handle: Handle) -> i32;
+    }
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const BROWSERS: [&str; 7] = ["chrome.exe", "msedge.exe", "whale.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"];
+    const WATCH: Duration = Duration::from_millis(2500);
+    /// 사용자가 직접 브라우저로 옮겨 간 것일 수 있어 여러 번 되돌리지 않는다
+    const TIMES: u32 = 2;
+
+    unsafe fn is_browser(window: Handle) -> bool {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(window, &mut pid);
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return false;
+        }
+        let mut name = [0u16; 1024];
+        let mut size = name.len() as u32;
+        let read = QueryFullProcessImageNameW(process, 0, name.as_mut_ptr(), &mut size) != 0;
+        CloseHandle(process);
+        let path = String::from_utf16_lossy(&name[..if read { size as usize } else { 0 }]).to_lowercase();
+        BROWSERS.iter().any(|browser| path.ends_with(&format!("\\{browser}")))
+    }
+    unsafe fn give_back(window: Handle, taken: Handle) {
+        let me = GetCurrentThreadId();
+        let thread = GetWindowThreadProcessId(taken, std::ptr::null_mut());
+        let attached = thread != 0 && thread != me && AttachThreadInput(me, thread, 1) != 0;
+        SetForegroundWindow(window);
+        if attached {
+            AttachThreadInput(me, thread, 0);
+        }
+    }
+
+    pub fn watch() {
+        let user = unsafe { GetForegroundWindow() } as usize;
+        if user == 0 {
+            return;
+        }
+        std::thread::spawn(move || unsafe {
+            let user = user as Handle;
+            let end = Instant::now() + WATCH;
+            let mut left = TIMES;
+            while left > 0 && Instant::now() < end && IsWindow(user) != 0 {
+                let now = GetForegroundWindow();
+                if !now.is_null() && now != user && is_browser(now) {
+                    give_back(user, now);
+                    left -= 1;
+                }
+                std::thread::sleep(Duration::from_millis(8));
+            }
+        });
+    }
+}
+
 fn say(out: &Mutex<std::io::Stdout>, value: Value) {
     let mut out = out.lock().unwrap();
     let _ = writeln!(out, "{value}");
@@ -193,7 +266,10 @@ fn main() {
         let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
         let id = message["id"].clone();
         let Some(tool) = message["tool"].as_str().map(str::to_owned) else { continue };
-        let args = message.get("args").cloned().unwrap_or_else(|| json!({}));
+        let mut args = message.get("args").cloned().unwrap_or_else(|| json!({}));
+        if args.as_object_mut().and_then(|all| all.remove("stay")) == Some(Value::Bool(true)) {
+            stay::watch();
+        }
         if tool == "copy_file" {
             let done = files::copy(args["path"].as_str().unwrap_or_default());
             let text = done.as_ref().err().cloned().unwrap_or_default();

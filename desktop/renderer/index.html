@@ -22,15 +22,15 @@
       <section id="start" class="start" hidden>
         <p class="slogan"><span>사용하던 AI 그대로, </span><span>사용하던 AI 외에 외부데이터 전송 없이 사용하는 Agent</span></p>
         <div class="pick">
-          <button class="chatgpt-button" data-action="chatgpt-connect" type="button"><img src="chatgpt.svg" alt="" />ChatGPT로 계속하기</button>
-          <button class="chatgpt-button" id="use-claude" type="button"><img src="claude.svg" alt="" />Claude로 쓰기</button>
+          <button class="chatgpt-button" data-action="chatgpt-connect" type="button">ChatGPT로 계속하기</button>
+          <button class="chatgpt-button" id="use-claude" type="button">Claude로 쓰기</button>
           <button class="chatgpt-button" data-ai="local" type="button">내 컴퓨터의 AI로 쓰기</button>
         </div>
         <p class="hint">ChatGPT는 쓰던 요금제(Go·Plus·Pro·Business)로, Claude는 쓰던 구독이나 API 키로 움직여요. 앱 요금은 없어요.</p>
         <p class="hint error" data-text="chatgptError"></p>
       </section>
       <section id="start-claude" class="start-claude" hidden>
-        <h2><img src="claude.svg" alt="" />Claude로 쓰기</h2>
+        <h2>Claude로 쓰기</h2>
         <div class="way">
           <h3>쓰던 Claude 구독으로</h3>
           <p class="hint">연결한 뒤 Claude 앱에서 부탁하면 weniv mallo가 움직여요.</p>
@@ -133,7 +133,7 @@
         <div data-for="chatgpt">
           <div data-when="chatgpt-off">
             <p class="hint">쓰고 있는 ChatGPT 요금제로 움직여요. 브라우저에서 로그인하고, 비밀번호는 앱이 보지 않아요.</p>
-            <button class="chatgpt-button" data-action="chatgpt-connect" type="button"><img src="chatgpt.svg" alt="" />ChatGPT로 계속하기</button>
+            <button class="chatgpt-button" data-action="chatgpt-connect" type="button">ChatGPT로 계속하기</button>
           </div>
           <div data-when="chatgpt-on">
             <p class="row"><span data-text="chatgptEmail"></span><button class="button small" data-action="chatgpt-disconnect" type="button">연결 끊기</button></p>
@@ -319,7 +319,6 @@
     </div>
 
     <dialog id="welcome" class="welcome">
-      <img src="chatgpt.svg" alt="" />
       <h2>내 ChatGPT 요금제를 쓰고 있어요</h2>
       <p>weniv mallo에 부탁한 일은 ChatGPT 요금제의 사용량으로 움직여요. 사용량은 ChatGPT 설정에서 보고 바꿀 수 있어요.</p>
       <button class="button primary" id="welcome-done" type="button">알겠어요</button>

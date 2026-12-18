@@ -419,10 +419,6 @@ kbd {
 .chatgpt-button:hover {
   background: #e6e8ee;
 }
-.chatgpt-button img {
-  width: 18px;
-  height: 18px;
-}
 
 /* 맨 위 */
 .bar {
@@ -475,10 +471,6 @@ kbd {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.start-claude h2 img {
-  width: 20px;
-  height: 20px;
 }
 .start-claude h3 {
   margin: 0;
@@ -563,12 +555,6 @@ kbd {
   padding: 0 12px 4px 18px;
   color: var(--grayLv3A11y);
   font-size: 12px;
-}
-.plan img {
-  width: 14px;
-  height: 14px;
-  filter: invert(1);
-  opacity: 0.75;
 }
 .plan .text-button {
   margin-left: auto;
@@ -750,13 +736,8 @@ input[type="checkbox"] {
 .welcome::backdrop {
   background: none;
 }
-.welcome img {
-  width: 36px;
-  height: 36px;
-  filter: invert(1);
-}
 .welcome h2 {
-  margin: 12px 0 8px;
+  margin: 0 0 8px;
   font-size: 17px;
 }
 .welcome .button {

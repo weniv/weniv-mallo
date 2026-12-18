@@ -141,15 +141,12 @@ const drawPlan = (connected) => {
     plan.textContent = "내 컴퓨터의 AI 사용 중";
     return;
   }
-  const logo = document.createElement("img");
-  logo.src = "chatgpt.svg";
-  logo.alt = "";
   const link = document.createElement("button");
   link.type = "button";
   link.className = "text-button";
   link.dataset.link = "usage";
   link.textContent = "사용량 관리";
-  plan.append(logo, "ChatGPT 요금제 사용 중", link);
+  plan.append("ChatGPT 요금제 사용 중", link);
 };
 
 const drawSkills = () => {

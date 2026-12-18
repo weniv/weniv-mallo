@@ -450,6 +450,30 @@ kbd {
 .chatgpt-button:hover {
   background: #e6e8ee;
 }
+/* 고르는 AI마다 그 브랜드 색. 로고는 넣지 않는다 (두 회사 상표 규칙을 확인하기 전이라 글자만) */
+.chatgpt-button.gpt {
+  color: #fff;
+  background: #000;
+  border: 1px solid rgb(255 255 255 / 26%);
+}
+.chatgpt-button.gpt:hover {
+  background: #1d1f24;
+}
+/* Claude 앱 단추(#C6613F)보다 조금 짙게 해서 흰 글자 대비를 4.8:1로 */
+.chatgpt-button.claude {
+  color: #fff;
+  background: #b5562f;
+}
+.chatgpt-button.claude:hover {
+  background: #c6613f;
+}
+.chatgpt-button.local {
+  color: #fff;
+  background: var(--primary);
+}
+.chatgpt-button.local:hover {
+  background: var(--primaryHover);
+}
 
 /* 맨 위 */
 .bar {

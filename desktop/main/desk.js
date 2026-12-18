@@ -910,7 +910,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       }
       else if (!snaps.get(win.id).scale) return { text: "x·y로 누르려면 먼저 look을 image: true로 부르세요." };
       if (!hit && !inside(win, [args.x, args.y])) return { text: OUTSIDE };
-      const action = { type: "click", win, element: hit ? hit.element : elementAt(win, args.x, args.y), label: args.label, double: !!args.double };
+      const action = { type: "click", win, element: hit ? hit.element : elementAt(win, args.x, args.y), label: args.label, double: !!args.double, right: !!args.right };
       action.folder = isFolder(snaps.get(win.id), action.element);
       const label = action.element?.label || args.label || "";
       // 켜져 있는 것을 "켜 줘"라고 누르면 꺼진다

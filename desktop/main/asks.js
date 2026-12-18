@@ -15,9 +15,10 @@ const ASKS = {
   see: ["화면 그림을 AI에게 보일까요?", "보이기"],
   install: ["앱을 설치할까요?", "설치하기"],
   skill: ["이 스킬을 넣을까요?", "넣기"],
+  run: ["이 명령을 실행할까요?", "실행하기"],
   unknown: ["눌러도 될까요?", "누르기"],
 };
-const CAREFUL = new Set(["delete", "pay", "grant"]);
+const CAREFUL = new Set(["delete", "pay", "grant", "run"]);
 
 /** 물음에 제목과 단추 글을 붙인다 */
 const wordAsk = ({ id, kind, reason, rows }) => {

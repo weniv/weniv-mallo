@@ -132,8 +132,8 @@ test("뒤에서 안 되는 프로그램만 앞으로 가져온다. 사용자가 
 });
 
 test("막은 프로그램은 목록에도 나오지 않고 볼 수도 없다", async () => {
-  const { desk } = setup([chat(), { id: 2, app: "WindowsTerminal.exe", title: "PowerShell", elements: [] }]);
-  assert.doesNotMatch((await desk.call("list_windows")).text, /Terminal/);
+  const { desk } = setup([chat(), { id: 2, app: "regedit.exe", title: "레지스트리 편집기", elements: [] }]);
+  assert.doesNotMatch((await desk.call("list_windows")).text, /regedit/);
   assert.match((await desk.call("look", { window: 2 })).text, /하지 않았어요/);
 });
 
@@ -963,4 +963,19 @@ test("폴더 이름으로 부르면 탐색기로 그 폴더를 연다", { skip: 
   assert.deepEqual(opened, ["C:\\Users\\x\\Downloads"]);
   assert.match(text, /폴더를 열었어요[\s\S]*7 \| explorer\.exe/);
   assert.equal(asked.length, 0);
+});
+
+test("PowerShell에서 명령은 적어 두고, Enter를 누를 때 그 명령을 보여 주고 묻는다", async () => {
+  const shell = { id: 2, app: "WindowsTerminal.exe", title: "Windows PowerShell", elements: [{ role: "Document", label: "PS C:\\Users\\u>", value: "" }] };
+  const { hand, desk, asked } = setup([shell], { answer: false });
+  assert.match((await desk.call("list_windows")).text, /WindowsTerminal/);
+  await desk.call("look", { window: 2 });
+  await desk.call("type_text", { window: 2, element: 0, text: "Get-ChildItem Desktop" });
+  assert.equal(asked.length, 0);
+  const done = await desk.call("press_keys", { window: 2, keys: ["return"] });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].kind, "run");
+  assert.ok(asked[0].rows.some((row) => /Get-ChildItem Desktop/.test(row.value)), JSON.stringify(asked[0].rows));
+  assert.match(done.text, /거절/);
+  assert.deepEqual(hand.acts().map(([tool]) => tool), ["type_text"]);
 });

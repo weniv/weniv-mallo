@@ -12,9 +12,16 @@ const path = require("node:path").win32;
 
 const exeBase = (name) => String(name || "").toLowerCase().replace(/\.exe$/, "").trim();
 
-/** AI가 볼 수도 만질 수도 없는 프로그램: 명령을 그대로 실행하는 창, 시스템 설정 도구, 비밀번호 관리자 */
+/**
+ * 명령 창(PowerShell·명령 프롬프트·터미널). 열고 읽고 한 줄 적어 두는 것은 그냥 하고,
+ * 실행되는 것(Enter, 줄바꿈이 든 글, 붙여 넣기)은 늘 그 명령을 보여 주고 묻는다
+ */
+const TERMINALS = new Set(["windowsterminal", "wt", "cmd", "powershell", "powershell_ise", "pwsh", "conhost", "openconsole", "mintty", "bash", "wsl", "alacritty", "wezterm-gui", "putty", "kitty", "tabby", "hyper"]);
+/** 명령 창에서 화면만 움직이는 키 */
+const TERMINAL_MOVE = /^(up|down|left|right|pageup|pagedown|home|end|escape|esc)$/;
+/** AI가 볼 수도 만질 수도 없는 프로그램: 시스템 설정 도구, 비밀번호 관리자 */
 const BLOCKED_EXE = new Set([
-  "windowsterminal", "wt", "cmd", "powershell", "powershell_ise", "pwsh", "conhost", "openconsole", "mintty", "bash", "wsl", "wslhost", "alacritty", "wezterm-gui", "putty", "kitty", "tabby", "hyper",
+  "wslhost",
   "regedit", "mmc", "taskmgr", "consent", "credentialuibroker", "logonui", "lockapp", "msconfig", "gpedit", "secpol", "diskpart", "wscript", "cscript", "mshta", "rundll32", "msiexec", "schtasks",
   "searchhost", "searchapp", "startmenuexperiencehost", "shellexperiencehost",
   "1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "enpass", "nordpass", "protonpass",
@@ -22,7 +29,7 @@ const BLOCKED_EXE = new Set([
 ]);
 const BLOCKED_TITLE = /^(실행|run|windows 보안|windows security|사용자 계정 컨트롤|user account control)$/i;
 /** open_app으로 열지 않는 이름 (한글 이름 포함) */
-const BLOCKED_APP_NAME = /(명령\s*프롬프트|command prompt|powershell|pwsh|터미널|terminal|레지스트리|registry|regedit|작업 관리자|task manager|^cmd$|^wt$|^run$|^실행$|git bash|^bash$|^wsl|ubuntu|1password|bitwarden|keepass|lastpass|dashlane|로컬 보안|그룹 정책|컴퓨터 관리|디스크 관리)/i;
+const BLOCKED_APP_NAME = /(레지스트리|registry|regedit|작업 관리자|task manager|^run$|^실행$|1password|bitwarden|keepass|lastpass|dashlane|로컬 보안|그룹 정책|컴퓨터 관리|디스크 관리)/i;
 
 const EDITORS = new Set(["notepad", "winword", "excel", "powerpnt", "hwp", "hword", "hcell", "hshow", "wordpad", "onenote", "wenote", "wedocs", "soffice.bin", "soffice", "scalc", "swriter", "simpress"]);
 /** Windows 계산기 (스토어 앱이라 창의 주인은 ApplicationFrameHost다). Enter는 '='일 뿐이다 */
@@ -294,6 +301,23 @@ const judge = (action, context = {}) => {
   const windowVerdict = checkWindow(win, context.ownPids);
   if (windowVerdict.verdict !== "allow" || type === "look" || type === "scroll") return windowVerdict;
 
+  if (TERMINALS.has(exeBase(win.app))) {
+    if (type === "type_text") {
+      const text = String(action.text ?? "");
+      if (context.hasPassword) return deny("명령 창이 비밀번호를 묻고 있어요. 비밀번호는 사용자가 직접 넣어야 해요.");
+      return /[\r\n]/.test(text) ? confirm("run", "명령 창에 넣으면 바로 실행돼요.") : allow();
+    }
+    if (type === "press_keys") {
+      const list = normalizeKeys(action.keys);
+      const main = list.filter((key) => !MODIFIERS.has(key));
+      if (main.length !== 1) return deny("키는 한 번에 하나(와 Ctrl·Shift·Alt)만 누를 수 있어요.");
+      if (list.includes("win")) return deny("Windows 키 조합은 쓰지 않아요. 프로그램은 open_app으로 여세요.");
+      if (list.length === 1 && TERMINAL_MOVE.test(main[0])) return allow();
+      if ((list.includes("ctrl") && main[0] === "v") || (list.includes("shift") && main[0] === "insert")) return confirm("paste", "명령 창에 붙여 넣은 글은 그대로 실행될 수 있어요.");
+      return confirm("run", /^(enter|return)$/.test(main[0]) ? "명령 창에서 Enter를 눌러요. 넣어 둔 명령이 그대로 실행돼요." : "명령 창에서 키를 눌러요. 명령이 실행되거나 멈출 수 있어요.");
+    }
+    if (action.right) return confirm("paste", "명령 창에서 오른쪽 단추를 누르면 클립보드의 글이 붙여 넣어져 실행될 수 있어요.");
+  }
   if (type === "type_text") {
     const text = String(action.text ?? "");
     if (isSecretField(element) || (!element && context.hasPassword)) return deny("비밀번호·인증번호·카드 번호 칸에는 AI가 글을 넣지 않아요. 사용자가 직접 넣어야 해요.");

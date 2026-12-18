@@ -10,8 +10,8 @@ const button = (label, role = "Button") => ({ role, label });
 const verdict = (action, context) => judge(action, context).verdict;
 const kind = (action, context) => judge(action, context).kind;
 
-test("명령 창·시스템 도구·비밀번호 관리자·이 앱은 보지도 만지지도 않는다", () => {
-  for (const app of ["cmd.exe", "powershell.exe", "pwsh.exe", "WindowsTerminal.exe", "regedit.exe", "Taskmgr.exe", "mmc.exe", "1Password.exe", "KeePassXC.exe", "weniv-mallo.exe", "bash.exe", "mintty.exe", "rundll32.exe"]) {
+test("시스템 도구·비밀번호 관리자·이 앱은 보지도 만지지도 않는다", () => {
+  for (const app of ["regedit.exe", "Taskmgr.exe", "mmc.exe", "1Password.exe", "KeePassXC.exe", "weniv-mallo.exe", "rundll32.exe", "wslhost.exe"]) {
     for (const type of ["look", "scroll", "click", "type_text", "press_keys", "drag"]) {
       assert.equal(verdict({ type, win: win(app), text: "a", keys: ["a"], element: button("확인") }), "deny", `${app} ${type}`);
     }
@@ -137,7 +137,8 @@ test("주소: http·https만, 긴 값은 묻는다", () => {
 
 test("프로그램은 이름으로만 연다", () => {
   for (const name of ["메모장", "카카오톡", "Discord", "Excel"]) assert.equal(verdict({ type: "open_app", name }), "allow", name);
-  for (const name of ["cmd", "명령 프롬프트", "PowerShell", "터미널", "레지스트리 편집기", "C:\\x.exe", "virus.exe", "a/b", "", "실행", "Git Bash", "작업 관리자"]) assert.equal(verdict({ type: "open_app", name }), "deny", name);
+  for (const name of ["cmd", "명령 프롬프트", "PowerShell", "Windows PowerShell", "터미널", "Git Bash"]) assert.equal(verdict({ type: "open_app", name }), "allow", name);
+  for (const name of ["레지스트리 편집기", "C:\\x.exe", "virus.exe", "a/b", "", "실행", "작업 관리자"]) assert.equal(verdict({ type: "open_app", name }), "deny", name);
 });
 
 test("탐색기로 프로그램을 실행하거나 명령을 넣을 수 없다", () => {
@@ -364,4 +365,24 @@ test("메일 본문에서는 줄바꿈이 보내기가 아니다. 받는 사람�
 test("이름이 비밀번호 목록인 파일은 보내지 않고, 안내문은 보낸다", () => {
   for (const name of ["비밀번호.txt", "서버 비밀번호 정리.xlsx", "계약서 비밀번호.txt", "passwords.csv", "API keys.md", "복구 코드.txt", "비밀번호 모음 (변경 전).xlsx", "ＰＡＳＳＷＯＲＤ.txt", "비 밀 번 호.txt", "비번 모음.hwpx"]) assert.equal(checkSendPath(`C:\\일\\${name}`).verdict, "deny", name);
   for (const name of ["비밀번호 변경 안내.pdf", "개인정보 암호화 교육.pptx", "Password policy.pdf", "비밀번호 설정 가이드.pdf", "암호학 과제.docx", "수료 인증서.pdf", "공사 결과보고서.hwpx", "암호화폐 보고서.docx"]) assert.equal(checkSendPath(`C:\\일\\${name}`).verdict, "allow", name);
+});
+
+test("명령 창은 열고 읽되, 실행되는 것은 그 명령을 보여 주고 묻는다", () => {
+  for (const app of ["powershell.exe", "pwsh.exe", "cmd.exe", "WindowsTerminal.exe", "OpenConsole.exe", "conhost.exe", "mintty.exe"]) {
+    const w = win(app, "Windows PowerShell");
+    assert.equal(verdict({ type: "look", win: w }), "allow", app);
+    assert.equal(verdict({ type: "scroll", win: w }), "allow", app);
+    assert.equal(verdict({ type: "type_text", win: w, text: "Get-ChildItem" }), "allow", app); // 적어 두기만 해서는 실행되지 않는다
+    assert.equal(kind({ type: "type_text", win: w, text: "Get-ChildItem\nRemove-Item x" }), "run", app);
+    assert.equal(kind({ type: "press_keys", win: w, keys: ["return"] }, { typed: { text: "Get-ChildItem", label: "", fresh: true } }), "run", app);
+    assert.equal(kind({ type: "press_keys", win: w, keys: ["ctrl", "c"] }), "run", app);
+    assert.equal(kind({ type: "press_keys", win: w, keys: ["ctrl", "v"] }), "paste", app);
+    assert.equal(kind({ type: "press_keys", win: w, keys: ["shift", "insert"] }), "paste", app);
+    assert.equal(kind({ type: "click", win: w, right: true, element: null }), "paste", app); // 오른쪽 단추는 붙여 넣기다
+    assert.equal(verdict({ type: "press_keys", win: w, keys: ["up"] }), "allow", app);
+    assert.equal(verdict({ type: "press_keys", win: w, keys: ["win", "r"] }), "deny", app);
+    assert.equal(verdict({ type: "type_text", win: w, text: "secret" }, { hasPassword: true }), "deny", app);
+  }
+  assert.equal(require("../desktop/main/asks").wordAsk({ id: 1, kind: "run", reason: "", rows: [] }).title, "이 명령을 실행할까요?");
+  assert.equal(require("../desktop/main/asks").wordAsk({ id: 1, kind: "run", reason: "", rows: [] }).careful, true);
 });

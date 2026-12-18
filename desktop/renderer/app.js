@@ -31,7 +31,7 @@ const grow = () => {
   input.style.height = "";
   // 최소화한 동그라미 안에서는 칸 폭이 거의 0이라 글이 한 자씩 꺾여 높이가 터무니없이 커진다. 재지 않는다
   if (document.body.classList.contains("small") || input.clientWidth < 120) return;
-  if (input.clientHeight && input.scrollHeight > input.clientHeight) input.style.height = `${Math.min(input.scrollHeight, Math.round(window.innerHeight * 0.4))}px`;
+  if (input.clientHeight && input.scrollHeight > input.clientHeight) input.style.height = `${Math.min(input.scrollHeight, Math.round(document.body.clientHeight * 0.4))}px`;
 };
 
 const setText = (name, value) => $$(`[data-text="${name}"]`).forEach((node) => { node.textContent = value || ""; });
@@ -514,6 +514,8 @@ const draw = () => {
   document.body.classList.toggle("working", state.busy || state.hearing);
   document.body.classList.toggle("down", state.side === "down");
   document.body.classList.toggle("flip", state.flip);
+  // 창은 동그라미를 가운데 둔 넉넉한 크기이고, 시트는 그 안의 이 칸에 그린다
+  for (const name of ["top", "right", "bottom", "left"]) document.body.style.setProperty(`--${name}`, `${state.box[name]}px`);
   document.body.style.setProperty("--glass", String(1 - state.settings.clear / 100));
   toggle($("#sheet"), sheet);
   $("#sheet").classList.toggle("only-ask", asking && !open);
@@ -725,12 +727,16 @@ const setHot = (next) => {
   call("hot", next);
 };
 const pointer = { x: -1, y: -1 };
-const aim = () => setHot(!!document.elementFromPoint(pointer.x, pointer.y)?.closest(".sheet, .pill, dialog"));
-document.addEventListener("mousemove", ({ clientX, clientY }) => {
+/** 동그라미를 끄는 중. 끄는 동안에는 창이 마우스를 놓지 않는다 (놓으면 뗐다는 신호가 오지 않아 창이 마우스를 계속 따라다닌다) */
+let dragging = null;
+const aim = () => dragging || setHot(!!document.elementFromPoint(pointer.x, pointer.y)?.closest(".sheet, .pill, dialog"));
+document.addEventListener("mousemove", ({ clientX, clientY, buttons }) => {
+  if (dragging && !(buttons & 1)) endDrag();
   Object.assign(pointer, { x: clientX, y: clientY });
   aim();
 });
 const leave = () => {
+  if (dragging) return;
   Object.assign(pointer, { x: -1, y: -1 });
   setHot(false);
   rest();
@@ -739,29 +745,35 @@ document.documentElement.addEventListener("mouseleave", leave);
 window.mallo.on("cool", leave);
 
 // 동그라미를 끌면 위젯을 옮기고, 그냥 누르면 줄이고 편다
-let dragging = null;
+let dragged = false;
+function endDrag() {
+  if (!dragging) return;
+  const { moved } = dragging;
+  dragging = null;
+  if (!moved) return;
+  dragged = true;
+  call("drag", false);
+  aim();
+}
 $("#orb").addEventListener("pointerdown", (event) => {
+  endDrag();
+  dragged = false;
   if (event.button) return;
   dragging = { x: event.screenX, y: event.screenY, moved: false };
   $("#orb").setPointerCapture(event.pointerId);
 });
 $("#orb").addEventListener("pointermove", (event) => {
+  if (dragging && !(event.buttons & 1)) return endDrag();
   if (!dragging || dragging.moved || Math.hypot(event.screenX - dragging.x, event.screenY - dragging.y) < 5) return;
   dragging.moved = true;
   call("drag", true);
 });
-const drop = () => {
-  if (dragging?.moved) call("drag", false);
-};
-$("#orb").addEventListener("pointercancel", () => {
-  drop();
-  dragging = null;
-});
-$("#orb").addEventListener("click", () => {
-  const { moved } = dragging || {};
-  drop();
-  dragging = null;
-  if (moved) return;
+for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) $("#orb").addEventListener(name, endDrag);
+window.addEventListener("blur", endDrag);
+$("#orb").addEventListener("click", ({ detail }) => {
+  endDrag();
+  // 끌고 나서 오는 누르기는 옮긴 것이다 (detail이 0이면 글쇠로 누른 것)
+  if (dragged && detail) return;
   if (!document.body.classList.contains("small")) shrink();
   else {
     open = true;

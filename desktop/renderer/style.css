@@ -70,7 +70,9 @@
   display: none !important;
 }
 body {
-  height: 100vh;
+  --box: calc(100vh - var(--top, 0px) - var(--bottom, 0px)); /* 시트를 그리는 칸의 높이 */
+  position: fixed;
+  inset: var(--top, 0) var(--right, 0) var(--bottom, 0) var(--left, 0);
   margin: 0;
   overflow: hidden;
   color: var(--surface);
@@ -208,7 +210,7 @@ body {
 .pill textarea {
   flex: 1;
   min-width: 0;
-  max-height: 40vh;
+  max-height: calc(var(--box) * 0.4);
   padding: 7px 4px 8px 2px;
   background: none;
   border: 0;
@@ -815,7 +817,7 @@ kbd {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 4px 12px;
-  max-height: min(340px, 46vh);
+  max-height: min(340px, calc(var(--box) * 0.46));
   margin: 10px 0 14px;
   overflow-y: auto;
   font-size: 15px;
@@ -1012,6 +1014,7 @@ input[type="checkbox"] {
 }
 
 .welcome {
+  inset: var(--top, 0) var(--right, 0) var(--bottom, 0) var(--left, 0);
   width: 320px;
   padding: 24px;
   color: var(--surface);

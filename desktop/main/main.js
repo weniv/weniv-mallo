@@ -33,6 +33,7 @@ const { createClaudeConfig, serverEntry } = require("./claudeConfig");
 const claudeCode = require("./claudeCode");
 const { waitingStep } = require("./ai/steps");
 const { createCursors } = require("./cursors");
+const { layout, PAD, PILL } = require("./spot");
 const { createDesk } = require("./desk");
 const { createHand } = require("./hand");
 const { loadHints } = require("./hints");
@@ -66,7 +67,7 @@ const HOTKEYS = ["Control+Alt+H", "Control+Alt+Space", "Control+Shift+Space", "F
 const ASK_TIMEOUT = 3 * 60_000;
 const ASK_TIMEOUT_PHONE = 10 * 60_000;
 // 위젯 창은 투명하고 늘 같은 너비다. 보이는 것은 알약(또는 동그라미)과 펴는 시트뿐이다. pad는 그림자 자리, pill은 알약 높이
-const WIDGET = { width: 480, height: 680, pad: 22, pill: 56 };
+const WIDGET = { width: 480, height: 680, pad: PAD, pill: PILL };
 /** 설정의 창 크기. 화면이 낮으면 높이는 화면에 맞춰 줄인다 */
 const SIZES = { small: { width: 420, height: 560 }, medium: { width: 480, height: 680 }, large: { width: 600, height: 860 } };
 
@@ -180,6 +181,7 @@ function start() {
     skillMessage: "",
     side: "up",
     flip: false,
+    box: { top: 0, left: 0, right: 0, bottom: 0 },
     autoStart: false,
   };
   let panel = null;
@@ -369,10 +371,12 @@ function start() {
   let fronting = false;
   let hot = false;
   let cooling = null;
+  let dragTimer = null;
   const applyMouse = () => {
     if (!panel || panel.isDestroyed()) return;
     // forward: 지나가는 움직임은 알려 준다 (알약 위로 오면 다시 잡기 위해)
-    if (fronting || !hot) panel.setIgnoreMouseEvents(true, { forward: true });
+    // 끌어 옮기는 동안에는 통과시키지 않는다. 통과시키면 단추를 뗐다는 신호가 뒤의 창으로 가서 끌기가 끝나지 않는다
+    if (!dragTimer && (fronting || !hot)) panel.setIgnoreMouseEvents(true, { forward: true });
     else panel.setIgnoreMouseEvents(false);
   };
   const onFront = (active) => {
@@ -1073,36 +1077,44 @@ function start() {
     spot = saved
       ? { x: Math.min(Math.max(x, area.x + gap), area.x + area.width - gap), y: Math.min(Math.max(y, area.y + gap), area.y + area.height - gap) }
       : { x: Math.round(area.x + (area.width - size.width) / 2 + WIDGET.pad + WIDGET.pill / 2), y: area.y + area.height - gap - 12 - bar };
-    // 위쪽 절반에 두면 아래로, 아래쪽 절반에 두면 위로 편다
-    state.side = spot.y < area.y + area.height / 2 ? "down" : "up";
-    const edge = WIDGET.pill / 2 + WIDGET.pad;
-    const room = state.side === "up" ? spot.y + edge - area.y : area.y + area.height - spot.y + edge;
-    const height = Math.min(size.height, room);
-    // 동그라미 오른쪽으로 편다. 오른쪽에 자리가 없으면 왼쪽으로 편다 (어디에 두어도 펴면 다 보인다)
-    const side = WIDGET.pill / 2 + WIDGET.pad;
-    state.flip = spot.x - side + size.width - WIDGET.pad > area.x + area.width;
-    const left = state.flip ? spot.x + side - size.width : spot.x - side;
-    panel.setBounds({ width: size.width, height: Math.round(height), x: Math.round(left), y: Math.round(state.side === "up" ? spot.y + edge - height : spot.y - edge) });
+    const { scaleFactor: scale } = screen.getDisplayNearestPoint({ x: Math.round(spot.x), y: Math.round(spot.y) });
+    const want = { spot, size, area, scale, displays: screen.getAllDisplays() };
+    let next = layout(want);
+    panel.setBounds(next.window);
+    const got = panel.getBounds();
+    // 화면보다 큰 창을 만들지 못하는 컴퓨터에서는 보이는 칸만큼만 잡는다
+    if (Math.abs(got.width - next.window.width) > 2 || Math.abs(got.height - next.window.height) > 2) {
+      next = layout({ ...want, tight: true });
+      panel.setBounds(next.window);
+    }
+    Object.assign(state, { side: next.side, flip: next.flip, box: next.box });
     push();
   };
-  let dragTimer = null;
-  const drag = (active) => {
+  const stopDrag = () => {
     clearInterval(dragTimer);
+    dragTimer = null;
+  };
+  const drag = (active) => {
+    const was = !!dragTimer;
+    stopDrag();
+    if (!panel || panel.isDestroyed()) return;
     if (active) {
       const start = screen.getCursorScreenPoint();
       const from = { ...spot };
       const box = panel.getBounds();
       dragTimer = setInterval(() => {
+        if (!panel || panel.isDestroyed()) return stopDrag();
         const at = screen.getCursorScreenPoint();
         spot = { x: from.x + at.x - start.x, y: from.y + at.y - start.y };
         // 크기를 함께 적지 않으면 배율이 다른 모니터로 옮길 때 창이 조금씩 커진다
         panel.setBounds({ ...box, x: box.x + at.x - start.x, y: box.y + at.y - start.y });
       }, 16);
-    } else {
+    } else if (was) {
       settings.set({ spot: `${Math.round(spot.x)},${Math.round(spot.y)}` });
       state.settings = settings.all();
       place();
     }
+    applyMouse();
   };
   const showPanel = ({ focus = true, open = true } = {}) => {
     if (!panel || panel.isDestroyed()) return;
@@ -1138,6 +1150,8 @@ function start() {
     panel.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     panel.webContents.on("will-navigate", (event) => event.preventDefault());
     panel.webContents.on("did-finish-load", push);
+    panel.on("hide", () => drag(false));
+    panel.on("closed", stopDrag);
     panel.on("close", (event) => {
       if (quitting) return;
       event.preventDefault();
@@ -1273,9 +1287,11 @@ function start() {
     // 마우스가 순간 이동하면(다른 프로그램이 옮기면) 벗어났다는 알림이 오지 않는다. 잡고 있는 동안만 자리를 확인한다
     if (hot) cooling = setInterval(() => {
       if (!panel || panel.isDestroyed()) return clearInterval(cooling);
+      if (dragTimer) return;
       const { x, y } = screen.getCursorScreenPoint();
       const { x: left, y: top, width, height } = panel.getBounds();
-      if (panel.isVisible() && x >= left && x < left + width && y >= top && y < top + height) return;
+      const { box } = state;
+      if (panel.isVisible() && x >= left + box.left && x < left + width - box.right && y >= top + box.top && y < top + height - box.bottom) return;
       clearInterval(cooling);
       hot = false;
       applyMouse();
@@ -1711,6 +1727,7 @@ function start() {
   });
   app.on("before-quit", () => {
     quitting = true;
+    stopDrag();
   });
   app.on("will-quit", () => {
     globalShortcut.unregisterAll();

@@ -33,6 +33,7 @@ const { createHand } = require("./hand");
 const { loadHints } = require("./hints");
 const { createLogins } = require("./logins");
 const { createHistory, createWiki, tidyWiki, chooseJobs, TIDY_EVERY } = require("./memory");
+const { buildGraph } = require("./wiki-graph");
 const net = require("./net");
 const { createPhone } = require("./phone");
 const { createSkills, skillIndex, skillFor } = require("./skills");
@@ -1218,6 +1219,7 @@ function start() {
     return image ? `data:${image.mime};base64,${image.data}` : "";
   });
   on("wiki", () => wiki.list());
+  on("wiki-graph", () => buildGraph({ topics: past.sources(), pages: wiki.list() }));
   on("wiki-open", (title) => shell.openPath(title ? wiki.fileOf(String(title)) : (fs.mkdirSync(wiki.folder, { recursive: true }), wiki.folder)));
   // 사용자가 직접 고쳤을 수 있는 글이라 휴지통으로 보낸다
   on("wiki-remove", async (title) => {

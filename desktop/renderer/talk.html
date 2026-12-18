@@ -63,12 +63,12 @@
         <button class="button small" id="wiki-clear" type="button">모두 휴지통으로</button>
       </header>
       <div class="wiki-body">
-        <p class="hint">지난 대화에서 앞으로도 쓸 내용만 골라 AI가 주제별로 적어 둬요. 마크다운 파일이라 열어서 고칠 수 있고, 고친 내용은 다음 부탁부터 따라요.</p>
-        <p class="hint" id="wiki-message" aria-live="polite"></p>
         <div class="map">
-          <svg id="wiki-map" class="wiki-map" viewBox="0 0 400 270" role="group" aria-label="위키 그래프"></svg>
+          <div id="wiki-map" class="wiki-map" role="group" aria-label="위키 그래프"></div>
           <p class="hint" id="map-about"></p>
         </div>
+        <p class="hint" id="wiki-message" aria-live="polite"></p>
+        <p class="hint">지난 대화에서 앞으로도 쓸 내용만 골라 AI가 주제별로 적어 둬요. 마크다운 파일이라 열어서 고칠 수 있고, 고친 내용은 다음 부탁부터 따라요.</p>
         <article class="page-card" id="wiki-card" aria-live="polite" hidden></article>
         <ul class="pages" id="wiki-list"></ul>
         <p class="none" id="wiki-none" hidden>아직 적어 둔 것이 없어요. 대화가 10개쯤 쌓이거나 "기억해 줘"라고 하면 정리해요.</p>
@@ -79,6 +79,7 @@
       </div>
     </main>
 
+    <script src="vendor/force-graph.min.js"></script>
     <script src="graph.js"></script>
     <script src="talk.js"></script>
   </body>

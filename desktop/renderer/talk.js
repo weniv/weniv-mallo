@@ -440,7 +440,21 @@ for (const name of ["dragover", "drop"]) window.addEventListener(name, (event) =
 
 // ── 위키 ──
 let wikiPages = [];
-const graph = createGraph({ svg: $("#wiki-map"), onPick: (title) => goPage(title), calm: () => calmly.matches });
+let graphData = { nodes: [], links: [] };
+// 그래프의 점을 누르면: 위키 쪽은 내용을, 대화는 그 대화를, 파일은 만든 대화를 연다. 낱말은 이웃만 밝힌다
+const graph = createGraph({
+  el: $("#wiki-map"),
+  calm: () => calmly.matches,
+  onPick: (picked) => {
+    if (!picked || picked.kind === "word") return goPage("", { keep: true });
+    if (picked.kind === "page") return goPage(picked.ref);
+    const topic = picked.kind === "topic" ? picked.ref : graphData.links.map(({ source, target }) => [source, target].map((end) => (typeof end === "object" ? end.id : end))).find((ends) => ends.includes(picked.id))?.find((end) => end.startsWith("t:"))?.slice(2);
+    if (!topic) return;
+    view = "topic";
+    drawView();
+    pick(Number(topic));
+  },
+});
 /** 글 속의 [[쪽 이름]]은 누르면 그 쪽으로 간다 */
 const linked = (body, titles) =>
   body.split(/(\[\[[^\]]+\]\])/).map((part) => {
@@ -465,10 +479,10 @@ const pageRows = ({ title, text: body }, ...more) => {
   content.append(...linked(body.trim(), wikiPages.map((page) => page.title)));
   return [node("div", { className: "page-head" }, node("b", { textContent: title }), edit, remove, ...more), content];
 };
-const goPage = (title) => {
+const goPage = (title, { keep = false } = {}) => {
   const card = $("#wiki-card");
   const found = wikiPages.find((item) => item.title === title);
-  graph.pick(found ? title : "");
+  if (!keep) graph.pick(found ? title : "");
   toggle(card, !!found);
   if (found) {
     const close = button("닫기");
@@ -478,10 +492,10 @@ const goPage = (title) => {
   }
 };
 const loadWiki = async () => {
-  wikiPages = await call("wiki");
-  if (view === "wiki") graph.draw(wikiPages);
+  [wikiPages, graphData] = await Promise.all([call("wiki"), call("wiki-graph")]);
+  if (view === "wiki") graph.draw(graphData);
   $("#wiki-count").textContent = wikiPages.length ? `쪽 ${wikiPages.length}개` : "아직 비어 있어요";
-  $("#map-about").textContent = wikiPages.length ? "점은 AI가 적어 둔 쪽이에요. 누르면 내용이 나오고, 끌면 움직여요." : "아직 적어 둔 것이 없어요. 부탁이 쌓이면 이런 내용을 골라 적고 서로 이어요.";
+  $("#map-about").textContent = "점 크기는 이어진 수예요. 마우스를 올리면 이웃만 밝아지고, 누르면 그 쪽이나 대화를 열어요. 휠로 키우고 끌어서 옮겨요.";
   $("#wiki-list").replaceChildren(...wikiPages.map((item) => node("li", {}, ...pageRows(item))));
   const open = $("#wiki-card .page-head b")?.textContent;
   if (!$("#wiki-card").hidden) {
@@ -506,7 +520,7 @@ const drawView = () => {
   toggle($("#topic-view"), view === "topic");
   toggle($("#wiki-view"), view === "wiki");
   $("#open-wiki").setAttribute("aria-pressed", String(view === "wiki"));
-  if (view === "wiki") graph.draw(wikiPages);
+  if (view === "wiki") graph.draw(graphData);
 };
 const drawWikiState = () => {
   const { memory } = state;

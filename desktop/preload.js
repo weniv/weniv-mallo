@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 const CALLS = [
   "ready", "run", "stop", "answer", "hide", "quit", "copy", "open-link", "new-chat", "listen", "listening", "voice", "voice-live", "settings", "auto-start",
-  "chatgpt-connect", "chatgpt-cancel", "chatgpt-disconnect", "welcome-done", "claude-key", "claude-app", "login-add", "login-remove", "refresh-apps", "find-local", "family-install", "phone", "traffic", "open-logs", "clear-logs", "past", "past-remove", "past-clear", "wiki", "wiki-open", "wiki-remove", "wiki-clear", "wiki-tidy", "skill-add", "skill-turn", "skill-open", "skill-remove", "open-hints", "hot", "drag", "reset-spot",
+  "chatgpt-connect", "chatgpt-cancel", "chatgpt-disconnect", "welcome-done", "claude-key", "claude-app", "login-add", "login-remove", "refresh-apps", "find-local", "family-install", "phone", "traffic", "open-logs", "clear-logs", "past", "past-remove", "past-clear", "wiki", "wiki-graph", "wiki-open", "wiki-remove", "wiki-clear", "wiki-tidy", "skill-add", "skill-turn", "skill-open", "skill-remove", "open-hints", "hot", "drag", "reset-spot",
   "open-talk", "talk-send", "topics", "topic", "topic-rename", "topic-remove", "topic-enter", "later-remove", "image", "open-claude",
 ];
 const EVENTS = ["state", "listen-start", "listen-stop", "speak", "shown", "cool", "go"];

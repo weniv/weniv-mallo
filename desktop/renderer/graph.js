@@ -1,252 +1,314 @@
-// 위키를 그물로 그린다. 쪽은 점, 글 속의 [[쪽 이름]]은 선, 가운데는 사용자다. 적힌 것만 그린다.
-// 자리를 다 잡으면 멈춘다. 점을 끌면 이어진 점이 따라온다.
-const GRAPH = { width: 400, height: 270, names: 14 };
-const GHOSTS = ["자주 연락하는 사람", "되풀이하는 일", "일하는 순서", "좋아하는 문서 모양", "만든 파일"];
-const ME = "나";
-
-const svgNode = (name, values = {}, text = "") => {
-  const node = document.createElementNS("http://www.w3.org/2000/svg", name);
-  for (const [key, value] of Object.entries(values)) node.setAttribute(key, value);
-  if (text) node.textContent = text;
-  return node;
+// 위키 그래프. 위키 쪽·지난 대화·만든 파일·여러 번 나온 낱말을 점으로, 서로 나온 곳을 선으로 그린다.
+// 점 크기는 이어진 수다. 마우스를 올리면 이웃만 밝히고, 누르면 그 쪽이나 대화를 연다. (force-graph, MIT)
+const KINDS = {
+  page: { label: "위키 쪽", color: "#5ccf8f" },
+  topic: { label: "대화", color: "#7c97ff" },
+  word: { label: "낱말", color: "#f2b25c" },
+  file: { label: "만든 파일", color: "#c09cf5" },
 };
-
-const shorten = (title) => (title.length > 11 ? `${title.slice(0, 10)}…` : title);
-/** 쪽과 선을 찾는다. 사용자는 덩어리마다 가장 많이 이어진 쪽에 잇는다 */
-const readGraph = (pages) => {
-  const titles = new Set(pages.map((page) => page.title));
-  const links = new Map();
-  for (const { title, text } of pages) {
-    for (const [, raw] of text.matchAll(/\[\[([^\]|#]+)/g)) {
-      const name = raw.trim();
-      if (titles.has(name) && name !== title) links.set([title, name].sort().join("\n"), [title, name]);
-    }
-  }
-  const near = new Map(pages.map(({ title }) => [title, new Set()]));
-  for (const [a, b] of links.values()) {
-    near.get(a).add(b);
-    near.get(b).add(a);
-  }
-  const mine = [];
-  const seen = new Set();
-  for (const { title } of [...pages].sort((a, b) => near.get(b.title).size - near.get(a.title).size)) {
-    if (seen.has(title)) continue;
-    mine.push(title);
-    const queue = [title];
-    while (queue.length) {
-      const page = queue.pop();
-      if (seen.has(page)) continue;
-      seen.add(page);
-      queue.push(...near.get(page));
-    }
-  }
-  return { links: [...links.values()], near, mine };
-};
-
-/** 점과 이름표가 차지하는 네모 (가로 절반, 위, 아래) */
-const boxOf = ({ me, size, name }) => ({ side: Math.max(size + 3, me || !name ? 0 : [...name].reduce((sum, letter) => sum + (letter.charCodeAt(0) > 255 ? 11 : 6.6), 0) / 2 + 3), up: size + 3, down: me || !name ? size + 3 : size + 18 });
-
-/** 자리를 조금 옮긴다. 이어진 점은 당기고, 나머지는 밀고, 이름표가 겹치면 떼어 놓는다 */
-const moveNodes = (nodes, lines, heat, held = null) => {
-  const { width, height } = GRAPH;
-  const ideal = 0.74 * Math.sqrt((width * height) / nodes.length);
-  for (const node of nodes) {
-    node.vx = (width / 2 - node.x) * 0.02;
-    node.vy = (height / 2 - node.y) * 0.05;
-  }
-  for (let a = 0; a < nodes.length; a += 1) {
-    for (let b = a + 1; b < nodes.length; b += 1) {
-      const one = nodes[a];
-      const two = nodes[b];
-      const dx = (one.x - two.x || 0.5) * 0.72; // 칸이 넓으니 옆으로 더 벌린다
-      const dy = one.y - two.y || 0.5;
-      const far = Math.max(6, Math.hypot(dx, dy));
-      const push = Math.min(14, (ideal * ideal) / far / 12);
-      one.vx += (dx / far) * push;
-      one.vy += (dy / far) * push;
-      two.vx -= (dx / far) * push;
-      two.vy -= (dy / far) * push;
-    }
-  }
-  for (const { from, to } of lines) {
-    const dx = to.x - from.x;
-    const dy = to.y - from.y;
-    const far = Math.hypot(dx, dy) || 1;
-    const pull = (far * far) / ideal / 14;
-    from.vx += (dx / far) * pull;
-    from.vy += (dy / far) * pull;
-    to.vx -= (dx / far) * pull;
-    to.vy -= (dy / far) * pull;
-  }
-  const most = 2 + 12 * heat;
-  for (const node of nodes) {
-    if (node === held || node.me) continue;
-    const speed = Math.hypot(node.vx, node.vy) || 1;
-    const go = Math.min(speed, most) / speed * Math.min(1, heat * 1.6);
-    node.x += node.vx * go;
-    node.y += node.vy * go;
-  }
-  for (let a = 0; a < nodes.length; a += 1) {
-    for (let b = a + 1; b < nodes.length; b += 1) {
-      const one = nodes[a];
-      const two = nodes[b];
-      const wide = one.box.side + two.box.side - Math.abs(one.x - two.x);
-      const tall = one.y < two.y ? one.box.down + two.box.up - (two.y - one.y) : two.box.down + one.box.up - (one.y - two.y);
-      if (wide <= 0 || tall <= 0) continue;
-      const flat = tall <= wide * 1.4; // 위아래로 떼는 편이 조금만 움직여도 된다
-      const gap = (flat ? tall : wide) * 0.5;
-      const sign = (flat ? one.y <= two.y : one.x <= two.x) ? -1 : 1;
-      const first = one === held || one.me ? 0 : two === held || two.me ? 1 : 0.5;
-      one[flat ? "y" : "x"] += sign * gap * first;
-      two[flat ? "y" : "x"] -= sign * gap * (one === held || one.me ? 1 : two === held || two.me ? 0 : 0.5);
-    }
-  }
-  for (const node of nodes) {
-    if (node === held) continue;
-    if (node.me) [node.x, node.y] = [width / 2, height / 2 - 4]; // 사용자는 늘 가운데
-    node.x = Math.min(width - node.box.side - 4, Math.max(node.box.side + 4, node.x));
-    node.y = Math.min(height - node.box.down - 4, Math.max(node.box.up + 4, node.y));
-  }
-};
+const REL = 3.4;
 
 /**
- * @param {{ svg: SVGElement, onPick: (title: string) => void, calm: () => boolean }} options calm: 움직임을 줄인다
+ * @param {{ el: HTMLElement, onPick: (node: object) => void, calm: () => boolean }} options calm: 움직임을 줄인다
  */
-const createGraph = ({ svg, onPick, calm }) => {
-  const { width, height } = GRAPH;
-  const step = () => {
-    moveNodes(nodes, lines, heat, held);
-    heat *= 0.982;
-  };
-  const kept = new Map(); // 다시 그려도 점이 제자리에 있게 한다
-  let nodes = [];
-  let lines = [];
-  let heat = 0;
-  let frame = 0;
-  let picked = "";
-  let held = null;
+const createGraph = ({ el, onPick, calm }) => {
+  const stage = document.createElement("div");
+  stage.className = "graph-stage";
+  const legend = document.createElement("div");
+  legend.className = "graph-legend";
+  const stats = document.createElement("p");
+  stats.className = "graph-stats";
+  const empty = document.createElement("p");
+  empty.className = "graph-empty";
+  empty.textContent = "아직 이을 기록이 없어요. 부탁을 하면 대화·만든 파일·자주 나온 낱말이 점으로 생기고, AI가 위키를 적으면 서로 이어져요.";
+  const card = document.createElement("div");
+  card.className = "graph-card";
+  card.hidden = true;
+  el.replaceChildren(stage, legend, stats, empty, card);
 
-  const paint = () => {
-    for (const { from, to, line } of lines) for (const [key, value] of [["x1", from.x], ["y1", from.y], ["x2", to.x], ["y2", to.y]]) line.setAttribute(key, value.toFixed(1));
-    for (const { x, y, group } of nodes) group.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
-  };
-  const run = (warm) => {
-    heat = Math.max(heat, warm);
-    cancelAnimationFrame(frame);
-    if (calm() && !held) {
-      while (heat > 0.03) step();
-      paint();
-      return;
+  let data = { nodes: [], links: [] };
+  let near = new Map();
+  let hover = null;
+  let picked = new Set();
+  let lit = new Set();
+  const hidden = new Set();
+  let fitted = false;
+  let shownKey = "";
+  // 늘 이름표를 붙이는 점: 위키 쪽 모두와 많이 이어진 낱말
+  let named = new Set();
+
+  const valOf = (node) =>
+    node.kind === "page" ? 4 + Math.sqrt(node.degree) * 1.8 : node.kind === "word" ? 1.2 + Math.sqrt(node.degree) * 1.1 : node.kind === "file" ? 0.8 + Math.sqrt(node.degree) * 0.3 : 0.8 + Math.sqrt(node.degree) * 0.3;
+  const radius = (node) => Math.sqrt(valOf(node)) * REL;
+  const idOf = (end) => (typeof end === "object" ? end.id : end);
+
+  const relight = () => {
+    lit = new Set();
+    const focus = hover ? [hover.id] : [...picked];
+    for (const id of focus) {
+      lit.add(id);
+      near.get(id)?.forEach((other) => lit.add(other));
     }
-    const tick = () => {
-      step();
-      step();
-      paint();
-      for (const node of nodes) kept.set(node.title, [node.x, node.y]);
-      if (heat > 0.03 || held) frame = requestAnimationFrame(tick);
+  };
+
+  /** 마우스를 올리거나 고른 점의 이름과 이웃을 오른쪽 위에 보여 준다 */
+  const drawCard = () => {
+    const id = hover?.id || [...picked][0];
+    const node = id && data.nodes.find((item) => item.id === id);
+    card.hidden = !node;
+    if (!node) return;
+    const others = [...(near.get(id) || [])].map((other) => data.nodes.find((item) => item.id === other)).filter(Boolean);
+    const head = document.createElement("div");
+    head.className = "card-head";
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.style.background = KINDS[node.kind].color;
+    head.append(dot, KINDS[node.kind].label);
+    const name = document.createElement("b");
+    name.textContent = node.name;
+    const sum = document.createElement("p");
+    sum.textContent = `이어진 점 ${others.length}개 · ${Object.entries(KINDS).map(([kind, { label }]) => [label, others.filter((other) => other.kind === kind).length]).filter(([, n]) => n).map(([label, n]) => `${label} ${n}`).join(" · ") || "없음"}`;
+    const list = document.createElement("p");
+    list.className = "card-near";
+    list.textContent = others.sort((a, b) => b.degree - a.degree).slice(0, 6).map((other) => other.name).join(", ");
+    card.replaceChildren(head, name, sum, ...(others.length ? [list] : []));
+  };
+  const graph = ForceGraph()(stage)
+    .backgroundColor("rgba(0, 0, 0, 0)")
+    .nodeId("id")
+    .nodeVal(valOf)
+    .nodeRelSize(REL)
+    .nodeLabel(() => "")
+    .linkColor((link) => {
+      const focus = hover ? [hover.id] : [...picked];
+      const from = idOf(link.source);
+      const to = idOf(link.target);
+      if (focus.includes(from) || focus.includes(to)) {
+        // 고른 점에서 나가는 선은 건너편 점의 색으로 칠한다
+        const other = typeof link.source === "object" ? (focus.includes(from) ? link.target : link.source) : null;
+        return other ? `${KINDS[other.kind].color}e6` : "rgba(170, 190, 255, 0.9)";
+      }
+      if (lit.size) return "rgba(255, 255, 255, 0.03)";
+      return link.kind === "word" ? "rgba(255, 255, 255, 0.10)" : "rgba(255, 255, 255, 0.22)";
+    })
+    .linkWidth((link) => {
+      const focus = hover ? [hover.id] : [...picked];
+      return focus.includes(idOf(link.source)) || focus.includes(idOf(link.target)) ? 2.2 : 0.7;
+    })
+    .nodeCanvasObject((node, ctx, scale) => {
+      const focus = hover?.id === node.id || picked.has(node.id);
+      const r = radius(node) * (focus ? 1.35 : 1);
+      const dim = lit.size && !lit.has(node.id);
+      const { color } = KINDS[node.kind];
+      ctx.globalAlpha = dim ? 0.1 : 1;
+      // 위키 쪽과 낱말은 빛이 번지게, 고른 점과 이웃은 더 밝게
+      if (!dim && (node.kind === "page" || node.kind === "word" || lit.has(node.id))) {
+        ctx.shadowColor = color;
+        ctx.shadowBlur = focus ? 28 : lit.has(node.id) ? 16 : node.kind === "page" ? 14 : 8;
+      }
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r, 0, 2 * Math.PI);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      if (node.kind === "page" && !dim) {
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, r + 3, 0, 2 * Math.PI);
+        ctx.strokeStyle = `${color}55`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      if (focus) {
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, r + 1.5, 0, 2 * Math.PI);
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2.4 / scale;
+        ctx.stroke();
+      }
+      const show = (lit.size && lit.has(node.id)) || (!lit.size && (named.has(node.id) || (node.kind === "word" && Math.sqrt(node.degree) * scale >= 4) || scale > 3));
+      if (show && !dim) {
+        const name = node.name.length > 22 ? `${node.name.slice(0, 21)}…` : node.name;
+        const size = Math.max((focus ? 13 : 11) / scale, node.kind === "page" ? 4.4 : 3.4);
+        ctx.font = `${focus || node.kind === "page" || node.kind === "word" ? 700 : 500} ${size}px Pretendard, "Malgun Gothic", sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        ctx.lineWidth = 3.5 / scale;
+        ctx.strokeStyle = "#12141a";
+        ctx.strokeText(name, node.x, node.y + r + 2);
+        ctx.fillStyle = focus ? "#ffffff" : node.kind === "topic" || node.kind === "file" ? "#b9c0cf" : "#eef0f5";
+        ctx.fillText(name, node.x, node.y + r + 2);
+      }
+      ctx.globalAlpha = 1;
+    })
+    .nodePointerAreaPaint((node, color, ctx) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, radius(node) + 2, 0, 2 * Math.PI);
+      ctx.fill();
+    })
+    .onNodeHover((node) => {
+      hover = node || null;
+      stage.style.cursor = node ? "pointer" : "";
+      relight();
+      drawCard();
+      repaint();
+    })
+    .onNodeClick((node) => {
+      picked = new Set([node.id]);
+      relight();
+      drawCard();
+      repaint();
+      onPick(node);
+    })
+    .onBackgroundClick(() => {
+      picked = new Set();
+      relight();
+      drawCard();
+      repaint();
+      onPick(null);
+    })
+    .d3VelocityDecay(0.32)
+    // 자리는 그리기 전에 다 잡아 둔다. 열 때 점이 날아다니지 않는다 (끌어 옮긴 점만 움직인다)
+    .warmupTicks(320)
+    .cooldownTicks(0);
+  graph.d3Force("charge").strength((node) => (node.kind === "page" ? -110 : node.kind === "word" ? -60 : -22));
+  graph.d3Force("link").distance((link) => (link.kind === "page" ? 46 : link.kind === "word" ? 38 : 20)).strength((link) => (link.kind === "word" ? 0.05 : 0.3));
+  // 점끼리 겹치지 않게 민다 (이름표 자리도 조금 둔다)
+  let pool = [];
+  const apart = (alpha) => {
+    for (let a = 0; a < pool.length; a += 1) {
+      for (let b = a + 1; b < pool.length; b += 1) {
+        const one = pool[a];
+        const two = pool[b];
+        const need = radius(one) + radius(two) + 8;
+        const dx = two.x - one.x || 0.01;
+        const dy = two.y - one.y || 0.01;
+        const far = Math.hypot(dx, dy);
+        if (far >= need) continue;
+        const push = ((need - far) / far) * 0.5 * Math.min(1, alpha * 4);
+        one.x -= dx * push;
+        one.y -= dy * push;
+        two.x += dx * push;
+        two.y += dy * push;
+      }
+    }
+  };
+  apart.initialize = (nodes) => (pool = nodes);
+  graph.d3Force("apart", apart);
+  // 홀로 떨어진 점이 멀리 날아가지 않게 가운데로 조금 당긴다
+  // 칸이 옆으로 넓으니 위아래로 더 세게 당겨 옆으로 퍼지게 한다
+  const gravity = (alpha) => {
+    const wide = Math.min(2.4, Math.max(1, (stage.clientWidth || 2) / (stage.clientHeight || 1)));
+    for (const node of pool) {
+      node.vx -= node.x * (0.08 / wide) * alpha;
+      node.vy -= node.y * 0.08 * wide * alpha;
+    }
+  };
+  graph.d3Force("gravity", gravity);
+
+  // 밖에서 고르기를 바꾸면 한 번 다시 그린다 (멈춰 있으면 저절로 다시 그리지 않는다)
+  const repaint = () => graph.linkWidth(graph.linkWidth());
+  // 처음 그릴 때와 새 점이 생겼을 때 모두 보이게 맞춘다. 사용자가 키우거나 옮긴 뒤에는 그대로 둔다
+  const fit = () => {
+    if (fitted || !stage.clientWidth || !stage.clientHeight || !graph.graphData().nodes.length) return;
+    fitted = true;
+    // 크기를 먼저 맞춰야 한다. 크기가 0일 때 맞추면 배율이 깨진다
+    graph.width(stage.clientWidth).height(stage.clientHeight);
+    // 점 자리는 force-graph가 다음 차례에 잡는다. 자리가 생긴 뒤에 맞춘다
+    const tryFit = (left) => {
+      const box = graph.getGraphBbox();
+      if (box && [...box.x, ...box.y].every(Number.isFinite)) {
+        graph.centerAt((box.x[0] + box.x[1]) / 2, (box.y[0] + box.y[1]) / 2);
+        graph.zoomToFit(0, 36);
+      } else if (left) requestAnimationFrame(() => tryFit(left - 1));
+      else fitted = false;
     };
-    tick();
+    requestAnimationFrame(() => tryFit(30));
+  };
+  // 숨어 있을 때(크기 0)는 크기를 넣지 않는다. 0을 넣으면 force-graph의 화면 좌표가 깨진다
+  const resize = () => {
+    if (!stage.clientWidth || !stage.clientHeight) return;
+    graph.width(stage.clientWidth).height(stage.clientHeight);
+    fit();
+  };
+  new ResizeObserver(resize).observe(stage);
+
+  const drawLegend = () => {
+    const counts = {};
+    for (const node of data.nodes) counts[node.kind] = (counts[node.kind] || 0) + 1;
+    legend.replaceChildren(
+      ...Object.entries(KINDS).map(([kind, { label, color }]) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "chip";
+        chip.setAttribute("aria-pressed", String(!hidden.has(kind)));
+        chip.disabled = !counts[kind];
+        const dot = document.createElement("span");
+        dot.className = "dot";
+        dot.style.background = color;
+        chip.append(dot, `${label} ${counts[kind] || 0}`);
+        chip.addEventListener("click", () => {
+          if (hidden.has(kind)) hidden.delete(kind);
+          else hidden.add(kind);
+          apply();
+          drawLegend();
+        });
+        return chip;
+      }),
+    );
   };
 
-  /** 고른 쪽과 이어진 쪽만 밝게 둔다 */
-  const light = (titles) => {
-    const on = new Set(titles);
-    const near = new Set(on);
-    for (const { from, to, line } of lines) {
-      const lit = on.has(from.title) || on.has(to.title);
-      line.classList.toggle("lit", on.size > 0 && lit);
-      line.classList.toggle("dim", on.size > 0 && !lit);
-      if (lit) near.add(from.title).add(to.title);
-    }
-    for (const { title, group } of nodes) {
-      group.classList.toggle("on", on.has(title));
-      group.classList.toggle("dim", on.size > 0 && !near.has(title));
-    }
-  };
-
-  const place = (event) => new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
-  const grab = (node) => {
-    let start = null;
-    if (node.me) return;
-    node.group.addEventListener("pointerdown", (event) => {
-      if (event.button) return;
-      start = place(event);
-      node.group.setPointerCapture(event.pointerId);
-    });
-    node.group.addEventListener("pointermove", (event) => {
-      if (!start) return;
-      const at = place(event);
-      if (!held && Math.hypot(at.x - start.x, at.y - start.y) < 4) return;
-      const first = !held;
-      held = node;
-      node.x = Math.min(width - 10, Math.max(10, at.x));
-      node.y = Math.min(height - 10, Math.max(10, at.y));
-      node.vx = 0;
-      node.vy = 0;
-      heat = 0.35;
-      if (first) run(0.35);
-    });
-    const drop = (event) => {
-      if (!start) return;
-      const moved = held === node;
-      start = null;
-      held = null;
-      if (moved) run(0.2);
-      else if (event.type === "pointerup" && !node.ghost) onPick(node.title);
-    };
-    node.group.addEventListener("pointerup", drop);
-    node.group.addEventListener("pointercancel", drop);
-    if (node.ghost) return;
-    node.group.addEventListener("pointerenter", () => held || light([node.title]));
-    node.group.addEventListener("pointerleave", () => held || light(picked ? [picked] : []));
-    node.group.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      onPick(node.title);
-    });
+  /** 보이는 종류만 넣는다. 다시 그려도 있던 점은 제자리에 둔다 */
+  const apply = () => {
+    const before = new Map(graph.graphData().nodes.map((node) => [node.id, node]));
+    const nodes = data.nodes.filter((node) => !hidden.has(node.kind)).map((node) => Object.assign(before.get(node.id) || {}, node));
+    const ids = new Set(nodes.map((node) => node.id));
+    const links = data.links.filter((link) => ids.has(link.source) && ids.has(link.target)).map((link) => ({ ...link }));
+    // 같은 그물이면 다시 넣지 않는다 (넣을 때마다 자리를 다시 잡는다)
+    const key = `${nodes.map((node) => node.id).join("\n")}\n\n${links.map((link) => `${link.source}>${link.target}`).join("\n")}`;
+    if (key !== shownKey) {
+      shownKey = key;
+      if (nodes.some((node) => !before.has(node.id)) || nodes.length !== before.size) fitted = false;
+      graph.graphData({ nodes, links });
+    } else repaint();
+    fit();
+    stats.textContent = `점 ${nodes.length} · 선 ${links.length}`;
   };
 
   return {
-    /** @param {{ title: string, text: string }[]} pages */
-    draw(pages) {
-      const ghost = !pages.length;
-      const list = ghost ? GHOSTS.map((title) => ({ title, text: "" })) : pages;
-      const { links, near, mine } = readGraph(list);
-      const named = new Set([...list].sort((a, b) => near.get(b.title).size - near.get(a.title).size || b.text.length - a.text.length).slice(0, GRAPH.names).map((page) => page.title));
-      svg.classList.toggle("ghost", ghost);
-      svg.setAttribute("aria-label", ghost ? "위키 그래프 견본. 아직 적어 둔 쪽이 없어요" : `위키 그래프. 쪽 ${pages.length}개, 이어진 선 ${links.length}개`);
-      const make = (title, index, extra) => {
-        const angle = (index / list.length) * Math.PI * 2 - Math.PI / 2;
-        const [x, y] = kept.get(title) || [width / 2 + Math.cos(angle) * 40, height / 2 + Math.sin(angle) * 28];
-        return { title, x, y, vx: 0, vy: 0, ...extra };
-      };
-      const me = make(ME, 0, { me: true, size: 15, x: width / 2, y: height / 2 });
-      const fresh = list.some(({ title }) => !kept.has(title)) || kept.size !== list.length + 1;
-      nodes = [me, ...list.map(({ title, text }, index) => make(title, index, { ghost, size: (6 + Math.min(6, near.get(title).size * 1.4) + Math.min(3, text.length / 500)) * (list.length > 20 ? 0.72 : 1) }))];
-      const of = new Map(nodes.slice(1).map((node) => [node.title, node]));
-      lines = [...mine.map((title) => ({ from: me, to: of.get(title), mine: true })), ...links.map(([a, b]) => ({ from: of.get(a), to: of.get(b) }))];
-      for (const item of lines) item.line = svgNode("line", item.mine ? { class: "mine" } : {});
-      for (const node of nodes) {
-        const { title, size } = node;
-        node.name = named.has(title) ? shorten(title) : "";
-        node.box = boxOf(node);
-        node.group = svgNode("g", node.me ? { class: "me", "aria-hidden": "true" } : ghost ? { "aria-hidden": "true" } : { tabindex: "0", role: "button", "aria-label": `${title}, 이어진 쪽 ${near.get(title).size}개` });
-        node.group.append(svgNode("circle", { r: size }));
-        if (node.me) node.group.append(svgNode("text", { y: 4.5 }, ME));
-        else node.group.append(svgNode("text", { y: size + 13, class: named.has(title) ? "" : "quiet" }, shorten(title)));
-        grab(node);
+    /** @param {{ nodes: object[], links: object[] }} next */
+    draw(next) {
+      data = next;
+      near = new Map(next.nodes.map((node) => [node.id, new Set()]));
+      for (const { source, target } of next.links) {
+        near.get(source)?.add(target);
+        near.get(target)?.add(source);
       }
-      svg.replaceChildren(...lines.map((item) => item.line), ...nodes.map((node) => node.group));
-      for (const title of [...kept.keys()]) if (title !== ME && !of.has(title)) kept.delete(title);
-      if (!of.has(picked)) picked = "";
-      light(picked ? [picked] : []);
-      run(fresh ? 1 : 0.04);
-      for (const node of nodes) kept.set(node.title, [node.x, node.y]);
+      named = new Set([
+        ...next.nodes.filter((node) => node.kind === "page").map((node) => node.id),
+        ...next.nodes.filter((node) => node.kind === "word").sort((a, b) => b.degree - a.degree).slice(0, 12).map((node) => node.id),
+      ]);
+      picked = new Set([...picked].filter((id) => near.has(id)));
+      relight();
+      empty.hidden = next.nodes.length > 0;
+      el.setAttribute("aria-label", `위키 그래프. ${Object.entries(KINDS).map(([kind, { label }]) => `${label} ${next.nodes.filter((node) => node.kind === kind).length}개`).join(", ")}, 선 ${next.links.length}개`);
+      drawLegend();
+      apply();
+      resize();
     },
+    /** 위키 쪽 하나를 고른다 (빈 이름이면 고르기를 푼다) */
     pick(title) {
-      picked = title;
-      light(title ? [title] : []);
+      picked = title ? new Set([`p:${title}`]) : new Set();
+      relight();
+      drawCard();
+      repaint();
     },
-    light,
+    /** 위키 쪽 여럿을 밝힌다 */
+    light(titles) {
+      picked = new Set(titles.map((title) => `p:${title}`));
+      relight();
+      drawCard();
+      repaint();
+    },
   };
 };

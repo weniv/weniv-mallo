@@ -187,6 +187,23 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
         .map(({ hay, first, ...group }) => ({ ...group, last: clip(String(group.last).split("\n")[0], 80), answer: clip(String(group.answer).replace(/\s+/g, " "), 80) }));
       return { topics: found.slice(0, count), more: found.length > count };
     },
+    /** 그래프에 쓸 주제들. 새것부터, 사용자가 한 말과 만든 파일을 모두 모은다 */
+    sources(count = 200) {
+      const groups = new Map();
+      for (const turn of turns) {
+        if (turn.brief) continue;
+        const id = topicOf(turn);
+        let group = groups.get(id);
+        if (!group) groups.set(id, (group = { id, first: turn.user, at: 0, text: "", files: new Set() }));
+        group.at = turn.at;
+        group.text += `${clip(turn.user, 600)}\n`;
+        for (const file of turn.files || []) group.files.add(file);
+      }
+      return [...groups.values()]
+        .sort((a, b) => b.at - a.at)
+        .slice(0, count)
+        .map(({ id, first, text, files }) => ({ id, title: names[id] || clip(String(first).split("\n")[0].replace(/\s+/g, " ").trim(), 40) || "이름 없는 대화", text, files: [...files] }));
+    },
     /** 한 주제의 대화. 오래된 것부터 */
     topic: (id) => turns.filter((turn) => topicOf(turn) === Number(id)).map(({ id: turnId, at, user, ai, files = [], steps = [], images = [], end = "done" }) => ({ id: turnId, at, user, ai, files, steps, images, end })),
     topicOf: (id) => {

@@ -410,12 +410,42 @@ kbd {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.line.me .mark {
+/* 내가 한 말은 오른쪽 말풍선, AI의 답은 왼쪽 상자. 둘 다 위에 누가 했는지 적는다 */
+.me {
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+  margin: 0 0 8px 20%;
+}
+.who {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--sub);
+  font: 600 12px/1.4 Pretendard, sans-serif;
+}
+.who time {
+  color: var(--dim);
+  font: 12px var(--mono);
+}
+.who.ai {
   color: var(--primaryA11y);
 }
-.line.me .text {
+.me .bubble {
+  max-width: 100%;
+  padding: 8px 14px;
   color: var(--bright);
-  font-weight: 600;
+  background: rgb(46 111 242 / 22%);
+  border: 1px solid rgb(74 132 255 / 35%);
+  border-radius: 14px 4px 14px 14px;
+  font: 14px/1.6 Pretendard, sans-serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.reply {
+  display: grid;
+  gap: 3px;
+  margin: 8px 20% 0 0;
 }
 .line.note .text {
   color: var(--bright);
@@ -437,7 +467,7 @@ kbd {
   color: var(--run);
 }
 .answer {
-  margin: 6px 0 0 68px;
+  margin: 0;
   padding: 10px 14px;
   color: var(--ink);
   background: var(--raised);
@@ -446,6 +476,104 @@ kbd {
   font: 14px/1.6 Pretendard, sans-serif;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* 마크다운으로 그린 답 */
+.answer.md {
+  white-space: normal;
+}
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+.md p,
+.md ul,
+.md ol,
+.md pre,
+.md table,
+.md blockquote {
+  margin: 0 0 10px;
+}
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  margin: 16px 0 8px;
+  color: var(--bright);
+  font-weight: 700;
+  line-height: 1.4;
+}
+.md h1 {
+  font-size: 18px;
+}
+.md h2 {
+  font-size: 16.5px;
+}
+.md h3,
+.md h4 {
+  font-size: 15px;
+}
+.md ul,
+.md ol {
+  padding-left: 22px;
+}
+.md li + li {
+  margin-top: 3px;
+}
+.md strong {
+  color: var(--bright);
+  font-weight: 700;
+}
+.md a {
+  color: var(--primaryA11y);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.md code {
+  padding: 1px 5px;
+  background: #2a2e38;
+  border-radius: 5px;
+  font: 12.5px var(--mono);
+}
+.md pre {
+  padding: 10px 12px;
+  overflow-x: auto;
+  background: #181a20;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.md pre code {
+  padding: 0;
+  background: none;
+  white-space: pre;
+}
+.md blockquote {
+  padding: 2px 12px;
+  color: #c9ccd4;
+  border-left: 3px solid var(--lineStrong);
+}
+.md table {
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.md th,
+.md td {
+  padding: 5px 10px;
+  border: 1px solid var(--lineStrong);
+  text-align: left;
+}
+.md th {
+  background: #262a33;
+  font-weight: 650;
+}
+.md hr {
+  margin: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.md-image {
+  color: var(--sub);
 }
 .answer.stopped,
 .answer.failed {
@@ -540,13 +668,14 @@ kbd {
   font-size: 16px;
 }
 
-/* 입력 */
+/* 입력: 위젯과 같은 알약 막대. 왼쪽에 AI와 모델, 가운데 적는 칸, 오른쪽에 그림·말하기·보내기·접기 */
 .input {
-  margin: 0 16px 16px;
-  padding: 10px 12px;
+  position: relative;
+  margin: 0 16px 14px;
+  padding: 6px 6px 6px 6px;
   background: var(--raised);
   border: 1px solid #333845;
-  border-radius: 14px;
+  border-radius: 24px;
 }
 .input:focus-within {
   border-color: #4b5160;
@@ -555,24 +684,187 @@ kbd {
   border-color: var(--primary);
   border-style: dashed;
 }
+.bar-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
 .input textarea {
   display: block;
-  width: 100%;
-  max-height: 200px;
-  padding: 2px 2px 6px;
+  flex: 1;
+  max-height: 160px;
+  min-height: 34px;
+  padding: 7px 6px;
   resize: none;
   background: none;
   border: 0;
   outline: none;
-  line-height: 1.55;
+  line-height: 1.5;
 }
 .input textarea::placeholder {
   color: var(--sub);
 }
-.input-foot {
+.input .button.icon {
+  width: 34px;
+  height: 34px;
+  background: none;
+  border-color: transparent;
+  border-radius: 999px;
+}
+.input .button.icon:hover:not(:disabled) {
+  background: rgb(255 255 255 / 9%);
+}
+.input .button.icon.primary {
+  background: var(--primary);
+}
+.input .button.icon.primary:hover:not(:disabled) {
+  background: var(--primaryHover);
+}
+.input #mic.on {
+  color: #fff;
+  background: #d63c36;
+}
+.input #fold {
+  margin-left: 2px;
+  border-left: 1px solid var(--line);
+  border-radius: 0 999px 999px 0;
+}
+.model {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  height: 34px;
+  max-width: 230px;
+  padding: 0 10px 0 9px;
+  color: var(--ink);
+  background: rgb(255 255 255 / 6%);
+  border: 1px solid var(--lineStrong);
+  border-radius: 999px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.model span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.model:hover {
+  background: rgb(255 255 255 / 12%);
+}
+.model.off {
+  color: var(--sub);
+}
+.model .caret {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.orb {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: var(--done);
+  border-radius: 50%;
+}
+.model:not(.off) .orb {
+  background: var(--ok);
+}
+.orb.working {
+  background: var(--run) !important;
+}
+.orb.listening {
+  background: #ff6b63 !important;
+}
+.input-hint {
+  margin: 4px 10px 0;
+  font-size: 12px;
+}
+.input-hint:empty {
+  display: none;
+}
+.menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 5;
+  display: grid;
+  gap: 1px;
+  width: 260px;
+  max-height: 360px;
+  padding: 6px;
+  overflow-y: auto;
+  background: #23262f;
+  border: 1px solid var(--lineStrong);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 40%);
+}
+.menu-group {
+  margin: 6px 8px 2px;
+  color: var(--sub);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.menu-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  height: 32px;
+  padding: 0 10px 0 28px;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  text-align: left;
+}
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: rgb(255 255 255 / 9%);
+  outline: none;
+}
+.menu-item[aria-checked="true"] {
+  position: relative;
+  color: var(--primaryA11y);
+  font-weight: 600;
+}
+.menu-item[aria-checked="true"]::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+/* 주제 목록에서 그 주제를 한 AI */
+.topic em .via {
+  margin-right: 6px;
+  color: #b3b8c4;
+}
+.topic em .via::after {
+  content: " ·";
+  color: var(--sub);
+}
+/* Claude 앱이 맡긴 일 */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  background: rgb(255 255 255 / 4%);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.banner span {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+.banner small {
+  color: var(--sub);
+  font-size: 12px;
 }
 .attached {
   display: flex;

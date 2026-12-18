@@ -31,6 +31,7 @@
   "devDependencies": {
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
-    "force-graph": "^1.52.1"
+    "force-graph": "^1.52.1",
+    "marked": "17.0.6"
   }
 }

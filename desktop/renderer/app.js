@@ -3,6 +3,10 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const { call } = window.mallo;
 
+/** Codex는 ChatGPT 쪽, Claude Code는 Claude 쪽에 둔다 */
+const FAMILY = { codex: "chatgpt", claudeCode: "claude" };
+const familyOf = (ai) => FAMILY[ai] || ai;
+const AGENT_NAMES = { codex: "Codex", claudeCode: "Claude Code" };
 const HOTKEY_NAME = (value) => value.replace("Control", "Ctrl").replace(/\+/g, " + ").replace("Space", "스페이스");
 
 let state = null;
@@ -123,6 +127,9 @@ const drawAsk = () => {
   $("#ask-title").textContent = title;
   $("#ask-reason").textContent = ask.reason;
   $("#ask-yes").textContent = yes;
+  $("#ask-always").textContent = ask.always || "";
+  toggle($("#ask-always"), !!ask.always);
+  $(".ask-buttons").classList.toggle("three", !!ask.always);
   $("#ask-yes").className = `button ${careful ? "danger" : "primary"}`;
   $("#ask-rows").replaceChildren(
     ...ask.rows.flatMap(({ name, value }) => {
@@ -142,7 +149,8 @@ const drawAsk = () => {
   });
   // 창이 뜨는 순간 잘못 누르지 않게 잠깐 기다린다
   $("#ask-yes").disabled = true;
-  setTimeout(() => { $("#ask-yes").disabled = false; }, 500);
+  $("#ask-always").disabled = true;
+  setTimeout(() => { $("#ask-yes").disabled = false; $("#ask-always").disabled = false; }, 500);
   // 글쇠로 쓰는 사람과 화면을 읽어 주는 프로그램이 물음에 바로 닿게 한다. 잘못 허락하지 않게 단추가 아니라 물음에 둔다
   if (document.hasFocus()) $("#ask").focus();
 };
@@ -162,12 +170,51 @@ const drawPlan = (connected) => {
     plan.textContent = "내 컴퓨터의 AI 사용 중";
     return;
   }
+  if (state.settings.ai === "claudeCode") {
+    plan.textContent = "Claude Code 사용 중 · Claude 구독";
+    return;
+  }
+  if (state.settings.ai === "codex") {
+    plan.textContent = "Codex 사용 중 · ChatGPT 요금제";
+    return;
+  }
   const link = document.createElement("button");
   link.type = "button";
   link.className = "button small";
   link.dataset.link = "usage";
   link.textContent = "사용량 관리";
   plan.append("ChatGPT 요금제 사용 중", link);
+};
+
+/** Codex·Claude Code 단추: 상태에 따라 글을 바꾼다 */
+const drawAgents = () => {
+  for (const name of ["codex", "claudeCode"]) {
+    const agent = state[name];
+    const using = state.settings.ai === name && agent.connected;
+    setText(`${name}Error`, agent.error);
+    setText(`${name}State`, !agent.installed ? "이 컴퓨터에 없어요" : agent.connected ? "로그인돼 있어요" : "로그인이 필요해요");
+    for (const button of $$(`[data-agent="${name}"]`)) {
+      const label = button.lastChild?.nodeType === Node.TEXT_NODE ? button.lastChild : button.appendChild(document.createTextNode(""));
+      if (button.classList.contains("chatgpt-button")) label.textContent = agent.signing ? "브라우저에서 로그인해 주세요" : `${AGENT_NAMES[name]}로 계속하기`;
+      else if (button.closest(".other-ways")) label.textContent = agent.signing ? "로그인 그만두기" : `${AGENT_NAMES[name]}로`;
+      else {
+        label.textContent = agent.signing ? "로그인 그만두기" : !agent.installed ? "설치하기" : using ? "쓰는 중" : agent.connected ? "이것으로 쓰기" : "로그인하고 쓰기";
+        button.disabled = using && !agent.signing;
+      }
+    }
+  }
+  // Codex·Claude Code를 골랐는데 로그인이 안 됐으면 첫 화면에 로그인 안내를 보인다
+  const name = state.settings.ai;
+  if (!AGENT_NAMES[name]) return;
+  const agent = state[name];
+  $("#agent-title").textContent = `${AGENT_NAMES[name]}로 계속하기`;
+  $("#agent-about").textContent = !agent.installed
+    ? `이 컴퓨터에 ${AGENT_NAMES[name]}가 없어요. 설치한 뒤 다시 눌러 주세요.`
+    : name === "codex"
+      ? "Codex가 ChatGPT 계정으로 브라우저에서 직접 로그인해요. weniv mallo는 비밀번호를 보지 않아요."
+      : "Claude Code가 Claude 계정으로 브라우저에서 직접 로그인해요. weniv mallo는 비밀번호를 보지 않아요.";
+  $("#agent-login").textContent = agent.signing ? "브라우저에서 로그인해 주세요 (취소)" : !agent.installed ? "설치 안내 열기" : "로그인하기";
+  $("#agent-error").textContent = agent.error || "";
 };
 
 const drawSkills = () => {
@@ -310,8 +357,9 @@ const drawSettings = () => {
   setText("familyStep", state.familyStep);
   setText("loginError", state.loginError);
   const { settings, chatgpt, claude, apps } = state;
-  $$("[data-ai]").forEach((button) => button.setAttribute("aria-checked", String(button.dataset.ai === settings.ai)));
-  $$("[data-for]").forEach((node) => toggle(node, node.dataset.for === settings.ai));
+  $$("[data-ai]").forEach((button) => button.setAttribute("aria-checked", String(button.dataset.ai === familyOf(settings.ai))));
+  $$("[data-for]").forEach((node) => toggle(node, node.dataset.for === familyOf(settings.ai)));
+  drawAgents();
   $$("[data-when]").forEach((node) => {
     const [name, want] = node.dataset.when.split("-");
     toggle(node, state[name].connected === (want === "on"));
@@ -322,6 +370,8 @@ const drawSettings = () => {
   setText("version", state.version);
   fillSelect($("#chatgpt-model"), [["", "알아서 고르기"], ...chatgpt.models.map((model) => [model.id, model.name])], settings.chatgptModel);
   fillSelect($("#claude-model"), claude.models.map((model) => [model.id, model.name]), settings.claudeModel);
+  fillSelect($("#codex-model"), [["", "알아서 고르기"], ...state.codex.models.map((model) => [model.id, model.name])], settings.codexModel);
+  fillSelect($("#claude-code-model"), [["", "알아서 고르기"], ...state.claudeCode.models.map((model) => [model.id, model.name])], settings.claudeCodeModel);
   const { local } = state;
   setText("localState", local.looking ? "찾고 있어요…" : local.error);
   for (const select of $$(".local-model")) {
@@ -332,6 +382,7 @@ const drawSettings = () => {
   fillSelect($("#hotkey"), state.hotkeys.map((value) => [value, HOTKEY_NAME(value)]), settings.hotkey);
   toggle($("#hotkey-error"), !state.hotkeyOk);
   $("#speak").checked = settings.speak;
+  $$(".agent-free").forEach((box) => { box.checked = settings.agentFree; });
   $("#size").value = settings.size || "medium";
   $("#show-cursors").checked = settings.cursors;
   if (document.activeElement !== $("#clear")) $("#clear").value = settings.clear;
@@ -391,7 +442,8 @@ const draw = () => {
   const before = sheetHeight();
   const connected = state[state.settings.ai].connected;
   const atWork = state.busy || state.guest;
-  const asking = !!state.ask;
+  // 대화 창이 떠 있으면 묻는 것은 대화 창에서 답한다
+  const asking = !!state.ask && !state.talkOpen;
   const sheet = open || asking;
   document.body.classList.toggle("small", small && !sheet && !state.listening && !state.hearing);
   if (document.body.classList.contains("small")) input.style.height = "";
@@ -413,6 +465,7 @@ const draw = () => {
   $$("#start-app [data-app]").forEach((node) => toggle(node, !!state.apps[node.dataset.app]));
   $("#claude-back").lastChild.textContent = claudeWays ? "돌아가기" : "AI 다시 고르기";
   toggle($("#start-local"), starting && state.settings.ai === "local");
+  toggle($("#start-agent"), starting && !!AGENT_NAMES[state.settings.ai]);
   toggle($("#empty"), connected && !state.messages.length);
   toggle($("#messages"), state.messages.length > 0);
   const stepping = (!!state.step || atWork) && !state.listening;
@@ -425,7 +478,7 @@ const draw = () => {
   toggle($("#enter"), state.listening);
   toggle($("#meter"), state.listening);
   if (!state.listening) document.body.style.setProperty("--level", "0");
-  $("#step-text").textContent = asking ? "허락을 기다리고 있어요" : state.step || "일하고 있어요";
+  $("#step-text").textContent = state.ask ? (state.talkOpen ? "대화 창에서 허락을 기다려요" : "허락을 기다리고 있어요") : state.step || "일하고 있어요";
   input.disabled = !connected;
   $("#new-chat").disabled = state.busy || !state.messages.length;
   $("#send").disabled = state.hearing || !connected;
@@ -520,7 +573,7 @@ window.mallo.on("state", (next) => {
   const before = state;
   state = next;
   // 일이 시작되면 시트를 접어 화면과 커서가 보이게 하고, 끝나면 답을 펴서 보여 준다
-  if (before && !showSettings && next.via !== "talk") {
+  if (before && !showSettings && next.via !== "talk" && !next.talkOpen) {
     const last = next.messages[next.messages.length - 1];
     const was = before.messages[before.messages.length - 1];
     if (!before.busy && next.busy) open = false;
@@ -574,7 +627,15 @@ $("#step").addEventListener("click", () => {
   open = !open;
   draw();
 });
-$("#fold").addEventListener("click", shrink);
+// 접기 단추는 위(대화·설정)만 접고 입력 막대는 남긴다. 막대만 남았을 때 한 번 더 누르면 동그라미로 접는다
+$("#fold").addEventListener("click", () => {
+  if (!open && !showSettings) return shrink();
+  open = false;
+  showSettings = false;
+  small = false;
+  draw();
+  input.focus();
+});
 
 // 빈 자리의 마우스는 뒤의 창으로 보낸다. 본체가 빈 자리의 움직임도 알려 준다
 const setHot = (next) => {
@@ -715,10 +776,17 @@ $("#use-claude").addEventListener("click", () => {
   call("refresh-apps");
   call("settings", { ai: "claude" });
 });
+$("#agent-login").addEventListener("click", () => {
+  const name = state.settings.ai;
+  if (state[name].signing) call("agent-cancel", name);
+  else if (!state[name].installed) call("open-link", name === "codex" ? "codex" : "claudeCode");
+  else call("agent-use", name);
+});
 $("#ask-rows").addEventListener("scroll", drawMore);
 $("#ask-more").addEventListener("click", () => $("#ask-rows").scrollBy({ top: $("#ask-rows").clientHeight - 24, behavior: "smooth" }));
 $("#ask-yes").addEventListener("click", () => state.ask && call("answer", state.ask.id, true));
 $("#ask-no").addEventListener("click", () => state.ask && call("answer", state.ask.id, false));
+$("#ask-always").addEventListener("click", () => state.ask && call("answer", state.ask.id, "always"));
 $("#welcome-done").addEventListener("click", () => call("welcome-done"));
 for (const form of $$(".claude-form")) form.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -735,6 +803,8 @@ $("#login-form").addEventListener("submit", async (event) => {
 });
 $("#claude-remove").addEventListener("click", () => call("claude-key", ""));
 $("#chatgpt-model").addEventListener("change", (event) => call("settings", { chatgptModel: event.target.value }));
+$("#codex-model").addEventListener("change", (event) => call("settings", { codexModel: event.target.value }));
+$("#claude-code-model").addEventListener("change", (event) => call("settings", { claudeCodeModel: event.target.value }));
 $("#claude-model").addEventListener("change", (event) => call("settings", { claudeModel: event.target.value }));
 for (const select of $$(".local-model")) select.addEventListener("change", () => call("settings", { localModel: select.value }));
 for (const form of $$(".local-form")) form.addEventListener("submit", async (event) => {
@@ -760,6 +830,7 @@ $("#phone-copy").addEventListener("click", async (event) => {
   setTimeout(() => { event.target.textContent = "연결 주소 복사"; }, 1500);
 });
 $("#speak").addEventListener("change", (event) => call("settings", { speak: event.target.checked }));
+$$(".agent-free").forEach((box) => box.addEventListener("change", (event) => call("settings", { agentFree: event.target.checked })));
 $("#size").addEventListener("change", (event) => call("settings", { size: event.target.value }));
 $("#show-cursors").addEventListener("change", (event) => call("settings", { cursors: event.target.checked }));
 let clearing = null;
@@ -787,8 +858,12 @@ $("#traffic").addEventListener("toggle", async (event) => {
 document.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
-  const { link, call: name, ai, action, claudeApp } = button.dataset;
-  if (link) call("open-link", link);
+  const { link, call: name, ai, action, claudeApp, agent } = button.dataset;
+  if (agent) {
+    if (state[agent].signing) call("agent-cancel", agent);
+    else if (!state[agent].installed && !button.classList.contains("chatgpt-button") && !button.closest(".other-ways")) call("open-link", agent === "codex" ? "codex" : "claudeCode");
+    else call("agent-use", agent);
+  } else if (link) call("open-link", link);
   else if (name) call(name);
   else if (ai) call("settings", { ai });
   else if (claudeApp) call("claude-app", claudeApp, !state.apps[claudeApp]);

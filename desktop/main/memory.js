@@ -15,6 +15,7 @@ const GAP = 30 * 60_000; // 주제 번호가 없던 대화(0.4.0까지)는 이�
 const TOPIC_TURNS = 30; // 이어 가는 주제의 대화는 이만큼까지 함께 준다
 const IMAGE_NAME = /^\d+-[a-z0-9]{6}\.(png|jpg|webp|gif)$/;
 const IMAGE_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
+const VIA = /^(chatgpt|claude|local|codex|claudeCode|desktop)$/;
 
 const clip = (text, length) => (text.length > length ? `${text.slice(0, length)}…` : text);
 
@@ -113,7 +114,8 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
 
   return {
     /** save가 거짓이면 켜 둔 동안만 기억한다 */
-    add({ user, ai, files = [], topic = 0, steps = [], images = [], end = "" }, { save = true } = {}) {
+    /** via: 어느 AI로 한 일인지 (chatgpt·claude·local·codex·claudeCode·desktop), thread: Codex·Claude Code가 이어 갈 대화 번호 */
+    add({ user, ai, files = [], topic = 0, steps = [], images = [], end = "", via = "", thread = "" }, { save = true } = {}) {
       const at = now();
       const id = Math.max(at, (turns[turns.length - 1]?.id || 0) + 1);
       const turn = {
@@ -126,6 +128,8 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
         ...(steps.length ? { steps: steps.slice(-40).map((step) => clip(scrub(step), 160)) } : {}),
         ...(images.length ? { images: images.filter((name) => IMAGE_NAME.test(name)) } : {}),
         ...(end && end !== "done" ? { end } : {}),
+        ...(VIA.test(via) ? { via } : {}),
+        ...(thread && /^[\w-]{6,80}$/.test(thread) ? { thread } : {}),
       };
       if (!save || !canLock()) turn.brief = true;
       turns.push(turn);
@@ -176,7 +180,7 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
         const id = topicOf(turn);
         let group = groups.get(id);
         if (!group) groups.set(id, (group = { id, first: turn.user, start: turn.at, count: 0, hay: "" }));
-        Object.assign(group, { at: turn.at, end: turn.end || "done", files: turn.files || [], last: turn.user, answer: turn.ai });
+        Object.assign(group, { at: turn.at, end: turn.end || "done", files: turn.files || [], last: turn.user, answer: turn.ai, via: turn.via || "" });
         group.count += 1;
         if (words.length) group.hay += `${turn.user}\n${turn.ai}\n${(turn.files || []).join("\n")}\n`;
       }
@@ -205,7 +209,7 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
         .map(({ id, first, text, files }) => ({ id, title: names[id] || clip(String(first).split("\n")[0].replace(/\s+/g, " ").trim(), 40) || "이름 없는 대화", text, files: [...files] }));
     },
     /** 한 주제의 대화. 오래된 것부터 */
-    topic: (id) => turns.filter((turn) => topicOf(turn) === Number(id)).map(({ id: turnId, at, user, ai, files = [], steps = [], images = [], end = "done" }) => ({ id: turnId, at, user, ai, files, steps, images, end })),
+    topic: (id) => turns.filter((turn) => topicOf(turn) === Number(id)).map(({ id: turnId, at, user, ai, files = [], steps = [], images = [], end = "done", via = "", thread = "" }) => ({ id: turnId, at, user, ai, files, steps, images, end, via, thread })),
     topicOf: (id) => {
       const turn = turns.find((item) => item.id === Number(id));
       return turn ? topicOf(turn) : 0;

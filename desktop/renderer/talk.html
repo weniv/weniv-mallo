@@ -43,13 +43,16 @@
       <div class="log" id="log" aria-live="polite"></div>
       <form class="input" id="composer">
         <ul class="attached" id="attached" aria-label="붙인 그림" hidden></ul>
-        <textarea id="text" rows="2" maxlength="4000" placeholder="" aria-label="부탁할 일"></textarea>
-        <div class="input-foot">
-          <span class="hint" id="input-hint"></span>
-          <span class="grow"></span>
-          <button class="button small" id="add-image" type="button" data-icon="image">그림 붙이기</button>
-          <button class="button small primary" id="send" type="submit">보내기 <kbd>Enter</kbd></button>
+        <div class="bar-row">
+          <button class="model" id="model" type="button" aria-haspopup="menu" aria-expanded="false" title="AI와 모델 고르기"><i class="orb" aria-hidden="true"></i><span id="model-name"></span><svg class="caret" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4" /></svg></button>
+          <textarea id="text" rows="1" maxlength="4000" placeholder="" aria-label="부탁할 일"></textarea>
+          <button class="button icon" id="add-image" type="button" aria-label="그림 붙이기" title="그림 붙이기 (붙여 넣거나 끌어다 놓아도 돼요)" data-icon="image"></button>
+          <button class="button icon" id="mic" type="button" aria-label="말하기" title="말하기" data-icon="mic"></button>
+          <button class="button icon primary" id="send" type="submit" aria-label="보내기" title="보내기 (Enter)" data-icon="send"></button>
+          <button class="button icon" id="fold" type="button" aria-label="접기" title="접기 (위젯 막대로)" data-icon="minimize"></button>
         </div>
+        <div class="menu" id="model-menu" role="menu" aria-label="AI와 모델" hidden></div>
+        <p class="hint input-hint" id="input-hint"></p>
         <input id="image-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
       </form>
     </main>
@@ -81,6 +84,7 @@
 
     <script src="icons.js"></script>
     <script src="vendor/force-graph.min.js"></script>
+    <script src="vendor/marked.umd.js"></script>
     <script src="graph.js"></script>
     <script src="talk.js"></script>
   </body>

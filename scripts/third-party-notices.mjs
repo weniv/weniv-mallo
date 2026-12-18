@@ -36,7 +36,7 @@ const visit = (name, from) => {
 };
 for (const name of Object.keys(JSON.parse(read("package.json")).dependencies)) visit(name, root);
 // 화면에 파일로 넣어 둔 것 (desktop/renderer/vendor). npm에는 devDependencies로 두고 그 판을 복사한다
-for (const name of ["force-graph"]) visit(name, root);
+for (const name of ["force-graph", "marked"]) visit(name, root);
 
 // ── Rust 패키지 (손) ──
 const metadata = JSON.parse(execFileSync("cargo", ["metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-msvc"], { cwd: path.join(root, "native", "hand"), maxBuffer: 1 << 28, encoding: "utf8" }));

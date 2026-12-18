@@ -574,6 +574,33 @@ kbd {
 .start-claude > .back {
   margin-bottom: 2px;
 }
+/* 이 컴퓨터의 Codex·Claude Code로 쓰기 */
+.other-ways {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.other-ways .row {
+  justify-content: center;
+  gap: 8px;
+}
+.agent-way {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--grayLv2);
+  border-radius: 12px;
+}
+.agent-way h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.agent-way .hint:empty {
+  display: none;
+}
 .slogan {
   margin-bottom: 12px;
   font-size: 18px;
@@ -707,6 +734,9 @@ kbd {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+}
+.ask-buttons.three {
+  grid-template-columns: 1fr 1fr 1fr;
 }
 
 /* 설정 */

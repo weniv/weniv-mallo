@@ -1,7 +1,8 @@
 // weniv mallo MCP 서버: Claude Desktop·Claude Code에서 "카톡에 적어 줘"처럼 부탁하면 weniv mallo의 손을 빌려 준다 (Model Context Protocol, 표준 입출력).
 //
 // AI 앱이 weniv mallo 실행 파일을 Node 모드(ELECTRON_RUN_AS_NODE=1)로 이 파일과 함께 띄운다. 따로 Node를 설치하지 않아도 된다.
-//   weniv-mallo.exe <이 파일> --user-data <앱 사용자 데이터 폴더> [--app <개발 실행의 앱 폴더>]
+//   weniv-mallo.exe <이 파일> --user-data <앱 사용자 데이터 폴더> [--app <개발 실행의 앱 폴더>] [--run <부탁 표시>]
+// --run: weniv mallo가 대화 창에서 받은 부탁을 Codex·Claude Code에 넘길 때 붙인다. 앱은 이 표시로 그 부탁의 기록에 한 일을 남긴다.
 // 행동은 모두 켜져 있는 weniv mallo(꺼져 있으면 켠다)가 한다. 안전 검사와 허용 창도 앱에서와 똑같이 지난다.
 // 표준 출력에는 프로토콜 메시지(한 줄에 JSON 하나)만 쓴다.
 const fs = require("node:fs");
@@ -53,7 +54,7 @@ const ask = (session, method, params) =>
     socket.on("close", () => finish(reject, Object.assign(new Error("weniv mallo가 꺼졌어요."), { code: "CLOSED" })));
   });
 
-const createClient = ({ userDataDir, launch }) => {
+const createClient = ({ userDataDir, launch, run = "" }) => {
   const readSession = () => {
     try {
       return JSON.parse(fs.readFileSync(path.join(userDataDir, "ai-session.json"), "utf8"));
@@ -72,7 +73,7 @@ const createClient = ({ userDataDir, launch }) => {
     }
     throw new Error("weniv mallo를 켜지 못했어요. weniv mallo를 직접 켠 뒤 다시 부탁해 주세요.");
   };
-  return async (tool, args) => ask(await connect(), "tool", { tool, args });
+  return async (tool, args) => ask(await connect(), "tool", { tool, args, ...(run ? { run } : {}) });
 };
 
 const launchApp = (userDataDir) => {
@@ -146,7 +147,7 @@ const main = () => {
   console.log = (...items) => process.stderr.write(`${items.join(" ")}\n`);
   process.stdout.on("error", () => process.exit(0));
   const write = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
-  const handle = createServer({ callTool: createClient({ userDataDir: path.resolve(userDataDir), launch: () => launchApp(path.resolve(userDataDir)) }), write });
+  const handle = createServer({ callTool: createClient({ userDataDir: path.resolve(userDataDir), launch: () => launchApp(path.resolve(userDataDir)), run: String(option("--run") || "").slice(0, 80) }), write });
   // 손은 하나다: 온 차례대로 처리한다
   let pending = Promise.resolve();
   onLines(process.stdin, (line) => {

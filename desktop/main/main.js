@@ -4,6 +4,7 @@
 //
 // 밖으로 보내는 곳은 사용자가 고른 AI뿐이고(net.js), 설정·열쇠·기록은 이 컴퓨터에만 둔다(store.js).
 // 휴대폰에서 쓰기를 켰을 때만 내 휴대폰과 주고받는 잠긴 봉투가 중계 서버를 지나간다(phone.js). 서버는 열지 못한다.
+const crypto = require("node:crypto");
 const os = require("node:os");
 const { execFile } = require("node:child_process");
 const path = require("node:path");
@@ -24,6 +25,9 @@ const { createChatGPT, USAGE_URL } = require("./ai/chatgpt");
 const { keepClipboard } = require("./clipboard");
 const { createChatGPTAuth } = require("./ai/chatgptAuth");
 const { createClaude, MODELS: CLAUDE_MODELS } = require("./ai/claude");
+const { createClaudeCodeAgent, MODELS: CLAUDE_CODE_MODELS } = require("./ai/claudeCodeAgent");
+const { createCodex } = require("./ai/codex");
+const { AIError } = require("./ai/chatgpt");
 const { createLocal } = require("./ai/local");
 const { createClaudeConfig, serverEntry } = require("./claudeConfig");
 const claudeCode = require("./claudeCode");
@@ -49,6 +53,7 @@ const LINKS = {
   store: "https://weniversity.co.kr/store/",
   claudeKey: "https://platform.claude.com/settings/keys",
   claudeCode: "https://claude.com/claude-code",
+  codex: "https://developers.openai.com/codex/cli",
   ollama: "https://ollama.com/download",
   lmstudio: "https://lmstudio.ai/download",
 };
@@ -101,6 +106,10 @@ function start() {
   const chatgpt = createChatGPT({ fetch: net.createFetch("chatgpt"), auth: chatgptAuth });
   const claude = createClaude({ fetch: net.createFetch("claude"), getKey: () => secrets.get("claudeKey") });
   const local = createLocal({ fetch: net.createLocalFetch() });
+  // Codex·Claude Code: 사용자가 깔고 로그인해 둔 것을 그대로 켜서 부탁을 넘긴다
+  const codex = createCodex({ openBrowser: (url) => shell.openExternal(url), version: app.getVersion(), tempDir: path.join(USER_DATA, "tmp") });
+  const claudeCodeAgent = createClaudeCodeAgent({ find: () => claudeCode.findClaude() });
+  const ENGINES = { codex, claudeCode: claudeCodeAgent };
   const claudeDesktop = createClaudeConfig({ serverName: "weniv-mallo" });
   const connectionEntry = () =>
     serverEntry({
@@ -143,6 +152,10 @@ function start() {
     chatgpt: { connected: false, email: "", planEnabled: false, signing: false, models: [], error: "" },
     claude: { connected: false, models: CLAUDE_MODELS, error: "" },
     local: { connected: false, models: [], model: "", looking: false, error: "" },
+    codex: { installed: false, connected: false, email: "", models: [], signing: false, error: "" },
+    claudeCode: { installed: false, connected: false, models: CLAUDE_CODE_MODELS, signing: false, error: "" },
+    guestRun: null, // Claude Desktop이 맡긴 일의 기록 { topic, steps, at }
+    talkOpen: false, // 대화 창이 화면에 떠 있는지
     apps: { desktopInstalled: false, desktop: false, codeInstalled: false, code: false, message: "" },
     family: family.list(),
     familyStep: "",
@@ -186,7 +199,7 @@ function start() {
   const setStep = (text) => {
     state.step = text;
     // 한 일은 대화 창의 기록으로 남긴다. 생각하는 중이라는 말은 빼고, 같은 말이 이어지면 한 번만
-    const steps = state.run && !state.guest ? state.run.steps : null;
+    const steps = state.run && !state.guest ? state.run.steps : state.guest && state.guestRun ? state.guestRun.steps : null;
     if (steps && text && !/생각하고 있어요/.test(text) && steps.at(-1) !== text) {
       steps.push(text);
       if (steps.length > 60) steps.shift();
@@ -205,6 +218,8 @@ function start() {
       codeInstalled: !!claudeCode.findClaude(),
       code: claudeCode.isConnected(),
     });
+    state.codex.installed = codex.installed();
+    state.claudeCode.installed = claudeCodeAgent.installed();
     state.family = family.list();
   };
   // 설치된 위니브 앱의 판은 켤 때 한 번 읽는다 (새 판이면 설정에 업데이트 단추가 보인다)
@@ -222,7 +237,20 @@ function start() {
   };
   /** 지금 고른 AI */
   const provider = () => state[settings.get("ai")] || state.chatgpt;
-  const PROVIDER_NAMES = { chatgpt: "ChatGPT", claude: "Claude", local: "로컬 AI" };
+  const PROVIDER_NAMES = { chatgpt: "ChatGPT", claude: "Claude", local: "로컬 AI", codex: "Codex", claudeCode: "Claude Code" };
+  /** 부탁을 통째로 넘기는 AI (스스로 일하는 프로그램) */
+  const AGENTS = new Set(["codex", "claudeCode"]);
+  /** 위키 정리처럼 weniv mallo가 직접 묻는 일에 쓸 AI. Codex·Claude Code를 골랐으면 연결해 둔 다른 AI를 쓴다 */
+  const directAi = (ai = settings.get("ai")) => (AGENTS.has(ai) ? ["chatgpt", "claude", "local"].find((name) => state[name].connected) || "" : ai);
+  /** Codex·Claude Code의 로그인 상태와 모델 */
+  const refreshAgent = async (name) => {
+    const engine = ENGINES[name];
+    const found = await engine.status();
+    Object.assign(state[name], { installed: found.installed, connected: found.connected, email: found.email || "" });
+    if (name === "codex" && found.connected && !state.codex.models.length) state.codex.models = await codex.models().catch(() => []);
+    push();
+    return found;
+  };
   /** 이 컴퓨터에 켜져 있는 AI 프로그램을 찾는다. 로컬 AI를 골랐거나 설정에서 볼 때만 찾는다 */
   const findLocal = async () => {
     state.local.looking = true;
@@ -259,7 +287,8 @@ function start() {
   // ── 묻기 ──
   let answerAsk = null;
   let byPhone = false; // 지금 하는 일을 휴대폰에서 부탁했다
-  const ask = ({ kind, reason, rows }) =>
+  /** always: '계속 허락' 단추도 보인다. 그것을 누르면 "always"로 답한다 */
+  const ask = ({ kind, reason, rows, always = false }) =>
     new Promise((resolve) => {
       const id = Date.now();
       const timer = setTimeout(() => answerAsk?.(id, false), byPhone ? ASK_TIMEOUT_PHONE : ASK_TIMEOUT);
@@ -271,9 +300,9 @@ function start() {
         push();
         resolve(allowed);
       };
-      state.ask = wordAsk({ id, kind, reason, rows });
+      state.ask = { ...wordAsk({ id, kind, reason, rows }), always: always ? "이 일은 계속 허락" : "" };
       cursors.finish(); // 묻는 글을 커서가 가리지 않게 들어가 있는다
-      showPanel({ focus: false });
+      if (!state.talkOpen) showPanel({ focus: false });
       push();
     });
 
@@ -323,7 +352,8 @@ function start() {
 
   let runAi = ""; // 일하는 동안에는 설정에서 AI를 바꿔도 시작한 AI로 끝낸다
   const createConversation = (options) => {
-    const ai = runAi || settings.get("ai");
+    const ai = directAi(runAi || settings.get("ai"));
+    if (!ai) throw new AIError("이 일은 ChatGPT·Claude API 키·내 컴퓨터 AI 중 하나를 연결해야 할 수 있어요.", "SIGNED_OUT");
     if (ai === "claude") return claude.createConversation({ ...options, model: () => settings.get("claudeModel") });
     if (ai === "local") return local.createConversation({ ...options, model: () => state.local.model });
     return chatgpt.createConversation({ ...options, model: chatgptModel });
@@ -362,6 +392,7 @@ function start() {
         }
         raw += event.text;
         reply.text = plain(raw);
+        reply.md = raw;
         push();
       } else if (event.type === "redo") {
         // 해 보지도 않고 못 한다고 한 답은 지우고 다시 시킨다
@@ -369,8 +400,8 @@ function start() {
         reply = null;
         push();
       } else if (event.type === "done") {
-        if (reply) reply.text = plain(event.text);
-        else say("ai", plain(event.text));
+        if (reply) Object.assign(reply, { text: plain(event.text), md: event.text });
+        else say("ai", plain(event.text), { md: event.text });
       }
     },
   });
@@ -416,8 +447,8 @@ function start() {
       if (force) refreshMemory("새로 정리할 대화가 없어요.");
       return;
     }
-    if (!provider().connected) {
-      if (force) refreshMemory("먼저 AI를 연결해 주세요.");
+    if (!directAi() || !state[directAi()].connected) {
+      if (force) refreshMemory(AGENTS.has(settings.get("ai")) ? "위키 정리는 ChatGPT·Claude API 키·내 컴퓨터 AI 중 하나를 연결하면 해요." : "먼저 AI를 연결해 주세요.");
       return;
     }
     const stopTidy = new AbortController();
@@ -464,7 +495,7 @@ function start() {
   const messagesOf = (topic) =>
     past.topic(topic).slice(-20).flatMap((turn) => [
       { id: (lastMessage += 1), role: "user", text: turn.user },
-      { id: (lastMessage += 1), role: "ai", text: turn.ai },
+      { id: (lastMessage += 1), role: "ai", text: plain(turn.ai), md: turn.ai },
     ]);
   /** 다른 주제로 옮긴다. 위젯도 그 주제의 대화를 보여 준다 */
   const enter = (topic) => {
@@ -508,7 +539,7 @@ function start() {
       }
     }
     if (!provider().connected) {
-      say("error", { claude: state.apps.desktop || state.apps.code ? "Claude 앱(Desktop·Code)에서 부탁해 주세요. 이 창에서 바로 쓰려면 설정에서 Claude API 키를 넣어 주세요." : "설정에서 Claude API 키를 먼저 넣어 주세요.", local: "이 컴퓨터의 AI 프로그램(Ollama·LM Studio)을 먼저 켜 주세요." }[settings.get("ai")] || "먼저 ChatGPT에 연결해 주세요.");
+      say("error", { claude: state.apps.desktop || state.apps.code ? "Claude 앱(Desktop·Code)에서 부탁해 주세요. 이 창에서 바로 쓰려면 Claude Code로 연결하거나 Claude API 키를 넣어 주세요." : "Claude Code로 연결하거나 Claude API 키를 넣어 주세요.", local: "이 컴퓨터의 AI 프로그램(Ollama·LM Studio)을 먼저 켜 주세요.", codex: "Codex에 먼저 로그인해 주세요.", claudeCode: "Claude Code에 먼저 로그인해 주세요." }[settings.get("ai")] || "먼저 ChatGPT에 연결해 주세요.");
       state.run = null;
       state.topicsRev += 1;
       push();
@@ -530,17 +561,20 @@ function start() {
     used = [];
     log.add({ type: "request", length: text.length, ai: settings.get("ai"), phone: byPhone });
     try {
-      const result = await agent.run(text, stopper.signal, { images, inbox: () => state.run.pending.splice(0) });
+      const result = AGENTS.has(runAi) ? await agentRun(text, { images, topic }) : await agent.run(text, stopper.signal, { images, inbox: () => state.run.pending.splice(0) });
       const answer = state.messages.findLast((message) => message.role === "ai");
       if (answer && used.length) answer.wiki = [...used];
       if (settings.get("speak")) panel?.webContents.send("speak", result.text);
-      remember(said(text), plain(result.text), turnOf("done"));
+      remember(said(text), result.text, turnOf("done"));
       log.add({ type: "done", steps: result.steps });
     } catch (error) {
       if (stopper.signal.aborted || error.code === "STOPPED") say("note", "멈췄어요.");
       else {
         say("error", error.message, error.manageUrl ? { link: "usage", linkText: "사용량 관리" } : {});
-        if (error.code === "SIGNED_OUT") refreshAccounts();
+        if (error.code === "SIGNED_OUT") {
+          refreshAccounts();
+          if (AGENTS.has(runAi)) void refreshAgent(runAi);
+        }
       }
       const stopped = stopper.signal.aborted || error.code === "STOPPED";
       remember(said(text), stopped ? "(사용자가 중간에 멈췄다)" : `(문제가 생겨 끝내지 못했다: ${String(error.message || "").slice(0, 120)})`, turnOf(stopped ? "stopped" : "failed"));
@@ -560,9 +594,57 @@ function start() {
     }
   };
 
+  // ── Codex·Claude Code에 부탁을 넘기기 ──
+  /** 부탁마다 새로 만드는 표시. 그 부탁으로 켠 weniv mallo 도구 연결만 이 부탁의 손을 쓴다 */
+  let external = null; // { token, desk, begun, request }
+  const workFolder = () => {
+    const folder = path.join(app.getPath("documents"), "weniv mallo");
+    fs.mkdirSync(folder, { recursive: true });
+    return folder;
+  };
+  const AGENT_HINT = (index, skillList) => `너는 weniv mallo 창에서 사용자의 부탁을 받는다. 사용자는 개발자가 아닐 수 있다.
+- 이 컴퓨터에 켜진 프로그램(카카오톡, 브라우저, 메일, 메모장 등)을 보고 누르고 글을 넣는 일은 weniv-mallo 도구로 한다. 먼저 look으로 화면을 읽는다.
+- 한글 문서(hwpx)·엑셀·PDF는 weniv-mallo의 app_tools로 쓰는 법을 읽고 use_app으로 만든다.
+- 새로 만드는 파일은 따로 말이 없으면 이 폴더(문서\\weniv mallo)에 둔다.
+- 보내기·지우기·결제처럼 되돌리기 어려운 일은 weniv-mallo가 사용자에게 묻는다. 거절하면 다른 방법을 찾지 말고 멈춘다.
+- 파일을 지우거나 이 폴더 밖의 파일을 고치는 일은 사용자가 그렇게 부탁했을 때만 한다.
+- 답은 사용자의 말과 같은 언어로, 짧고 쉬운 말로 한다. 코드와 명령은 꼭 필요할 때만 보인다.${index ? `\n[위키 목차. 사용자에 대해 적어 둔 메모다. 필요하면 weniv-mallo의 read_wiki로 읽는다]\n${index}` : ""}${skillList ? `\n[스킬 목록. 부탁이 걸리면 weniv-mallo의 read_skill로 읽고 그대로 따른다]\n${skillList}` : ""}`;
+  const agentRun = async (request, { images = [], topic }) => {
+    const ai = runAi;
+    const engine = ENGINES[ai];
+    const before = past.topic(topic);
+    const session = [...before].reverse().find((turn) => turn.via === ai && turn.thread)?.thread || "";
+    // 다른 AI로 하던 주제를 이어 가면 앞 대화를 짧게 붙인다
+    const clipText = (value, size) => String(value || "").replace(/\s+/g, " ").slice(0, size);
+    const text = !session && before.length ? `[이 주제의 앞 대화]\n${before.slice(-4).map((turn) => `사용자: ${clipText(turn.user, 400)}\nAI: ${clipText(turn.ai, 600)}`).join("\n")}\n\n[이번 부탁]\n${request}` : request;
+    const token = crypto.randomBytes(12).toString("hex");
+    external = { token, desk: newDesk(), begun: false, request, line: Promise.resolve() };
+    const entry = connectionEntry();
+    try {
+      const result = await engine.run({
+        text,
+        images,
+        session,
+        model: settings.get(ai === "codex" ? "codexModel" : "claudeCodeModel"),
+        cwd: workFolder(),
+        mcp: { ...entry, args: [...entry.args, "--run", token] },
+        instructions: AGENT_HINT(settings.get("remember") ? wiki.index(3000) : "", skills.index()),
+        free: settings.get("agentFree"),
+        signal: stopper.signal,
+        onStep: setStep,
+        ask,
+      });
+      if (state.run) state.run.thread = result.session;
+      say("ai", plain(result.text), { md: result.text });
+      return { text: result.text, steps: state.run?.steps.length || 0 };
+    } finally {
+      external = null;
+    }
+  };
+
   /** 기억할 부탁: 일하는 동안 더 한 말도 붙인다 */
   const said = (text) => (state.run?.notes.length ? `${text}\n(일하는 동안 더 한 말) ${state.run.notes.join(" / ")}` : text);
-  const turnOf = (end) => ({ topic: state.run?.topic, steps: state.run?.steps || [], images: state.run?.images || [], end });
+  const turnOf = (end) => ({ topic: state.run?.topic, steps: state.run?.steps || [], images: state.run?.images || [], end, via: runAi, thread: state.run?.thread || "" });
 
   // ── 대화 창에서 적은 말 ──
   /** 같은 주제를 하는 중이면 하던 일에 넣고, 아니면 차례를 기다린다 */
@@ -574,7 +656,8 @@ function start() {
     if (state.run && !state.guest && id === state.run.topic && !pictures.length) {
       say("user", words, { note: true });
       state.run.notes.push(words);
-      state.run.pending.push(words);
+      // Codex·Claude Code에는 바로 넣는다. weniv mallo가 직접 묻는 AI는 다음 단계 전에 읽는다
+      if (!(AGENTS.has(runAi) && ENGINES[runAi].note(words))) state.run.pending.push(words);
       state.run.steps.push(`› ${words.replace(/\s+/g, " ").slice(0, 150)}`); // 기록에서 한 일 사이에 보인다
       push();
       return { topic: id, how: "note" };
@@ -591,20 +674,23 @@ function start() {
     return { topic: id, how: "run" };
   };
 
+  const GUEST_TITLE = "Claude 앱에서 맡긴 일";
   const titleFrom = (text) => String(text || "").replace(/\s+/g, " ").trim().slice(0, 40);
   /** 대화 창의 주제 목록: 저장한 주제에 지금 하는 일과 차례를 기다리는 일의 상태를 붙인다 */
   const topicList = (query) => {
     const { topics, more } = past.topics({ query });
-    const live = (id) => (state.run?.topic === id ? (state.ask ? "asking" : "running") : state.later.some((item) => item.topic === id) ? "queued" : "");
-    const list = topics.map((topic) => ({ ...topic, state: live(topic.id) || topic.end }));
+    const live = (id) => (state.run?.topic === id ? (state.ask ? "asking" : "running") : state.guestRun?.topic === id ? "running" : state.later.some((item) => item.topic === id) ? "queued" : "");
+    const viaOf = (id, saved) => (state.run?.topic === id ? runAi || settings.get("ai") : saved || "");
+    const list = topics.map((topic) => ({ ...topic, state: live(topic.id) || topic.end, via: viaOf(topic.id, topic.via) }));
     const known = new Set(list.map((topic) => topic.id));
     const fresh = [];
     // 아직 저장한 대화가 없는 주제 (처음 부탁을 하고 있거나 차례를 기다린다)
     if (!query) {
-      for (const item of [...(state.run ? [state.run] : []), ...state.later]) {
+      for (const item of [...(state.run ? [state.run] : []), ...(state.guestRun ? [{ ...state.guestRun, text: GUEST_TITLE }] : []), ...state.later]) {
         if (known.has(item.topic)) continue;
         known.add(item.topic);
-        fresh.push({ id: item.topic, title: past.titleOf(item.topic) || titleFrom(item.text), at: item.at, count: 0, last: titleFrom(item.text), files: [], state: live(item.topic) });
+        const via = item === state.run ? runAi || settings.get("ai") : item.topic === state.guestRun?.topic ? "desktop" : settings.get("ai");
+        fresh.push({ id: item.topic, title: past.titleOf(item.topic) || titleFrom(item.text), at: item.at, count: 0, last: titleFrom(item.text), files: [], state: live(item.topic), via });
       }
     }
     return { topics: [...fresh, ...list], more, current: state.topic };
@@ -702,6 +788,12 @@ function start() {
     state.guest = false;
     setStep("");
     cursors.finish();
+    // 대화 창에 'Claude 앱에서 맡긴 일'로 남긴다. 부탁과 답은 Claude 앱 안에만 있어 mallo가 한 일만 적는다
+    const done = state.guestRun;
+    state.guestRun = null;
+    if (done?.steps.length) remember(`${GUEST_TITLE} · ${done.steps[0]}`.slice(0, 60), "Claude 앱이 맡긴 일을 했어요. 부탁과 Claude의 답은 Claude 앱에서 볼 수 있어요.", { topic: done.topic, steps: done.steps, end: "done", via: "desktop" });
+    state.topicsRev += 1;
+    push();
   };
   const bridge = startBridge({
     userDataDir: USER_DATA,
@@ -709,11 +801,38 @@ function start() {
     onError: (error) => log.add({ type: "bridge-error", message: error.message }),
     handlers: {
       ping: async () => ({ version: app.getVersion() }),
-      tool: async ({ tool, args }) => {
+      tool: async ({ tool, args, run: tag }) => {
+        // Codex·Claude Code에 넘긴 부탁이 부른 것: 그 부탁의 손으로 하고 기록에 남긴다
+        if (tag) {
+          if (!external || tag !== external.token) return { text: "이 부탁은 이미 끝났어요. 더 하지 마세요.", error: true };
+          if (stopper?.signal.aborted) return { text: "사용자가 멈췄어요. 더 하지 말고 끝내세요.", error: true };
+          if (!external.begun) {
+            external.begun = true;
+            external.desk.begin(stopper?.signal, external.request);
+          } else external.desk.resume(stopper?.signal);
+          // Codex·Claude Code는 도구를 한꺼번에 여러 개 부르기도 한다. 손은 하나라 차례로 한다
+          const job = external;
+          const turn = job.line.then(async () => {
+            if (external !== job) return { text: "이 부탁은 이미 끝났어요. 더 하지 마세요.", error: true };
+            if (stopper?.signal.aborted) return { text: "사용자가 멈췄어요. 더 하지 말고 끝내세요.", error: true };
+            try {
+              return await job.desk.call(tool, args);
+            } catch (error) {
+              if (error.code === "STOPPED") return { text: "사용자가 멈췄어요. 더 하지 말고 끝내세요.", error: true };
+              throw error;
+            }
+          });
+          job.line = turn.catch(() => {});
+          return turn;
+        }
         if (state.busy) return { text: "weniv mallo가 다른 부탁을 하고 있어요. 끝난 뒤 다시 하세요.", error: true };
         if (Date.now() < guest.blockedUntil) return { text: "사용자가 멈췄어요. 더 하지 말고, 멈췄다고 말한 뒤 끝내세요.", error: true };
         state.busy = true;
         state.guest = true;
+        if (!state.guestRun) {
+          state.guestRun = { topic: newTopic(), steps: [], at: Date.now() };
+          state.topicsRev += 1;
+        }
         clearTimeout(guest.timer);
         stopper = new AbortController();
         setTrayMenu();
@@ -834,6 +953,12 @@ function start() {
     });
   };
   /** 대화 창: 왼쪽에 주제, 오른쪽에 기록. 위젯과 같은 앱 본체를 쓴다 */
+  /** 대화 창 글자 크기. step이 0이면 처음대로. 고른 크기는 기억한다 */
+  const zoomTalk = (step) => {
+    const next = step === 0 ? 0 : Math.max(-3, Math.min(5, settings.get("talkZoom") + step));
+    settings.set({ talkZoom: next });
+    if (talk && !talk.isDestroyed()) talk.webContents.setZoomLevel(next);
+  };
   const openTalk = (options = {}) => {
     if (talk && !talk.isDestroyed()) {
       if (talk.isMinimized()) talk.restore();
@@ -858,13 +983,29 @@ function start() {
     talk.loadFile(path.join(ROOT, "desktop/renderer/talk.html"), options.wiki ? { hash: "wiki" } : {});
     talk.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     talk.webContents.on("will-navigate", (event) => event.preventDefault());
+    // 글자 크기: Ctrl + + 크게, Ctrl + - 작게, Ctrl + 0 처음대로. 고른 크기는 기억한다
+    talk.webContents.on("zoom-changed", (event, direction) => zoomTalk(direction === "in" ? 0.5 : -0.5));
     talk.webContents.on("did-finish-load", () => {
+      talk.webContents.setZoomLevel(settings.get("talkZoom"));
       push();
       if (options.wiki) talk.webContents.send("go", { wiki: options.wiki });
     });
-    talk.once("ready-to-show", () => talk.show());
+    talk.once("ready-to-show", () => {
+      talk.show();
+      seen();
+    });
+    // 대화 창이 떠 있으면 묻는 것과 답은 대화 창에서 보이니 위젯을 펴지 않는다
+    function seen() {
+      const open = !!talk && !talk.isDestroyed() && talk.isVisible() && !talk.isMinimized();
+      if (state.talkOpen !== open) {
+        state.talkOpen = open;
+        push();
+      }
+    }
+    for (const name of ["show", "hide", "minimize", "restore", "focus"]) talk.on(name, seen);
     talk.on("closed", () => {
       talk = null;
+      seen();
     });
   };
   for (const name of ["display-added", "display-removed", "display-metrics-changed"]) screen.on(name, () => panel?.isVisible() && place());
@@ -875,8 +1016,10 @@ function start() {
   session.defaultSession.setPermissionCheckHandler((contents, permission) => permission === "media");
 
   // ── 듣기 ──
+  let voiceTo = ""; // "talk"이면 알아들은 글을 대화 창의 입력 칸에 넣는다
   const listen = () => {
     if (state.busy || state.hearing) return;
+    if (!state.listening) voiceTo = "";
     state.sttReady = stt.ready();
     if (!state.sttReady) {
       say("error", "음성 인식 파일이 없어요. weniv mallo를 다시 설치해 주세요. 글로 부탁하는 것은 지금도 돼요.");
@@ -928,7 +1071,7 @@ function start() {
     return free;
   });
   on("stop", stop);
-  on("answer", (id, allowed) => answerAsk?.(id, allowed === true));
+  on("answer", (id, allowed) => answerAsk?.(id, allowed === "always" ? "always" : allowed === true));
   on("hide", () => panel.hide());
   on("hot", (value) => {
     hot = value === true;
@@ -969,6 +1112,32 @@ function start() {
     else if (what === "copy" && phone.state.pair?.link) clipboard.writeText(phone.state.pair.link);
   });
   on("listen", listen);
+  // 대화 창의 말로 하기: 위젯의 마이크로 듣고, 알아들은 글은 대화 창의 입력 칸에 넣는다
+  on("talk-listen", () => {
+    if (state.listening) {
+      panel.webContents.send("listen-stop");
+      return;
+    }
+    if (state.hearing) return;
+    state.sttReady = stt.ready();
+    if (!state.sttReady) return say("error", "음성 인식 파일이 없어요. weniv mallo를 다시 설치해 주세요. 글로 부탁하는 것은 지금도 돼요.");
+    voiceTo = "talk";
+    showPanel({ focus: false });
+    panel.webContents.send("listen-start", settings.get("microphone"));
+  });
+  // 대화 창 접기: 창을 숨기고 위젯 막대로 돌아간다
+  // 대화 창의 답 속 주소를 눌렀을 때. 웹 주소만 브라우저로 연다
+  on("open-url", (url) => {
+    try {
+      const target = new URL(String(url));
+      if (target.protocol === "https:" || target.protocol === "http:") shell.openExternal(target.href);
+    } catch {}
+  });
+  on("talk-zoom", (step) => zoomTalk([0.5, -0.5, 0].includes(step) ? step : 0));
+  on("talk-fold", () => {
+    talk?.hide();
+    showPanel();
+  });
   on("listening", (value, problem) => {
     state.listening = value === true;
     dropLive();
@@ -1009,6 +1178,13 @@ function start() {
     setTrayMenu();
     setStep("");
     if (!text && (!state.messages.length || state.messages[state.messages.length - 1].role !== "error")) say("note", "말소리를 알아듣지 못했어요. 다시 말해 주세요.");
+    if (voiceTo === "talk") {
+      voiceTo = "";
+      if (talk && !talk.isDestroyed()) {
+        talk.webContents.send("heard", text);
+        return null; // 위젯 입력 칸에는 넣지 않는다
+      }
+    }
     return text;
   });
 
@@ -1022,6 +1198,7 @@ function start() {
       past.begin();
     }
     if (settings.get("ai") === "local" && ["ai", "localModel", "localUrl"].some((key) => before[key] !== settings.get(key))) void findLocal();
+    if (AGENTS.has(settings.get("ai")) && before.ai !== settings.get("ai")) void refreshAgent(settings.get("ai"));
     if (before.phoneAwake !== settings.get("phoneAwake")) applyAwake();
     if (before.size !== settings.get("size") && panel && !panel.isDestroyed()) place();
     refreshJobs();
@@ -1057,6 +1234,43 @@ function start() {
     }
   });
   on("chatgpt-cancel", () => chatgptAuth.cancel());
+  // Codex·Claude Code: 로그인돼 있으면 바로 고르고, 아니면 그 프로그램의 로그인을 띄운다
+  const agentLogins = new Map();
+  on("agent-use", async (name) => {
+    if (!AGENTS.has(name) || state[name].signing) return;
+    const target = state[name];
+    target.error = "";
+    target.signing = true;
+    push();
+    try {
+      let found = await refreshAgent(name);
+      if (!found.installed) {
+        target.error = name === "codex" ? "Codex가 이 컴퓨터에 없어요. 먼저 설치해 주세요." : "Claude Code가 이 컴퓨터에 없어요. 먼저 설치해 주세요.";
+        return;
+      }
+      if (!found.connected) {
+        const stopLogin = new AbortController();
+        agentLogins.set(name, stopLogin);
+        const ok = await ENGINES[name].login({ signal: stopLogin.signal });
+        found = await refreshAgent(name);
+        if (!ok || !found.connected) {
+          if (!stopLogin.signal.aborted) target.error = "로그인을 마치지 못했어요. 다시 해 주세요.";
+          return;
+        }
+      }
+      settings.set({ ai: name });
+      state.settings = settings.all();
+    } catch (error) {
+      target.error = error.message;
+    } finally {
+      agentLogins.delete(name);
+      target.signing = false;
+      showPanel({ focus: false });
+      push();
+    }
+  });
+  on("agent-cancel", (name) => agentLogins.get(name)?.abort());
+  on("agent-refresh", (name) => (AGENTS.has(name) ? refreshAgent(name) : null));
   on("chatgpt-disconnect", async () => {
     const { revoked } = await chatgptAuth.signOut();
     state.chatgpt.models = [];
@@ -1150,6 +1364,7 @@ function start() {
   on("refresh-apps", () => {
     refreshSkills();
     refreshApps();
+    if (state.claudeCode.installed) void refreshAgent("claudeCode");
     push();
   });
 
@@ -1293,6 +1508,7 @@ function start() {
     bridge.stop();
     phone.close();
     family.close();
+    codex.close();
     cursors.close();
     hand.stop();
     stt.close();
@@ -1318,6 +1534,7 @@ function start() {
   hand.start().catch((error) => say("error", error.message));
   loadModels();
   if (settings.get("ai") === "local") void findLocal();
+  if (AGENTS.has(settings.get("ai"))) void refreshAgent(settings.get("ai"));
   if (settings.get("phone")) {
     void phone.turn(true);
     applyAwake();

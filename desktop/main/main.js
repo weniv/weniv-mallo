@@ -487,6 +487,8 @@ function start() {
     // 기억하기를 켰으면 그림도 대화와 함께 잠가 둔다
     const imageNames = settings.get("remember") ? images.map((image) => past.saveImage(image)).filter(Boolean) : [];
     state.run = { topic, text, notes: [], pending: [], steps: [], images: imageNames, count: images.length, at: Date.now() };
+    // 어디서 시킨 부탁인지. 대화 창에서 시킨 것은 위젯을 펴거나 접지 않는다
+    state.via = from.via || (from.phone ? "phone" : "widget");
     state.topicsRev += 1;
     say("user", text, { ...(from.phone ? { phone: true, rid: from.rid } : {}), ...(images.length ? { images: images.length } : {}) });
     // 로컬 AI 프로그램은 부탁하는 사이에 켜지거나 꺼질 수 있다
@@ -585,7 +587,7 @@ function start() {
       push();
       return { topic: id, how: "later" };
     }
-    void run(words, { topic: id, images: pictures });
+    void run(words, { topic: id, images: pictures, via: "talk" });
     return { topic: id, how: "run" };
   };
 
@@ -623,7 +625,7 @@ function start() {
     if (!next) return;
     const images = laterImages.get(next.key) || [];
     laterImages.delete(next.key);
-    void run(next.text, { topic: next.topic, images });
+    void run(next.text, { topic: next.topic, images, via: "talk" });
   };
   const newChat = () => {
     if (state.busy) return;

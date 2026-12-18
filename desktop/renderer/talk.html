@@ -10,7 +10,7 @@
     <aside class="rail" aria-label="주제">
       <div class="find">
         <input id="query" type="search" autocomplete="off" spellcheck="false" placeholder="주제와 기록에서 찾기" aria-label="주제와 기록에서 찾기" />
-        <button class="button icon primary" id="new-topic" type="button" aria-label="새 대화" title="새 대화"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button>
+        <button class="button icon primary" id="new-topic" type="button" aria-label="새 대화" title="새 대화" data-icon="new"></button>
       </div>
       <p class="guest" id="guest" hidden></p>
       <ol class="topics" id="topics" aria-label="주제 목록"></ol>
@@ -36,9 +36,9 @@
         <span class="chip" id="ai-chip"></span>
         <span class="chip" id="state-chip" hidden></span>
         <span class="grow"></span>
-        <button class="button small" id="rename-open" type="button" hidden>이름 바꾸기</button>
-        <button class="button small" id="remove-topic" type="button" hidden>지우기</button>
-        <button class="button small stop" id="stop" type="button" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5.5" y="5.5" width="9" height="9" rx="1.5" /></svg>멈추기</button>
+        <button class="button small" id="rename-open" type="button" hidden data-icon="rename">이름 바꾸기</button>
+        <button class="button small" id="remove-topic" type="button" hidden data-icon="delete">지우기</button>
+        <button class="button small stop" id="stop" type="button" hidden data-icon="stop">멈추기</button>
       </header>
       <div class="log" id="log" aria-live="polite"></div>
       <form class="input" id="composer">
@@ -47,7 +47,7 @@
         <div class="input-foot">
           <span class="hint" id="input-hint"></span>
           <span class="grow"></span>
-          <button class="button small" id="add-image" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2" /><circle cx="8" cy="8.5" r="1.5" /><path d="M3.5 14l4-4 3 3 2-2 4 4" /></svg>그림 붙이기</button>
+          <button class="button small" id="add-image" type="button" data-icon="image">그림 붙이기</button>
           <button class="button small primary" id="send" type="submit">보내기 <kbd>Enter</kbd></button>
         </div>
         <input id="image-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
@@ -58,9 +58,9 @@
       <header class="head">
         <div class="title"><h1>LLM 위키</h1></div>
         <span class="grow"></span>
-        <button class="button small" id="wiki-tidy" type="button">지금 정리하기</button>
-        <button class="button small" data-call="wiki-open" type="button">폴더 열기</button>
-        <button class="button small" id="wiki-clear" type="button">모두 휴지통으로</button>
+        <button class="button small" id="wiki-tidy" type="button" data-icon="tidy">지금 정리하기</button>
+        <button class="button small" data-call="wiki-open" type="button" data-icon="folder">폴더 열기</button>
+        <button class="button small" id="wiki-clear" type="button" data-icon="delete">모두 휴지통으로</button>
       </header>
       <div class="wiki-body">
         <div class="map">
@@ -74,11 +74,12 @@
         <p class="none" id="wiki-none" hidden>아직 적어 둔 것이 없어요. 대화가 10개쯤 쌓이거나 "기억해 줘"라고 하면 정리해요.</p>
         <div class="danger-zone">
           <span>지난 대화를 모두 지워요. 위키는 그대로 둬요.</span>
-          <button class="button small" id="past-clear" type="button">지난 대화 모두 지우기</button>
+          <button class="button small" id="past-clear" type="button" data-icon="delete">지난 대화 모두 지우기</button>
         </div>
       </div>
     </main>
 
+    <script src="icons.js"></script>
     <script src="vendor/force-graph.min.js"></script>
     <script src="graph.js"></script>
     <script src="talk.js"></script>

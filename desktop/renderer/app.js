@@ -225,8 +225,17 @@ const drawFamily = () => {
       const row = Object.assign(document.createElement("li"), { className: "row" });
       const label = document.createElement("span");
       label.append(name, " ", Object.assign(document.createElement("span"), { className: "hint", textContent: update ? `${what} · ${version} → ${latest}` : what }));
-      const button = Object.assign(document.createElement("button"), { type: "button", className: "button small", disabled: (installed && !update) || state.busy, textContent: update ? "업데이트" : installed ? "설치됨" : `설치 (${Math.max(1, Math.round(size / 1048576))}MB)` });
-      button.setAttribute("aria-label", update ? `${name} ${latest}로 업데이트하기` : installed ? `${name} 설치됨` : `${name} 설치하기`);
+      // 설치돼 있고 새 판도 없으면 누를 것이 없으니 단추 대신 표시만 둔다
+      if (installed && !update) {
+        const done = Object.assign(document.createElement("span"), { className: "status-chip", textContent: "설치됨" });
+        done.prepend(Object.assign(document.createElementNS("http://www.w3.org/2000/svg", "svg"), { innerHTML: '<path d="M5 10.5l3.2 3L15 6.5" />' }));
+        done.firstChild.setAttribute("viewBox", "0 0 20 20");
+        done.firstChild.setAttribute("aria-hidden", "true");
+        row.append(label, done);
+        return row;
+      }
+      const button = Object.assign(document.createElement("button"), { type: "button", className: update ? "button small primary" : "button small", disabled: state.busy, textContent: update ? "업데이트" : `설치 (${Math.max(1, Math.round(size / 1048576))}MB)` });
+      button.setAttribute("aria-label", update ? `${name} ${latest}로 업데이트하기` : `${name} 설치하기`);
       button.addEventListener("click", () => call("family-install", name));
       row.append(label, button);
       return row;
@@ -466,6 +475,8 @@ const send = () => {
   if (!text || state.busy) return;
   input.value = "";
   grow();
+  // 설정을 연 채로 부탁해도 대화와 답이 보이게 설정을 닫는다
+  if (showSettings) openSettings(false);
   window.voice.hush();
   void call("run", text).then((took) => {
     if (took !== false || input.value) return;
@@ -509,7 +520,7 @@ window.mallo.on("state", (next) => {
   const before = state;
   state = next;
   // 일이 시작되면 시트를 접어 화면과 커서가 보이게 하고, 끝나면 답을 펴서 보여 준다
-  if (before && !showSettings) {
+  if (before && !showSettings && next.via !== "talk") {
     const last = next.messages[next.messages.length - 1];
     const was = before.messages[before.messages.length - 1];
     if (!before.busy && next.busy) open = false;

@@ -801,10 +801,6 @@ input[type="checkbox"] {
 .choice button[aria-checked="true"] {
   background: var(--primary);
 }
-#traffic summary {
-  font-size: 13px;
-  cursor: pointer;
-}
 #traffic ol {
   max-height: 160px;
   margin-top: 6px;
@@ -1068,10 +1064,6 @@ input[type="checkbox"] {
   margin-top: 4px;
   font-size: 12px;
 }
-.local-more summary {
-  font-size: 13px;
-  cursor: pointer;
-}
 .local-form {
   margin: 8px 0;
 }
@@ -1103,4 +1095,73 @@ input[type="checkbox"] {
 }
 .ask:focus {
   outline: none;
+}
+
+/* 펼치기(details)도 글자 링크가 아니라 단추로 보이게: 테두리 단추 + 돌아가는 꺾쇠 */
+details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px 0 10px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 6%);
+  color: #eef0f5;
+  font-size: 13px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+details > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 0 1px;
+  border-right: 1.6px solid currentColor;
+  border-bottom: 1.6px solid currentColor;
+  transform: rotate(-45deg);
+}
+details[open] > summary::before {
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+details > summary:hover {
+  background: rgb(255 255 255 / 11%);
+  border-color: rgb(255 255 255 / 24%);
+}
+details > summary:focus-visible {
+  outline: 2px solid var(--primaryA11y, #6f9cff);
+  outline-offset: 2px;
+}
+/* 누를 것이 없는 상태 표시 (설치됨 등) */
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 4px;
+  color: #8fd4a8;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.status-chip svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 아이콘(icons.js): 칠은 아이콘 안에 적힌 대로만 한다 */
+svg.ic {
+  fill: none !important;
+  stroke: none !important;
+  flex: none;
 }

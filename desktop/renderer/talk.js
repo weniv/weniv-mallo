@@ -7,7 +7,14 @@ const node = (tag, props = {}, ...children) => {
   item.append(...children.filter((child) => child !== null && child !== undefined && child !== false));
   return item;
 };
-const button = (text, className = "button small") => node("button", { type: "button", className, textContent: text });
+const button = (text, className = "button small", icon = "") => {
+  const made = node("button", { type: "button", className, textContent: text });
+  if (icon) {
+    made.dataset.icon = icon;
+    iconize(made);
+  }
+  return made;
+};
 const calmly = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const AI = { chatgpt: "ChatGPT", claude: "Claude", local: "내 컴퓨터 AI" };
@@ -222,7 +229,7 @@ const laterBlocks = () =>
   state.later
     .filter((item) => item.topic === selected)
     .map((item) => {
-      const remove = button("빼기");
+      const remove = button("빼기", "button small", "close");
       remove.setAttribute("aria-label", `차례 기다리는 부탁 빼기: ${item.text}`);
       remove.addEventListener("click", () => call("later-remove", item.key));
       return node("div", { className: "later" }, node("span", {}, node("small", { textContent: "차례 기다림 · " }), item.text, item.count ? ` (그림 ${item.count}장)` : ""), remove);
@@ -282,11 +289,13 @@ const sure = (item, ask, done) => {
     clearTimeout(timer);
     timer = null;
     item.textContent = name;
+    iconize(item);
     item.classList.remove("danger");
   };
   item.addEventListener("click", async () => {
     if (!timer) {
       item.textContent = ask;
+      iconize(item);
       item.classList.add("danger");
       timer = setTimeout(calm, 4000);
       return;
@@ -466,8 +475,8 @@ const linked = (body, titles) =>
     return link;
   });
 const pageRows = ({ title, text: body }, ...more) => {
-  const edit = button("고치기");
-  const remove = button("지우기");
+  const edit = button("고치기", "button small", "rename");
+  const remove = button("지우기", "button small", "delete");
   edit.setAttribute("aria-label", `${title} 고치기`);
   remove.setAttribute("aria-label", `${title} 지우기`);
   edit.addEventListener("click", () => call("wiki-open", title));
@@ -485,7 +494,7 @@ const goPage = (title, { keep = false } = {}) => {
   if (!keep) graph.pick(found ? title : "");
   toggle(card, !!found);
   if (found) {
-    const close = button("닫기");
+    const close = button("닫기", "button small", "close");
     close.addEventListener("click", () => goPage(""));
     card.replaceChildren(...pageRows(found, close));
     requestAnimationFrame(() => card.scrollIntoView({ block: "nearest", behavior: calmly.matches ? "auto" : "smooth" }));

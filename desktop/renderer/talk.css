@@ -797,3 +797,10 @@ kbd {
     animation: none !important;
   }
 }
+
+/* 아이콘(icons.js): 칠은 아이콘 안에 적힌 대로만 한다 */
+svg.ic {
+  fill: none !important;
+  stroke: none !important;
+  flex: none;
+}

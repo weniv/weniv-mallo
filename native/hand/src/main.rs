@@ -187,6 +187,9 @@ mod stay {
         fn FindWindowExW(parent: Handle, after: Handle, class: *const u16, title: *const u16) -> Handle;
         fn SetWindowPos(window: Handle, after: Handle, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
         fn PostMessageW(window: Handle, message: u32, wparam: usize, lparam: isize) -> i32;
+        fn GetWindowLongPtrW(window: Handle, index: i32) -> isize;
+        fn SetWindowLongPtrW(window: Handle, index: i32, value: isize) -> isize;
+        fn SetLayeredWindowAttributes(window: Handle, key: u32, alpha: u8, flags: u32) -> i32;
     }
     #[link(name = "kernel32")]
     extern "system" {
@@ -206,6 +209,20 @@ mod stay {
     /// SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
     const KEEP: u32 = 0x1 | 0x2 | 0x10;
     const WM_CLOSE: u32 = 0x0010;
+
+    const GWL_EXSTYLE: i32 = -20;
+    const WS_EX_LAYERED: isize = 0x80000;
+    const LWA_ALPHA: u32 = 2;
+
+    /// 크로뮴은 다른 창에 다 가려진 창의 화면을 쉬게 하고 글도 내주지 않는다. 조금이라도 비치는 창은 가려졌다고 보지 않으므로
+    /// 눈에 띄지 않을 만큼(255 가운데 254) 비치게 해 둔다. 가려졌다고 판단하기 전에 해야 바로 통한다
+    unsafe fn keep_awake(window: Handle) {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        if style & WS_EX_LAYERED == 0 {
+            SetWindowLongPtrW(window, GWL_EXSTYLE, style | WS_EX_LAYERED);
+            SetLayeredWindowAttributes(window, 0, 254, LWA_ALPHA);
+        }
+    }
 
     /// 지금 떠 있는 브라우저 창들 (메뉴·말풍선처럼 주인이 있거나 이름 없는 창은 뺀다)
     unsafe fn browsers() -> Vec<usize> {
@@ -241,11 +258,15 @@ mod stay {
                     if let Some(found) = browsers().into_iter().find(|window| !before.contains(window)) {
                         own = found as Handle;
                         settled = Instant::now() + Duration::from_millis(1200);
+                        keep_awake(own);
                         SetWindowPos(own, HWND_BOTTOM as Handle, 0, 0, 0, 0, KEEP);
                     }
                 }
                 // 새 창은 스스로 앞으로 나온다. 다 뜰 때까지 지켜보며 쓰던 창을 돌려놓는다
                 let now = GetForegroundWindow();
+                if !own.is_null() {
+                    keep_awake(own);
+                }
                 if !own.is_null() && now == own && now != user {
                     if !user.is_null() && IsWindow(user) != 0 {
                         give_back(user, now);

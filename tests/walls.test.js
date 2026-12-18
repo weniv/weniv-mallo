@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createDesk } = require("../desktop/main/desk");
-const { wallOf, serviceOf, sameService, isInner, rootOf } = require("../desktop/main/walls");
+const { wallOf, serviceOf, sameService, closedOf, rootOf } = require("../desktop/main/walls");
 
 const NAVER = ["쇼핑 서비스 접속이", "일시적으로 제한되었습니다.", "네이버는 안정적인 쇼핑 서비스 제공하고자 시스템을 통해 아래와 같은 비정상적인 접근이 감지될 경우 해당 네트워크의 접속을 일시적으로 제한하고 있습니다.", "상품 구매, 탐색과 무관한 외부 이벤트를 통한 접속"];
 const texts = (list) => list.map((label) => ({ role: "Text", label }));
@@ -29,10 +29,10 @@ test("같은 서비스만 함께 막힌 것으로 본다", () => {
   for (const [host, service] of [["search.shopping.naver.com", "shopping.naver.com"], ["search.naver.com", "search.naver.com"], ["www.coupang.com", "coupang.com"], ["www.a.co.kr", "a.co.kr"], ["shop.a.co.kr", "shop.a.co.kr"], ["x.shop.a.co.kr", "shop.a.co.kr"]]) assert.equal(serviceOf(host), service, host);
   assert.ok(sameService("shopping.naver.com", "msearch.shopping.naver.com"));
   for (const host of ["www.naver.com", "search.naver.com", "evilshopping.naver.com"]) assert.ok(!sameService("shopping.naver.com", host), host);
-  assert.ok(isInner("search.shopping.naver.com") && isInner("shopping.naver.com"));
-  assert.ok(isInner("smartstore.naver.com") && isInner("cr.shopping.naver.com"));
+  assert.ok(closedOf("search.shopping.naver.com") && closedOf("shopping.naver.com"));
+  assert.ok(closedOf("smartstore.naver.com") && closedOf("cr.shopping.naver.com"));
   assert.deepEqual(["search.shopping.naver.com", "www.a.co.kr"].map(rootOf), ["naver.com", "a.co.kr"]);
-  for (const host of ["search.naver.com", "evilshopping.naver.com", "shopping.naver.com.evil.com"]) assert.ok(!isInner(host), host);
+  for (const host of ["search.naver.com", "evilshopping.naver.com", "shopping.naver.com.evil.com"]) assert.ok(!closedOf(host), host);
 });
 
 /** 크롬 창 하나. page를 바꾸면 화면이 바뀐다 */
@@ -216,5 +216,18 @@ test("일하느라 여는 주소는 사용자의 창 뒤에 두고, 보려고 �
     desk.begin(null, wish);
     await desk.call("open_url", { url: "https://www.naver.com/" });
     assert.equal(acts[0][1].stay, stay, wish);
+  }
+});
+
+test("구글·쿠팡처럼 막지 않는 곳은 주소로 바로 열고 뒤에서 누른다", async () => {
+  for (const url of ["https://www.google.com/search?q=1", "https://www.coupang.com/np/search?q=1", "https://www.coupang.com/vp/products/1", "https://search.naver.com/search.naver?query=1"]) {
+    const { desk, acts, opened } = setup({ url, elements: [{ role: "Hyperlink", label: "자세히", value: url }] });
+    desk.begin(null, "귤 가격 찾아 줘");
+    await desk.call("open_url", { url });
+    assert.deepEqual(opened(), [url]);
+    await desk.call("look", { window: 1 });
+    await desk.call("click", { window: 1, element: 1, label: "자세히" });
+    assert.equal(acts.at(-1)[0], "click");
+    assert.equal(acts.at(-1)[1].delivery_mode, undefined);
   }
 });

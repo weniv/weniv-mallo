@@ -43,8 +43,15 @@ const sameService = (service, host) => {
   return name === service || name.endsWith(`.${service}`);
 };
 
-/** 주소로 바로 들어오는 것을 막는 곳. 첫 화면에서 찾아 들어가야 한다 */
-const isInner = (host) => /(^|\.)shopping\.naver\.com$|^(m\.)?(smartstore|brand)\.naver\.com$/i.test(host);
+/**
+ * 주소로 바로 들어오면 막는 곳의 목록. 실제로 막힌 것을 본 곳만 적는다. 여기 없는 곳은 모두 주소로 바로 연다(그쪽이 빠르다).
+ * 새로 막히는 곳은 기록(logs)의 "wall" 줄에 host가 남는다. 확인한 뒤 한 줄을 더한다
+ *   home: 먼저 열 첫 화면, menu: 찾은 뒤 결과에서 누를 것, seen: 막힌 것을 본 날
+ */
+const CLOSED = [
+  { name: "네이버 쇼핑", hosts: /(^|\.)shopping\.naver\.com$|^(m\.)?(smartstore|brand)\.naver\.com$/i, home: "https://www.naver.com", menu: "쇼핑", seen: "2026-12-19" },
+];
+const closedOf = (host) => CLOSED.find(({ hosts }) => hosts.test(host)) || null;
 
 const NOTES = {
   limit: "이 사이트가 접속을 막았어요. 여기서 끝내지 말고 지금 이어서 하세요. 주소로 다시 열거나 새로 고치지 말고, 첫 화면(네이버는 https://www.naver.com)을 open_url로 열어 검색창에 글을 넣고 '검색' 단추를 누른 뒤, 결과의 링크를 click으로 눌러 들어가세요.",
@@ -52,4 +59,4 @@ const NOTES = {
   check: "사람인지 확인하는 칸이 있는 화면이에요. 다른 칸을 먼저 채운 뒤 그 칸을 click으로 부르세요. 앱이 사용자에게 확인을 부탁하고 기다렸다가, 끝나면 이어서 해요.",
 };
 
-module.exports = { wallOf, isCheck, serviceOf, rootOf, sameService, isInner, NOTES };
+module.exports = { wallOf, isCheck, serviceOf, rootOf, sameService, CLOSED, closedOf, NOTES };

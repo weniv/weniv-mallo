@@ -8,7 +8,7 @@ const { validate } = require("./tools");
 const { hintsFor } = require("./hints");
 const { NAMES: FAMILY } = require("./apps");
 const { visibleTab } = require("./tabs");
-const { wallOf, isCheck, serviceOf, rootOf, sameService, isInner, NOTES } = require("./walls");
+const { wallOf, isCheck, serviceOf, rootOf, sameService, closedOf, NOTES } = require("./walls");
 const { cleanTree, changedLines, fit, clip, TREE_LIMIT } = require("./screen");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1006,10 +1006,11 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
         was.up = false;
       }
       // 사용자가 준 주소는 그대로 연다. AI 앱이 시킬 때는 부탁을 모르니 한 번만 돌려보낸다
-      if (going && isInner(going.hostname) && !linksIn(wish).includes(going.href) && (wish || !strayed.has("inner"))) {
+      const closed = going && closedOf(going.hostname);
+      if (closed && !linksIn(wish).includes(going.href) && (wish || !strayed.has("inner"))) {
         strayed.add("inner");
         const word = going.searchParams.get("query");
-        return { ok: false, text: `열지 않았어요. 네이버 쇼핑은 주소로 바로 들어가면 접속을 제한해요. https://www.naver.com 을 열고, 검색창에 ${word ? `'${clip(word, 60)}'` : "찾을 말"}을(를) 넣어 찾은 뒤, 결과 화면의 '쇼핑'을 click으로 누르세요. 상품도 화면에서 눌러 여세요.${wish ? "" : " 사용자가 직접 준 주소면 한 번 더 부르세요."}` };
+        return { ok: false, text: `열지 않았어요. ${closed.name}은(는) 주소로 바로 들어가면 접속을 제한해요. ${closed.home} 을 열고, 검색창에 ${word ? `'${clip(word, 60)}'` : "찾을 말"}을(를) 넣어 찾은 뒤, 결과 화면의 '${closed.menu}'을(를) click으로 누르세요. 상품도 화면에서 눌러 여세요.${wish ? "" : " 사용자가 직접 준 주소면 한 번 더 부르세요."}` };
       }
       const gate = await pass({ type: "open_url", url: value });
       if (!gate.ok) return gate;

@@ -16,10 +16,10 @@ let open = false;
 let small = true;
 
 const input = $("#input");
-/** 글이 길면 칸을 키운다. 비었거나 숨어 있을 때 재면 높이가 0이 되므로 한 줄로 둔다 */
+/** 글이나 안내 글이 길면 칸을 키운다. 숨어 있을 때 재면 높이가 0이 되므로 그때는 한 줄로 둔다 */
 const grow = () => {
   input.style.height = "";
-  if (input.value && input.scrollHeight > input.clientHeight) input.style.height = `${Math.min(input.scrollHeight, 110)}px`;
+  if (input.clientHeight && input.scrollHeight > input.clientHeight) input.style.height = `${Math.min(input.scrollHeight, 110)}px`;
 };
 
 const setText = (name, value) => $$(`[data-text="${name}"]`).forEach((node) => { node.textContent = value || ""; });
@@ -306,6 +306,7 @@ const drawSettings = () => {
   fillSelect($("#hotkey"), state.hotkeys.map((value) => [value, HOTKEY_NAME(value)]), settings.hotkey);
   toggle($("#hotkey-error"), !state.hotkeyOk);
   $("#speak").checked = settings.speak;
+  $("#size").value = settings.size || "medium";
   $("#show-cursors").checked = settings.cursors;
   if (document.activeElement !== $("#clear")) $("#clear").value = settings.clear;
   $("#clear-value").textContent = `${$("#clear").value}%`;
@@ -390,6 +391,8 @@ const draw = () => {
   toggle($("#mic"), !atWork);
   toggle($("#send"), !atWork);
   toggle($("#enter"), state.listening);
+  toggle($("#meter"), state.listening);
+  if (!state.listening) document.body.style.setProperty("--level", "0");
   $("#step-text").textContent = asking ? "허락을 기다리고 있어요" : state.step || "일하고 있어요";
   input.disabled = !connected;
   $("#new-chat").disabled = state.busy || !state.messages.length;
@@ -397,7 +400,7 @@ const draw = () => {
   $("#mic").disabled = state.hearing || !connected;
   $("#mic").classList.toggle("on", state.listening);
   $("#mic").setAttribute("aria-label", state.listening ? "그만 듣기" : "말하기");
-  $("#input").placeholder = state.listening ? "듣고 있어요. 다 말하고 Enter를 누르세요" : connected ? "무엇을 해 드릴까요?" : state.apps.desktop || state.apps.code ? "Claude 앱에서 부탁해 주세요" : "먼저 AI를 연결해 주세요";
+  $("#input").placeholder = state.listening ? "듣고 있어요. 다 말하면" : connected ? "무엇을 해 드릴까요?" : state.apps.desktop || state.apps.code ? "Claude 앱에서 부탁해 주세요" : "먼저 AI를 연결해 주세요";
   drawLive();
   grow();
   setText("hotkey", HOTKEY_NAME(state.settings.hotkey));
@@ -856,6 +859,7 @@ $("#phone-copy").addEventListener("click", async (event) => {
   setTimeout(() => { event.target.textContent = "연결 주소 복사"; }, 1500);
 });
 $("#speak").addEventListener("change", (event) => call("settings", { speak: event.target.checked }));
+$("#size").addEventListener("change", (event) => call("settings", { size: event.target.value }));
 $("#show-cursors").addEventListener("change", (event) => call("settings", { cursors: event.target.checked }));
 let clearing = null;
 $("#clear").addEventListener("input", (event) => {

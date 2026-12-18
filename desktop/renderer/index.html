@@ -273,6 +273,7 @@
 
       <section>
         <h2>화면</h2>
+        <label class="row">창 크기<select id="size"><option value="small">작게</option><option value="medium">보통</option><option value="large">크게</option></select></label>
         <label class="row">투명도<span class="range"><input id="clear" type="range" min="0" max="60" step="5" /><output id="clear-value"></output></span></label>
         <label class="row">일하는 자리를 커서로 보여 주기<input id="show-cursors" type="checkbox" /></label>
         <p class="hint">누르고 쓰는 자리에 파란 커서가 나타나요. 보여 주기만 해서 내 마우스는 그대로 쓸 수 있어요.</p>
@@ -309,6 +310,7 @@
         <textarea id="input" rows="1" maxlength="4000" placeholder="부탁할 일을 적으세요" aria-label="부탁할 일"></textarea>
         <button id="step" class="step" type="button" title="대화 보기" hidden><span id="step-text"></span></button>
         <kbd class="enter" id="enter" hidden>Enter</kbd>
+        <span class="meter" id="meter" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
         <button class="icon-button mic" id="mic" type="button" aria-label="말하기" title="말하기">
           <svg viewBox="0 0 20 20"><rect x="7.5" y="2.5" width="5" height="9" rx="2.5" /><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" /></svg>
         </button>

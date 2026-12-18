@@ -213,10 +213,10 @@ body {
   outline: 0;
   font-size: 15px;
   resize: none;
+  overflow-x: hidden;
   user-select: text;
 }
 .pill textarea::placeholder {
-  white-space: nowrap;
   color: #d3d7e0;
 }
 .pill textarea,
@@ -248,10 +248,41 @@ body {
   flex: none;
   margin: 0 4px 7px 0;
 }
+/* 마이크에 들어오는 소리 크기. 소리가 없으면 낮게 멈춰 있다 */
+.meter {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  margin-right: 2px;
+}
+.meter[hidden] {
+  display: none;
+}
+.meter i {
+  width: 3px;
+  height: calc(4px + var(--level, 0) * var(--h) * 20px);
+  max-height: 24px;
+  border-radius: 2px;
+  background: #fff;
+  opacity: 0.85;
+  transition: height 0.08s linear;
+}
+.meter i:nth-child(1),
+.meter i:nth-child(5) {
+  --h: 0.5;
+}
+.meter i:nth-child(2),
+.meter i:nth-child(4) {
+  --h: 0.8;
+}
+.meter i:nth-child(3) {
+  --h: 1;
+}
 .mic.on {
   color: #fff;
   background: var(--dangerFill) !important;
-  box-shadow: 0 0 0 calc(var(--level, 0) * 10px) rgb(214 60 54 / 40%);
 }
 .send,
 .pill .stop {

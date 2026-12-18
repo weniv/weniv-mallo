@@ -56,6 +56,8 @@ const ASK_TIMEOUT = 3 * 60_000;
 const ASK_TIMEOUT_PHONE = 10 * 60_000;
 // 위젯 창은 투명하고 늘 같은 너비다. 보이는 것은 알약(또는 동그라미)과 펴는 시트뿐이다. pad는 그림자 자리, pill은 알약 높이
 const WIDGET = { width: 480, height: 680, pad: 22, pill: 56 };
+/** 설정의 창 크기. 화면이 낮으면 높이는 화면에 맞춰 줄인다 */
+const SIZES = { small: { width: 420, height: 560 }, medium: { width: 480, height: 680 }, large: { width: 600, height: 860 } };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -638,6 +640,7 @@ function start() {
   /** 동그라미의 가운데 (화면 좌표). 펴고 접어도 동그라미는 이 자리에 있다. 끌어서 옮긴 자리를 기억한다 */
   let spot = { x: 0, y: 0 };
   const place = () => {
+    const size = SIZES[settings.get("size")] || SIZES.medium;
     const [x, y] = settings.get("spot").split(",").map(Number);
     const saved = Number.isFinite(x) && Number.isFinite(y);
     const { workArea: area, bounds } = saved ? screen.getDisplayNearestPoint({ x, y }) : screen.getPrimaryDisplay();
@@ -646,17 +649,17 @@ function start() {
     const bar = area.y + area.height === bounds.y + bounds.height ? 48 : 0;
     spot = saved
       ? { x: Math.min(Math.max(x, area.x + gap), area.x + area.width - gap), y: Math.min(Math.max(y, area.y + gap), area.y + area.height - gap) }
-      : { x: Math.round(area.x + (area.width - WIDGET.width) / 2 + WIDGET.pad + WIDGET.pill / 2), y: area.y + area.height - gap - 12 - bar };
+      : { x: Math.round(area.x + (area.width - size.width) / 2 + WIDGET.pad + WIDGET.pill / 2), y: area.y + area.height - gap - 12 - bar };
     // 위쪽 절반에 두면 아래로, 아래쪽 절반에 두면 위로 편다
     state.side = spot.y < area.y + area.height / 2 ? "down" : "up";
     const edge = WIDGET.pill / 2 + WIDGET.pad;
     const room = state.side === "up" ? spot.y + edge - area.y : area.y + area.height - spot.y + edge;
-    const height = Math.min(WIDGET.height, room);
+    const height = Math.min(size.height, room);
     // 동그라미 오른쪽으로 편다. 오른쪽에 자리가 없으면 왼쪽으로 편다 (어디에 두어도 펴면 다 보인다)
     const side = WIDGET.pill / 2 + WIDGET.pad;
-    state.flip = spot.x - side + WIDGET.width - WIDGET.pad > area.x + area.width;
-    const left = state.flip ? spot.x + side - WIDGET.width : spot.x - side;
-    panel.setBounds({ width: WIDGET.width, height: Math.round(height), x: Math.round(left), y: Math.round(state.side === "up" ? spot.y + edge - height : spot.y - edge) });
+    state.flip = spot.x - side + size.width - WIDGET.pad > area.x + area.width;
+    const left = state.flip ? spot.x + side - size.width : spot.x - side;
+    panel.setBounds({ width: size.width, height: Math.round(height), x: Math.round(left), y: Math.round(state.side === "up" ? spot.y + edge - height : spot.y - edge) });
     push();
   };
   let dragTimer = null;
@@ -873,6 +876,7 @@ function start() {
     }
     if (settings.get("ai") === "local" && ["ai", "localModel", "localUrl"].some((key) => before[key] !== settings.get(key))) void findLocal();
     if (before.phoneAwake !== settings.get("phoneAwake")) applyAwake();
+    if (before.size !== settings.get("size") && panel && !panel.isDestroyed()) place();
     refreshJobs();
     push();
   });

@@ -103,7 +103,10 @@
 
 ## 기억
 
-쓸수록 사용자의 일을 더 잘 알아듣습니다. 위의 시계 단추에서 모두 보고, 고치고, 지울 수 있습니다.
+쓸수록 사용자의 일을 더 잘 알아듣습니다. 위젯 위의 말풍선 단추로 여는 **대화 창**에서 모두 보고, 고치고, 지울 수 있습니다.
+
+- **대화 창**: 왼쪽에 부탁마다 주제와 상태(일하는 중·물어보는 중·차례 기다림·끝남·멈춤·안 됨)가, 오른쪽에 한 일이 차례로 보입니다. 지난 주제를 골라 이어서 부탁하고, 그림을 붙여 넣어(Ctrl+V) 함께 보냅니다. 일하는 동안 같은 주제에 더 적으면 바로 AI에게 전해지고, 다른 주제의 부탁은 차례를 기다립니다.
+- **위키 그래프**: 위키 쪽, 지난 대화, 만든 파일, 자주 나온 낱말을 점으로 이어 보여 줍니다. 마우스를 올리면 이웃이 밝아지고, 누르면 그 쪽이나 대화가 열립니다.
 
 - **지난 대화**: 부탁과 답을 이 컴퓨터에 Windows 암호화로 잠가 둡니다. 부탁할 때 최근 50개(많으면 59개)를 AI가 함께 봅니다. 그래서 "아까 그 파일"을 알아듣습니다. 일하며 읽은 화면은 남기지 않습니다.
 - **위키**: 대화가 10개쯤 쌓이거나 "기억해 줘"라고 하면, 고른 AI가 앞으로도 쓸 내용(거래처, 되풀이하는 일, 좋아하는 문서 모양 등)만 골라 주제별로 적습니다. AI에게 늘 가는 것은 목차뿐이고, 글은 필요할 때만 읽습니다. 마크다운 파일이라 직접 고칠 수 있도록 암호화하지 않습니다.
@@ -204,7 +207,7 @@ node scripts/update-installers.mjs   # 위니브 앱의 새 판 주소와 지문
 
 ## 함께 쓴 오픈소스
 
-[Cua Driver](https://github.com/trycua/cua)(손), [whisper.cpp](https://github.com/ggml-org/whisper.cpp)와 OpenAI Whisper(귀), [Electron](https://www.electronjs.org), [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), [Pretendard](https://github.com/orioncactus/pretendard). Cua Driver는 사용 정보를 보내는 부분을 빼고 조작하는 부분만 가져왔습니다. 전체 목록은 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)에 있습니다.
+[Cua Driver](https://github.com/trycua/cua)(손), [whisper.cpp](https://github.com/ggml-org/whisper.cpp)와 OpenAI Whisper(귀), [Electron](https://www.electronjs.org), [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), [force-graph](https://github.com/vasturiano/force-graph)(위키 그래프), [Pretendard](https://github.com/orioncactus/pretendard). Cua Driver는 사용 정보를 보내는 부분을 빼고 조작하는 부분만 가져왔습니다. 전체 목록은 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)에 있습니다.
 
 ## 사용 조건
 

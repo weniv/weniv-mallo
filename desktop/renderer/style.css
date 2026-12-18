@@ -206,7 +206,7 @@ body {
 .pill textarea {
   flex: 1;
   min-width: 0;
-  max-height: 110px;
+  max-height: 60vh;
   padding: 7px 4px 8px 2px;
   background: none;
   border: 0;

@@ -357,6 +357,8 @@ function start() {
   };
 
   // ── 행동 ──
+  /** 기본 브라우저의 실행 파일. 모르면 null (보통 방법으로 연다) */
+  const browserFile = async () => (await app.getApplicationInfoForProtocol("https://").catch(() => null))?.path || null;
   const hands = createIdle({ systemIdle: () => powerMonitor.getSystemIdleTime() });
   /** 자리를 비운 것으로 볼 만큼 손을 뗐는지 */
   const isAway = () => hands.idle() > 60_000;
@@ -401,7 +403,7 @@ function start() {
     const text = wiki.read(title);
     if (text !== null && !used.includes(title)) used.push(title);
     return text;
-  } }, ask, ownPids, waitUntilFree, isAway, onFront, onStep: setStep, onAct: (act) => {
+  } }, ask, ownPids, waitUntilFree, isAway, browserFile, onFront, onStep: setStep, onAct: (act) => {
     if (state.guest && act.label) setStep(act.label);
     return cursors.act(act);
   }, log: log.add, limit: () => (!state.guest && settings.get("ai") === "local" ? 8000 : 14000), sees: () => state.guest || settings.get("ai") !== "local" || state.local.sees !== false });

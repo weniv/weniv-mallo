@@ -239,7 +239,7 @@ const selectedNames = (snap) => {
   return files.length ? files : chosen(/^treeitem$/i);
 };
 
-const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null, wiki = null, skills = null, ask, readClipboard = async () => "", keepClipboard = async () => async () => {}, reopen = async () => null, openFolder = null, ownPids = () => [], waitUntilFree = async () => true, isAway = () => false, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, limit = () => TREE_LIMIT, sees = () => true, settleMs = 450 }) => {
+const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null, wiki = null, skills = null, ask, readClipboard = async () => "", keepClipboard = async () => async () => {}, reopen = async () => null, openFolder = null, ownPids = () => [], waitUntilFree = async () => true, isAway = () => false, browserFile = async () => null, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, limit = () => TREE_LIMIT, sees = () => true, settleMs = 450 }) => {
   const beat = Math.round((settleMs * 10) / 9); // 새 창이 떴는지 다시 볼 때까지 (보통 0.5초)
   const files = createPlaces(places, (file) => checkSendPath(file).verdict === "allow");
   const windows = new Map();
@@ -276,6 +276,8 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
   const made = new Set(); // AI가 글로 적어 넣은 링크
   /** 이 부탁에서 접속을 막은 서비스(shopping.naver.com) → times: 막힌 횟수, up: 막힌 화면이 그대로인지, home: 첫 화면을 다시 열어 봤는지 */
   const limited = new Map();
+  /** 앱이 일하려고 따로 연 브라우저 창 → seen: 마지막으로 본 모습, keep: 글을 쓰던 창이라 닫지 않는다 */
+  const own = new Map();
   const limitOf = (host) => [...limited].find(([service]) => sameService(service, host))?.[1] || null;
   const limitNote = (host) => NOTES[limitOf(host)?.times > 1 ? "again" : "limit"];
   /** 이번 부탁에서 글을 넣어도 된다고 허용받은 창과 사이트 */
@@ -312,7 +314,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
         !/^program manager$/i.test(win.title) &&
         checkWindow(win, ownPids()).verdict === "allow",
     );
-  const describe = (win) => `${win.id} | ${win.app} | ${clip(win.title, 120)}${win.minimized ? " | 최소화됨" : ""}`;
+  const describe = (win) => `${win.id} | ${win.app} | ${clip(win.title, 120)}${win.minimized ? " | 최소화됨" : ""}${own.has(win.id) ? " | 네가 일하려고 연 창" : ""}`;
   const getWindow = async (id) => {
     await readWindows();
     return windows.get(Number(id)) || null;
@@ -420,6 +422,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       imageSize: image ? [state.screenshot_width, state.screenshot_height] : old?.imageSize,
     };
     snaps.set(win.id, snap);
+    if (own.has(win.id) && !query) own.get(win.id).seen = lookOf(snap);
     if (BROWSERS.has(exeBase(win.app))) {
       snap.wall = wallOf(snap);
       const host = siteOf(snap);
@@ -441,6 +444,28 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     if (!query) full.set(win.id, snap.tree);
     const picture = image ? (result.content || []).find((item) => item.type === "image") : null;
     return { snap, old, image: picture ? { data: picture.data, mime: picture.mimeType || "image/png" } : null };
+  };
+
+  /** 브라우저 창의 모습: 보이는 페이지의 주소와 탭의 수 */
+  const lookOf = (snap) => `${snap.page?.value || ""}|${[...snap.elements.values()].filter((element) => /^tabitem$/i.test(element.role || "") && !inPage(snap.elements, element)).length}`;
+  /**
+   * 앞서 일하려고 연 창을 치운다. 창이 쌓이지 않게 하되, 글을 쓰던 창과 사용자가 건드린 창(주소나 탭의 수가 다르다)은 둔다
+   */
+  const tidyOwn = async (except) => {
+    for (const [id, { seen, keep }] of [...own]) {
+      if (id === except) continue;
+      const win = windows.get(id);
+      if (win && !keep && seen) {
+        try {
+          const old = own.get(id);
+          const { snap } = await snapshot(win);
+          if (lookOf(snap) === seen) await hand.call("close_browser", { window_id: id });
+          old.seen = "";
+        } catch (error) { if (error.code === "STOPPED") throw error; }
+      }
+      // 한 번 넘어간 창은 더 다루지 않는다
+      own.delete(id);
+    }
   };
 
   /** 덜 뜬 웹 페이지인지: 페이지가 아직 없거나, 든 것이 몇 개뿐이다. 막는 화면은 원래 짧다 */
@@ -1018,17 +1043,30 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       onStep(`${url.host} 여는 중이에요`);
       void show("near", `${clip(url.host, 18)} 열기`);
       const before = new Map((await readWindows()).map((win) => [win.id, win.title]));
-      const result = await hand.call("launch_app", { urls: [url.href], ...(SHOWS.test(wish.trim()) ? {} : { stay: true }) }, 30000);
+      // 일하느라 여는 주소는 사용자가 쓰는 브라우저 창에 탭을 더하지 않고, 맨 뒤에 따로 연 창에서 본다. 로그인은 그대로 이어진다
+      const watching = SHOWS.test(wish.trim());
+      const exe = watching ? null : await browserFile();
+      const browser = exeBase(String(exe || "").split(/[\\/]/).pop());
+      const aside = BROWSERS.has(browser) && [...windows.values()].some((win) => exeBase(win.app) === browser && win.title.trim() && (win.visible || win.minimized) && !own.has(win.id));
+      const beside = aside ? await hand.call("open_beside", { exe, url: url.href }, 30000) : null;
+      // 0이면 열기는 했지만 새 창을 가려내지 못한 것이다. 같은 주소를 두 번 열지 않는다
+      const mine = (!beside?.isError && beside?.structuredContent?.window_id) || 0;
+      if (mine) {
+        own.set(mine, { seen: "", keep: false });
+        await readWindows();
+        await tidyOwn(mine);
+      }
+      const result = beside && !beside.isError ? beside : (await hand.call("launch_app", { urls: [url.href], ...(watching ? {} : { stay: true }) }, 30000));
       if (result.isError) return { text: `열지 못했어요: ${clip(textOf(result), 300)}` };
       let hits = [];
       for (let i = 0; i < 16; i += 1) {
         await sleep(beat);
         alive();
-        hits = usable(await readWindows()).filter((win) => before.get(win.id) !== win.title);
+        hits = usable(await readWindows()).filter((win) => (mine ? win.id === mine : before.get(win.id) !== win.title));
         if (hits.length && i > 2) break;
       }
       log({ type: "open_url", host: url.host });
-      return { text: `기본 브라우저에서 열었어요.\n${(hits.length ? hits : usable([...windows.values()]).filter((win) => BROWSERS.has(exeBase(win.app)))).map(describe).join("\n")}${/login|signin|sign-in|^nid\.|^accounts\./i.test(url.host + url.pathname) ? "\n(로그인 화면이면 사용자에게 묻지 말고 log_in을 부르세요. 저장된 정보가 있는지는 log_in만 알아요.)" : ""}` };
+      return { text: `${mine ? "일할 창을 따로 열었어요. 사용자가 쓰는 창은 건드리지 말고 이 창에서 하세요." : "기본 브라우저에서 열었어요."}\n${(hits.length ? hits : usable([...windows.values()]).filter((win) => BROWSERS.has(exeBase(win.app)))).map(describe).join("\n")}${/login|signin|sign-in|^nid\.|^accounts\./i.test(url.host + url.pathname) ? "\n(로그인 화면이면 사용자에게 묻지 말고 log_in을 부르세요. 저장된 정보가 있는지는 log_in만 알아요.)" : ""}` };
     },
 
     async click(args) {
@@ -1179,6 +1217,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       const label = hit?.element.label || (old?.fresh ? old.label : "");
       typed.set(win.id, { text: !args.replace && old?.fresh && old.label === label ? old.text + text : text, label, fresh: true });
       log({ type: "type_text", app: win.app, length: text.length });
+      if (own.has(win.id) && !SEARCH.test(label)) own.get(win.id).keep = true;
       sent.delete(win.id);
       const said = await report(win, `${done.where} 글을 넣었어요 (${text.length}자). 제대로 들어갔는지 아래에서 확인하세요.`, known);
       noteField(win);
@@ -1250,6 +1289,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       if (!problem && form.password) problem = await fill("password", login.password);
       typed.delete(win.id);
       log({ type: "log_in", host: form.host, ok: !problem });
+      if (own.has(win.id)) own.get(win.id).keep = true;
       if (problem) return { text: `로그인하지 못했어요. ${problem} 사용자가 직접 로그인해야 한다고 알리세요.` };
       if (!form.password) return { text: await report(win, "아이디를 넣었어요. 다음 단추를 누르고, 비밀번호 칸이 나오면 log_in을 다시 부르세요.", known) };
       const { snap } = await snapshot(win, { more: true });
@@ -1377,6 +1417,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       const chat = CHATS.test(exeBase(win.app));
       gave.set(key, { win: win.id, seen: popup.seen, told: !!again });
       log({ type: "attach_file", app: win.app, size: item.size });
+      if (own.has(win.id)) own.get(win.id).keep = true;
       const seen = popup.seen
         ? `${name} 파일이 들어간 것을 화면에서 확인했어요.`
         : popup.asking

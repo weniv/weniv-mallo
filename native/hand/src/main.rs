@@ -181,6 +181,12 @@ mod stay {
         fn GetWindowThreadProcessId(window: Handle, pid: *mut u32) -> u32;
         fn AttachThreadInput(from: u32, to: u32, attach: i32) -> i32;
         fn IsWindow(window: Handle) -> i32;
+        fn IsWindowVisible(window: Handle) -> i32;
+        fn GetWindow(window: Handle, which: u32) -> Handle;
+        fn GetWindowTextLengthW(window: Handle) -> i32;
+        fn FindWindowExW(parent: Handle, after: Handle, class: *const u16, title: *const u16) -> Handle;
+        fn SetWindowPos(window: Handle, after: Handle, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
+        fn PostMessageW(window: Handle, message: u32, wparam: usize, lparam: isize) -> i32;
     }
     #[link(name = "kernel32")]
     extern "system" {
@@ -194,6 +200,71 @@ mod stay {
     const WATCH: Duration = Duration::from_millis(2500);
     /// 사용자가 직접 브라우저로 옮겨 간 것일 수 있어 여러 번 되돌리지 않는다
     const TIMES: u32 = 2;
+
+    const GW_OWNER: u32 = 4;
+    const HWND_BOTTOM: usize = 1;
+    /// SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+    const KEEP: u32 = 0x1 | 0x2 | 0x10;
+    const WM_CLOSE: u32 = 0x0010;
+
+    /// 지금 떠 있는 브라우저 창들 (메뉴·말풍선처럼 주인이 있거나 이름 없는 창은 뺀다)
+    unsafe fn browsers() -> Vec<usize> {
+        let none = std::ptr::null_mut();
+        let mut all = vec![];
+        let mut at = FindWindowExW(none, none, std::ptr::null(), std::ptr::null());
+        while !at.is_null() && all.len() < 500 {
+            if IsWindowVisible(at) != 0 && GetWindow(at, GW_OWNER).is_null() && GetWindowTextLengthW(at) > 0 && is_browser(at) {
+                all.push(at as usize);
+            }
+            at = FindWindowExW(none, at, std::ptr::null(), std::ptr::null());
+        }
+        all
+    }
+
+    /// 주소를 새 브라우저 창에 열어 맨 뒤에 둔다. 사용자가 보던 창과 탭은 그대로다. 새 창의 번호를 돌려준다 (열었지만 못 찾으면 0)
+    pub fn beside(exe: &str, url: &str) -> Result<i64, String> {
+        let name = exe.rsplit(['\\', '/']).next().unwrap_or_default().to_lowercase();
+        if !BROWSERS.contains(&name.as_str()) || !(url.starts_with("https://") || url.starts_with("http://")) {
+            return Err("열 수 없는 브라우저나 주소예요.".into());
+        }
+        unsafe {
+            let before = browsers();
+            let user = GetForegroundWindow();
+            // 표준 출력은 앱과 주고받는 길이라 물려주지 않는다
+            let null = std::process::Stdio::null;
+            std::process::Command::new(exe).args(["--new-window", url]).stdin(null()).stdout(null()).stderr(null()).spawn().map_err(|error| error.to_string())?;
+            let end = Instant::now() + Duration::from_secs(10);
+            let mut own: Handle = std::ptr::null_mut();
+            let mut settled = end;
+            while Instant::now() < end.min(settled) {
+                if own.is_null() {
+                    if let Some(found) = browsers().into_iter().find(|window| !before.contains(window)) {
+                        own = found as Handle;
+                        settled = Instant::now() + Duration::from_millis(1200);
+                        SetWindowPos(own, HWND_BOTTOM as Handle, 0, 0, 0, 0, KEEP);
+                    }
+                }
+                // 새 창은 스스로 앞으로 나온다. 다 뜰 때까지 지켜보며 쓰던 창을 돌려놓는다
+                let now = GetForegroundWindow();
+                if !own.is_null() && now == own && now != user {
+                    if !user.is_null() && IsWindow(user) != 0 {
+                        give_back(user, now);
+                    }
+                    SetWindowPos(own, HWND_BOTTOM as Handle, 0, 0, 0, 0, KEEP);
+                }
+                std::thread::sleep(Duration::from_millis(8));
+            }
+            Ok(own as i64)
+        }
+    }
+
+    /// 앱이 열었던 창을 닫는다. 사용자가 지금 쓰고 있으면 닫지 않는다
+    pub fn close(window: i64) -> bool {
+        unsafe {
+            let window = window as isize as Handle;
+            IsWindow(window) != 0 && GetForegroundWindow() != window && is_browser(window) && PostMessageW(window, WM_CLOSE, 0, 0) != 0
+        }
+    }
 
     unsafe fn is_browser(window: Handle) -> bool {
         let mut pid = 0u32;
@@ -279,6 +350,21 @@ fn main() {
         let pid = args["pid"].as_u64().unwrap_or(0) as u32;
         if tool == "picker_open" {
             say(&out, json!({"id": id, "result": {"open": picker::open(pid, args["window_id"].as_i64().unwrap_or(0))}}));
+            continue;
+        }
+        if tool == "close_browser" {
+            say(&out, json!({"id": id, "result": {"isError": !stay::close(args["window_id"].as_i64().unwrap_or(0)), "content": []}}));
+            continue;
+        }
+        if tool == "open_beside" {
+            let out = out.clone();
+            std::thread::spawn(move || {
+                let value = match stay::beside(args["exe"].as_str().unwrap_or_default(), args["url"].as_str().unwrap_or_default()) {
+                    Ok(window) => json!({"isError": false, "content": [], "structuredContent": {"window_id": window}}),
+                    Err(text) => json!({"isError": true, "content": [{"type": "text", "text": text}]}),
+                };
+                say(&out, json!({"id": id, "result": value}));
+            });
             continue;
         }
         if tool == "pick_file" {

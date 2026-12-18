@@ -1000,6 +1000,8 @@ function start() {
     }
   });
   on("find-local", findLocal);
+  // Claude Desktop은 claude:// 주소를 맡고 있어서 이 주소로 열면 앞으로 나온다
+  on("open-claude", () => claudeDesktop.isClaudeInstalled() && shell.openExternal("claude://"));
   on("refresh-apps", () => {
     refreshSkills();
     refreshApps();

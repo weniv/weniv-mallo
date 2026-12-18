@@ -8,6 +8,7 @@ const HOTKEY_NAME = (value) => value.replace("Control", "Ctrl").replace(/\+/g, "
 let state = null;
 let showSettings = false;
 let showPast = false;
+let claudeWays = false; // Claude 앱을 연결한 뒤 'API 키로 바로 쓰기' 화면을 펼쳤는지
 let pastKind = "talk"; // 지난 대화 화면에서 보고 있는 것: talk · wiki
 let shownAsk = null;
 /** 펴 둔 상태. 쓰는 동안 펴고, 일을 시키면 알약만 남기고, 답이 오면 다시 편다 */
@@ -19,6 +20,8 @@ const input = $("#input");
 /** 글이나 안내 글이 길면 칸을 키운다. 숨어 있을 때 재면 높이가 0이 되므로 그때는 한 줄로 둔다 */
 const grow = () => {
   input.style.height = "";
+  // 최소화한 동그라미 안에서는 칸 폭이 거의 0이라 글이 한 자씩 꺾여 높이가 터무니없이 커진다. 재지 않는다
+  if (document.body.classList.contains("small") || input.clientWidth < 120) return;
   if (input.clientHeight && input.scrollHeight > input.clientHeight) input.style.height = `${Math.min(input.scrollHeight, Math.round(window.innerHeight * 0.6))}px`;
 };
 
@@ -389,6 +392,7 @@ const draw = () => {
   const asking = !!state.ask;
   const sheet = open || asking;
   document.body.classList.toggle("small", small && !sheet && !state.listening && !state.hearing);
+  if (document.body.classList.contains("small")) input.style.height = "";
   document.body.classList.toggle("working", atWork || state.hearing);
   document.body.classList.toggle("down", state.side === "down");
   document.body.classList.toggle("flip", state.flip);
@@ -400,7 +404,12 @@ const draw = () => {
   toggle($("#chat"), !(showSettings || showPast) || asking);
   const starting = !connected && !state.messages.length;
   toggle($("#start"), starting && state.settings.ai === "chatgpt");
-  toggle($("#start-claude"), starting && state.settings.ai === "claude");
+  // Claude 앱(Desktop·Code)을 연결했으면 부탁은 그 앱에서 한다. 위젯에는 어디서 부탁하는지 보여 준다
+  const viaApp = state.settings.ai === "claude" && (state.apps.desktop || state.apps.code);
+  if (!viaApp || state.settings.ai !== "claude") claudeWays = false;
+  toggle($("#start-claude"), starting && state.settings.ai === "claude" && (!viaApp || claudeWays));
+  toggle($("#start-app"), starting && viaApp && !claudeWays);
+  $$("#start-app [data-app]").forEach((node) => toggle(node, !!state.apps[node.dataset.app]));
   toggle($("#start-local"), starting && state.settings.ai === "local");
   toggle($("#empty"), connected && !state.messages.length);
   toggle($("#messages"), state.messages.length > 0);
@@ -831,6 +840,10 @@ $("#hide").addEventListener("click", () => call("hide"));
 $("#new-chat").addEventListener("click", () => call("new-chat"));
 $("#open-settings").addEventListener("click", () => openSettings(!showSettings));
 $("#close-settings").addEventListener("click", () => openSettings(false));
+$("#claude-ways").addEventListener("click", () => {
+  claudeWays = true;
+  draw();
+});
 $("#use-claude").addEventListener("click", () => {
   call("refresh-apps");
   call("settings", { ai: "claude" });

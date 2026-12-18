@@ -48,9 +48,29 @@ const drawJobs = (jobs) => {
     return row;
   }));
 };
+/**
+ * 대화는 늘 마지막 답이 보이게 둔다. 사용자가 위로 올려 읽는 중일 때만 그 자리에 둔다.
+ * 창을 펴거나(높이 0에서 커질 때) 새로 부탁하면 다시 맨 아래로 간다
+ */
+let stick = true;
+let listHeight = 0;
+const toEnd = () => {
+  const list = $("#messages");
+  list.scrollTop = list.scrollHeight;
+};
+$("#messages").addEventListener("scroll", () => {
+  const list = $("#messages");
+  if (list.clientHeight) stick = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+}, { passive: true });
+new ResizeObserver(() => {
+  const list = $("#messages");
+  if (!listHeight && list.clientHeight) stick = true;
+  listHeight = list.clientHeight;
+  if (stick) toEnd();
+}).observe($("#messages"));
 const drawMessages = () => {
   const list = $("#messages");
-  const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  const before = list.children.length;
   while (list.children.length > state.messages.length) list.lastChild.remove();
   state.messages.forEach((message, index) => {
     let item = list.children[index];
@@ -81,7 +101,8 @@ const drawMessages = () => {
       }
     }
   });
-  if (atEnd) list.scrollTop = list.scrollHeight;
+  if (state.messages.length > before && state.messages.at(-1)?.role === "user") stick = true;
+  if (stick) toEnd();
 };
 
 /** 물음의 글이 길어 아래에 더 있으면 알린다 */

@@ -33,11 +33,11 @@ test("이 컴퓨터 안의 주소로만 보낸다", async () => {
     assert.equal(init.redirect, "error");
     return { status: 200 };
   });
-  for (const url of ["http://192.168.0.4:11434/api/tags", "https://127.0.0.1/", "http://127.0.0.1.evil.example/", "http://ollama.com/api/tags", "http://localhost@evil.example/"]) await assert.rejects(() => fetch(url), /보내지 않았어요/, url);
+  for (const url of ["http://192.168.0.50:11434/api/tags", "https://127.0.0.1/", "http://127.0.0.1.evil.example/", "http://ollama.com/api/tags", "http://localhost@evil.example/"]) await assert.rejects(() => fetch(url), /보내지 않았어요/, url);
   assert.equal(sent, 0);
   await fetch("http://127.0.0.1:11434/api/tags");
   assert.equal(homeOf("127.0.0.1:8080/v1"), "http://127.0.0.1:8080");
-  for (const address of ["http://example.com", "https://127.0.0.1", "http://192.168.0.4:11434", "ftp://127.0.0.1"]) assert.equal(homeOf(address), null, address);
+  for (const address of ["http://example.com", "https://127.0.0.1", "http://192.168.0.50:11434", "ftp://127.0.0.1"]) assert.equal(homeOf(address), null, address);
   await assert.rejects(() => createLocal({ fetch, places: [] }).listModels("http://example.com"), /이 컴퓨터 안의 주소/);
 });
 

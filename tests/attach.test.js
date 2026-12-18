@@ -126,7 +126,7 @@ test("사용자의 손이 비기를 먼저 기다리고, 복사와 붙이기 사
   assert.deepEqual(seen, [0]);
   assert.equal(calls.length, 2);
   const busy = setup({ waitUntilFree: async () => false });
-  assert.match((await busy.send(report)).text, /마우스를 쓰고 있어서/);
+  assert.match((await busy.send(report)).text, /마우스나 키보드를 쓰고 있어서/);
   assert.deepEqual(busy.calls, []);
   assert.equal(busy.clipboard(), "복사해 둔 글");
 });

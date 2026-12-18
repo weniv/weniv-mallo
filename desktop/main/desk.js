@@ -8,14 +8,14 @@ const { validate } = require("./tools");
 const { hintsFor } = require("./hints");
 const { NAMES: FAMILY } = require("./apps");
 const { visibleTab } = require("./tabs");
-const { wallOf, isCheck, serviceOf, sameService, isInner, NOTES } = require("./walls");
+const { wallOf, isCheck, serviceOf, rootOf, sameService, isInner, NOTES } = require("./walls");
 const { cleanTree, changedLines, fit, clip, TREE_LIMIT } = require("./screen");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const textOf = (result) => (result?.content || []).filter((item) => item.type === "text").map((item) => item.text).join("\n");
 const SYSTEM_WINDOWS = /^(textinputhost|searchhost|startmenuexperiencehost|shellexperiencehost)$/;
 const MORE = "아래가 더 있어요. scroll로 넘기거나 look의 query로 찾으세요.";
-const BUSY = "사용자가 마우스를 쓰고 있어서 하지 않았어요. 잠시 뒤 다시 하거나 사용자에게 알리세요.";
+const BUSY = "사용자가 마우스나 키보드를 쓰고 있어서 아직 하지 않았어요. wait로 10초쯤 기다렸다가 같은 일을 다시 하세요. 창을 앞으로 가져오지 않는 길(단추를 click)이 있으면 그것이 먼저예요. 세 번 해도 안 되면 사용자에게 잠깐 손을 떼 달라고 말하세요.";
 const stopped = () => Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
 
 /** 물을 때 보이는 프로그램 이름. 실행 파일 이름(Windows가 알려 준 값)으로만 정하고, 모르는 것은 그대로 보인다 */
@@ -114,6 +114,15 @@ const isFolder = (snap, element) => !!element && [...snap.elements.values()].som
 const siteOf = (snap) => {
   try { return /^https?:/i.test(snap?.page?.value || "") ? new URL(snap.page.value).host : ""; } catch { return ""; }
 };
+
+/** 사이트의 첫 화면 주소인지 (https://www.a.com/) */
+const isHome = (value) => {
+  try {
+    const url = new URL(value);
+    return url.pathname === "/" && !url.search && url.hostname.replace(/^(www|m)\./, "") === rootOf(url.hostname);
+  } catch { return false; }
+};
+const hostIn = (value) => { try { return /^https?:/i.test(value || "") ? new URL(value).hostname : ""; } catch { return ""; } };
 
 const OUTSIDE = "그 자리는 이 창의 바깥이에요. look을 image: true로 다시 불러 자리를 고르세요.";
 
@@ -227,7 +236,7 @@ const selectedNames = (snap) => {
   return files.length ? files : chosen(/^treeitem$/i);
 };
 
-const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null, wiki = null, skills = null, ask, readClipboard = async () => "", keepClipboard = async () => async () => {}, reopen = async () => null, openFolder = null, ownPids = () => [], waitUntilFree = async () => true, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, limit = () => TREE_LIMIT, sees = () => true, settleMs = 450 }) => {
+const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null, wiki = null, skills = null, ask, readClipboard = async () => "", keepClipboard = async () => async () => {}, reopen = async () => null, openFolder = null, ownPids = () => [], waitUntilFree = async () => true, isAway = () => false, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, limit = () => TREE_LIMIT, sees = () => true, settleMs = 450 }) => {
   const beat = Math.round((settleMs * 10) / 9); // 새 창이 떴는지 다시 볼 때까지 (보통 0.5초)
   const files = createPlaces(places, (file) => checkSendPath(file).verdict === "allow");
   const windows = new Map();
@@ -262,7 +271,10 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
   let spent = 0;
   const links = new Set(); // 이 부탁에서 화면에 보인 링크
   const made = new Set(); // AI가 글로 적어 넣은 링크
-  const limited = new Set(); // 이 부탁에서 접속을 막은 서비스 (shopping.naver.com)
+  /** 이 부탁에서 접속을 막은 서비스(shopping.naver.com) → times: 막힌 횟수, up: 막힌 화면이 그대로인지, home: 첫 화면을 다시 열어 봤는지 */
+  const limited = new Map();
+  const limitOf = (host) => [...limited].find(([service]) => sameService(service, host))?.[1] || null;
+  const limitNote = (host) => NOTES[limitOf(host)?.times > 1 ? "again" : "limit"];
   /** 이번 부탁에서 글을 넣어도 된다고 허용받은 창과 사이트 */
   const mayType = new Set();
   let signal = null;
@@ -407,10 +419,16 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     snaps.set(win.id, snap);
     if (BROWSERS.has(exeBase(win.app))) {
       snap.wall = wallOf(snap);
-      if (snap.wall === "limit" && !limited.has(serviceOf(siteOf(snap)))) {
-        limited.add(serviceOf(siteOf(snap)));
-        log({ type: "wall", host: siteOf(snap) });
-      }
+      const host = siteOf(snap);
+      if (snap.wall === "limit") {
+        const was = limitOf(host) || { times: 0, up: false, home: isHome(snap.page.value) };
+        if (!limitOf(host)) limited.set(serviceOf(host), was);
+        if (!was.up) {
+          was.times += 1;
+          log({ type: "wall", host, times: was.times });
+        }
+        was.up = true;
+      } else if (host) for (const was of limited.values()) was.up = false;
     }
     // 화면에 적힌 링크. 쓰는 칸의 글은 AI가 넣은 것일 수 있어 뺀다
     for (const element of elements.values()) {
@@ -420,6 +438,20 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     if (!query) full.set(win.id, snap.tree);
     const picture = image ? (result.content || []).find((item) => item.type === "image") : null;
     return { snap, old, image: picture ? { data: picture.data, mime: picture.mimeType || "image/png" } : null };
+  };
+
+  /** 덜 뜬 웹 페이지인지: 페이지가 아직 없거나, 든 것이 몇 개뿐이다. 막는 화면은 원래 짧다 */
+  const isThin = (win, snap) => BROWSERS.has(exeBase(win.app)) && !win.minimized && !snap.wall && (!snap.page || [...snap.elements.values()].filter((element) => element !== snap.page && inPage(snap.elements, element)).length < 12);
+  /** 페이지가 다 뜰 때까지 조금 더 기다려 읽는다. 빈 화면을 보고 "결과가 없다"고 답하지 않게 한다 */
+  const settled = async (win, got, options = {}) => {
+    let now = win;
+    for (let i = 0; i < 5 && isThin(now, got.snap); i += 1) {
+      await sleep(beat);
+      alive();
+      now = (await getWindow(win.id)) || now;
+      got = await snapshot(now, options);
+    }
+    return { ...got, win: now };
   };
 
   const pick = (win, index) => {
@@ -547,14 +579,28 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     return { note: `${forbidden ? "부탁에 보내지 말라는 말이 있었어요. " : unasked ? "부탁에는 보내 달라는 말이 없었어요. " : ""}${person ? `부탁한 사람(${person})과 이 창의 이름이 달라요. ` : ""}${twins ? `이름이 비슷한 대화방이 또 있어요: ${twins.filter((name) => !sameTitle(name, win.title)).join(", ")}. ` : ""}` };
   };
 
+  /** 사람인지 확인하는 칸은 사용자에게 부탁하고 기다린다. 끝나면 새 화면을 주어 이어서 하게 한다 */
+  const human = async (win) => {
+    onStep("사용자가 확인하기를 기다리고 있어요");
+    const answer = await ask({ kind: "human", reason: "이 확인은 사람이 직접 해야 해요. 그 창에서 확인한 뒤 눌러 주시면 하던 일을 이어서 할게요.", rows: [{ name: "창", value: placeOf(win) }, { name: "사이트", value: siteOf(snaps.get(win.id)) }] });
+    alive();
+    log({ type: "ask", action: "check", kind: "human", app: win.app, answer: answer ? "허용" : "거절" });
+    if (!answer) return { ok: false, refused: true, text: "사용자가 지금은 확인하지 않겠다고 했어요. 그 사이트 없이 끝낼 수 있는 일이면 다른 곳에서 끝내고, 꼭 필요한 일이면 어디까지 했는지 말하고 끝내세요." };
+    const now = await getWindow(win.id);
+    if (!now) return { ok: false, text: "사용자가 확인했어요. 창이 바뀌었으니 list_windows부터 이어서 하세요." };
+    const { snap } = await snapshot(now);
+    return { ok: false, text: `사용자가 확인했다고 했어요. 아래 화면에서 하던 일을 이어서 하세요.\n<screen>\n${fit(snap.tree, limit()).text}\n</screen>` };
+  };
+
   const pass = async (action) => {
     alive();
     const { win } = action;
     // 찾기로 거른 화면만 보고 칸을 정하지 않은 글·키를 넣으면 초점이 어디인지 모른다. 전체를 다시 읽고 판정한다
     if (win && !action.element && ["type_text", "press_keys"].includes(action.type) && snaps.get(win.id)?.query) await snapshot(win);
     const wall = win && snaps.get(win.id)?.wall;
-    if (wall && isCheck(action.element)) return { ok: false, text: `하지 않았어요. ${NOTES.check}` };
-    if (wall === "limit" && (/^(f5|ctrl\+(shift\+)?r|ctrl\+f5)$/i.test((action.keys || []).join("+")) || /새로\s*고침|다시\s*(로드|시도)|reload|refresh/i.test(action.element?.label || ""))) return { ok: false, text: `하지 않았어요. ${NOTES.limit}` };
+    if (wall && isCheck(action.element)) return human(win);
+    if (action.type === "click" && BROWSERS.has(exeBase(win.app)) && limitOf(hostIn(action.element?.value))?.times > 1) return { ok: false, text: `하지 않았어요. ${NOTES.again}` };
+    if (wall === "limit" && (/^(f5|ctrl\+(shift\+)?r|ctrl\+f5)$/i.test((action.keys || []).join("+")) || /새로\s*고침|다시\s*(로드|시도)|reload|refresh/i.test(action.element?.label || ""))) return { ok: false, text: `하지 않았어요. ${limitNote(siteOf(snaps.get(win.id)))}` };
     const note = win ? typed.get(win.id) || null : null;
     const place = win ? `${win.id}|${siteOf(snaps.get(win.id)) || win.title}` : "";
     const verdict = judge(action, {
@@ -660,6 +706,29 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     return { ok: false, text: clip(textOf(result), 500) };
   };
 
+  /**
+   * 실제 마우스·키보드로 다룰 창인지. 사용자가 하던 일을 방해하지 않는 것이 먼저라 늘 뒤에서 하고,
+   * 이 부탁에서 접속을 막은 사이트이면서 사용자가 자리를 비웠을 때만 앞에서 한다
+   */
+  const byHand = (win) => {
+    const host = BROWSERS.has(exeBase(win.app)) ? siteOf(snaps.get(win.id)) : "";
+    return !!host && [...limited.keys()].some((service) => rootOf(service) === rootOf(host)) && isAway();
+  };
+
+  /** 방금 글을 넣은 칸이 웹 페이지의 찾기 칸이면 Enter 대신 누를 것: 하나뿐인 '검색' 단추, 없으면 넣은 말과 똑같은 자동완성 링크 (네이버 첫 화면) */
+  const searchButton = (win) => {
+    const last = typed.get(win.id);
+    const snap = snaps.get(win.id);
+    if (!BROWSERS.has(exeBase(win.app)) || !last?.fresh || !SEARCH.test(last.label || "") || isOmnibox(last.label) || !snap) return null;
+    const found = [...snap.elements.values()].filter((element) => /^button$/i.test(element.role || "") && /^(검색|찾기|search)(하기)?$/i.test((element.label || "").trim()) && inPage(snap.elements, element));
+    if (found.length === 1) return found[0];
+    const listed = (element) => {
+      for (let at = element, depth = 0; at && depth < 8; depth += 1, at = snap.elements.get(at.parent_index)) if (/^list$/i.test(at.role || "") && /자동\s*완성|추천|suggest/i.test(at.label || "")) return true;
+      return false;
+    };
+    return [...snap.elements.values()].find((element) => /^hyperlink$/i.test(element.role || "") && (element.label || "").trim() === last.text.trim() && inPage(snap.elements, element) && listed(element)) || null;
+  };
+
   /** 앞에 있을 때만 휠을 받는 프로그램 (Qt로 만든 카카오톡 등) */
   const wheelInFront = new Set();
   /** 뒤에서 넘기면 성공이라고 하고 아무 일도 없는 프로그램인지. 글이 그대로일 때만 손에게 창의 종류를 묻는다 */
@@ -743,7 +812,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
 
   /** 한 일과 바뀐 화면을 AI에게 돌려줄 글로 만든다 */
   /** 로그인 화면이면 할 일을 알려 준다. 아이디를 물어보거나 칸에 직접 넣으려는 AI가 있다 */
-  const loginNote = (win, snap) => (snap.wall ? `\n(${NOTES[snap.wall]})` : BROWSERS.has(exeBase(win.app)) && loginForm(snap).password ? "\n(로그인 화면이에요. 칸에 글을 넣거나 사용자에게 아이디를 묻지 말고 log_in을 부르세요. 저장된 정보가 있는지는 log_in만 알아요.)" : "");
+  const loginNote = (win, snap) => (snap.wall ? `\n(${snap.wall === "limit" ? limitNote(siteOf(snap)) : NOTES.check})` : BROWSERS.has(exeBase(win.app)) && loginForm(snap).password ? "\n(로그인 화면이에요. 칸에 글을 넣거나 사용자에게 아이디를 묻지 말고 log_in을 부르세요. 저장된 정보가 있는지는 log_in만 알아요.)" : "");
   const report = async (win, done, known, tip = "") => {
     const before = full.get(win.id);
     let now = null;
@@ -763,6 +832,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       }
       if (now.title !== win.title || snap.tree !== before) break;
     }
+    if (snap && now && snap.tree !== before) ({ snap, win: now } = await settled(now, { snap }));
     const fresh = usable([...windows.values()]).filter((item) => !known.has(item.id));
     const extra = fresh.length ? `\n새로 열린 창:\n${fresh.map(describe).join("\n")}` : "";
     if (!now) return `${done}\n그 창은 닫혔어요.${extra}`;
@@ -809,7 +879,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     },
 
     async look(args) {
-      const { win, error } = await target(args, { needSnap: false });
+      let { win, error } = await target(args, { needSnap: false });
       if (error) return { text: error };
       onStep(`${clip(win.title, 40)} 창을 읽고 있어요`);
       const picture = !!args.image && sees();
@@ -822,6 +892,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
         alive();
         ({ snap, image } = await snapshot(win, options));
       }
+      if (!args.query) ({ snap, image, win } = await settled(win, { snap, image }, options));
       void show("read", "읽는 중");
       const guides = hintsFor(hints, win).filter((hint) => !hinted.has(hint.name));
       guides.forEach((hint) => hinted.add(hint.name));
@@ -924,7 +995,13 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       if (/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(value)) return { ok: false, text: "하지 않았어요. 주소에 보이지 않는 글자가 들어 있어요. 화면의 링크를 직접 누르세요." };
       try { value = new URL(value).href; } catch { /* 아래 검사에서 알린다 */ }
       const going = URL.canParse(value) ? new URL(value) : null;
-      if (going && [...limited].some((service) => sameService(service, going.hostname))) return { ok: false, text: `열지 않았어요. ${NOTES.limit}` };
+      const was = going && limitOf(going.hostname);
+      if (was) {
+        // 막힌 곳은 첫 화면만 한 번 다시 열어 본다
+        if (was.times > 1 || was.home || !isHome(going.href)) return { ok: false, text: `열지 않았어요. ${limitNote(going.hostname)}` };
+        was.home = true;
+        was.up = false;
+      }
       // 사용자가 준 주소는 그대로 연다. AI 앱이 시킬 때는 부탁을 모르니 한 번만 돌려보낸다
       if (going && isInner(going.hostname) && !linksIn(wish).includes(going.href) && (wish || !strayed.has("inner"))) {
         strayed.add("inner");
@@ -1000,8 +1077,8 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       const token = hit ? pick(win, action.elementIndex ?? args.element)?.token : null;
       const spot = token ? { element_token: token } : { x: args.x, y: args.y };
       const done = args.right
-        ? await deliver("right_click", { ...base(win), ...spot }, { front: !!args.front })
-        : await deliver("click", { ...base(win), ...spot, count: args.double ? 2 : 1 }, { front: !!args.front });
+        ? await deliver("right_click", { ...base(win), ...spot }, { front: !!args.front || byHand(win) })
+        : await deliver("click", { ...base(win), ...spot, count: args.double ? 2 : 1 }, { front: !!args.front || byHand(win) });
       if (!done.ok) return { text: `누르지 못했어요: ${done.text}` };
       stale(win);
       touched = { id: win.id, role: action.element?.role || "자리" };
@@ -1077,6 +1154,11 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       if (token && /^slider$/i.test(hit.element.role || "")) {
         if (!/^-?\d+(\.\d+)?$/.test(text.trim())) return { text: "막대에는 숫자만 넣을 수 있어요." };
         done = await deliver("set_value", { ...base(win), element_token: token, value: text.trim() });
+      } else if (token && byHand(win)) {
+        // 칸의 값만 바꾸지 않고, 칸을 눌러 들어가 키를 친다
+        done = await deliver("click", { ...base(win), element_token: token, count: 1 }, { front: true });
+        if (done.ok && args.replace) done = await deliver("hotkey", { ...base(win), keys: ["ctrl", "a"] }, { front: true });
+        if (done.ok) done = await deliver("type_text", typing, { front: true });
       } else if (token && args.replace) {
         done = await deliver("set_value", { ...base(win), element_token: token, value: text });
         if (!done.ok) {
@@ -1109,7 +1191,11 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       void show("stay", `${keys.join("+")} 키`);
       const mods = keys.filter((key) => ["ctrl", "shift", "alt"].includes(key));
       const main = keys.find((key) => !mods.includes(key));
-      const done = mods.length
+      // 찾는 말을 넣고 누르는 Enter는 옆의 '검색' 단추를 뒤에서 누르는 것으로 바꾼다. 키는 창을 앞으로 가져와야 들어간다
+      const go = main === "return" && !mods.length && !byHand(win) ? searchButton(win) : null;
+      const done = go
+        ? await deliver("click", { ...base(win), element_token: pick(win, go.element_index).token, count: 1 })
+        : mods.length
         ? await deliver("hotkey", { ...base(win), keys: [...mods, main] }, { front: true })
         : await deliver("press_key", { ...base(win), key: main }, { front: true });
       if (!done.ok) return { text: `누르지 못했어요: ${done.text}` };
@@ -1134,7 +1220,6 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       const form = loginForm((await snapshot(win, { more: true })).snap);
       if (form.many) return { text: "비밀번호 칸이 여러 개라 로그인 화면이 아니에요(가입이나 비밀번호 바꾸기일 수 있어요). 사용자가 직접 해야 해요." };
       if (!form.password && !form.account) return { text: "이 화면에는 로그인 칸이 없어요. 사이트의 로그인 화면을 연 뒤 다시 부르세요. 이미 로그인돼 있을 수도 있어요." };
-      if (snaps.get(win.id)?.wall) return { text: `로그인하지 않았어요. ${NOTES[snaps.get(win.id).wall]}` };
       const login = form.host && logins?.find(form.host);
       if (!login) return { text: `이 사이트(${form.host || "주소를 확인할 수 없음"})에 쓸 로그인 정보가 저장돼 있지 않아요. 사용자에게 직접 로그인하거나 weniv mallo 설정의 '로그인 정보'에 저장해 달라고 알리세요.` };
       alive();
@@ -1164,9 +1249,11 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       if (problem) return { text: `로그인하지 못했어요. ${problem} 사용자가 직접 로그인해야 한다고 알리세요.` };
       if (!form.password) return { text: await report(win, "아이디를 넣었어요. 다음 단추를 누르고, 비밀번호 칸이 나오면 log_in을 다시 부르세요.", known) };
       const { snap } = await snapshot(win, { more: true });
+      // 자동입력 방지 글자가 있으면 그것만 사용자가 넣는다
+      if (snap.wall === "check") return human(win);
       const { host, button } = loginForm(snap);
       if (host !== form.host || !button) return { text: await report(win, "아이디와 비밀번호를 넣었어요. 로그인 단추를 찾아 누르세요.", known) };
-      const pressed = await deliver("click", { ...base(win), element_token: pick(win, button.element_index).token, count: 1 });
+      const pressed = await deliver("click", { ...base(win), element_token: pick(win, button.element_index).token, count: 1 }, { front: byHand(win) });
       if (!pressed.ok) return { text: "아이디와 비밀번호를 넣었지만 로그인 단추를 누르지 못했어요. 단추를 찾아 누르세요." };
       await sleep(settleMs * 3);
       return { text: await report(win, "저장된 정보로 로그인 단추를 눌렀어요. 로그인됐는지 아래에서 확인하세요. 안 됐으면 다시 시도하지 말고 사용자에게 알리세요.", known) };

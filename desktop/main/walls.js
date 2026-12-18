@@ -1,5 +1,7 @@
 // 사이트가 접속을 막았거나 사람인지 확인하는 화면을 알아본다.
-// 피해 가려는 것이 아니다. 되풀이해 열면 제한이 길어지므로 거기서 멈추고 사용자에게 넘긴다.
+// 막혔다고 일을 끝내지 않는다. 첫 화면부터 눌러서 다시 들어가고(한 번), 그래도 막히면 다른 곳에서 찾아 부탁을 마친다.
+// 같은 주소를 되풀이해 열지는 않는다. 제한은 네트워크 단위라 길어지면 사용자가 손으로 쓰는 것까지 막힌다.
+// 사람인지 확인하는 칸은 사용자가 한다. 앱이 부탁하고 기다렸다가 이어서 한다.
 
 /** 접속을 막은 화면에 적힌 글 */
 const LIMIT = /(접속|접근|이용|서비스|요청)(이|을|를|가)?\s*(일시적으로\s*)?(제한|차단)(되었|됐|하고 있|합니다|했습)|비정상적인\s*(접근|접속|요청|트래픽)|(^|\s)access denied(\s|$)|you have been blocked|too many requests|unusual traffic/i;
@@ -30,17 +32,24 @@ const serviceOf = (host) => {
   const own = /^(co|or|go|ac|ne|re|pe|com|net|org)$/.test(parts.at(-2) || "") && (parts.at(-1) || "").length === 2 ? 3 : 2;
   return parts.length > own + 1 ? parts.slice(1).join(".") : name;
 };
+/** 사이트의 뿌리: search.shopping.naver.com → naver.com */
+const rootOf = (host) => {
+  const parts = String(host || "").toLowerCase().split(".");
+  const own = /^(co|or|go|ac|ne|re|pe|com|net|org)$/.test(parts.at(-2) || "") && (parts.at(-1) || "").length === 2 ? 3 : 2;
+  return parts.slice(-own).join(".");
+};
 const sameService = (service, host) => {
   const name = String(host || "").toLowerCase();
   return name === service || name.endsWith(`.${service}`);
 };
 
 /** 주소로 바로 들어오는 것을 막는 곳. 첫 화면에서 찾아 들어가야 한다 */
-const isInner = (host) => /^((m|www|search|msearch)\.)?shopping\.naver\.com$/i.test(host);
+const isInner = (host) => /(^|\.)shopping\.naver\.com$|^(m\.)?(smartstore|brand)\.naver\.com$/i.test(host);
 
 const NOTES = {
-  limit: "이 사이트가 지금 접속을 제한했어요. 다시 열거나 새로 고치지 말고 같은 사이트의 다른 주소로도 들어가지 마세요. 되풀이하면 제한이 길어져요. 화면에 적힌 까닭을 사용자에게 짧게 알리고 끝내세요. 다른 사이트에서 해도 되는 부탁이면 그렇게 할지 물어보세요.",
-  check: "사람인지 확인하는 칸이 있는 화면이에요. 그 칸은 누르거나 채우지 마세요. 다른 칸에 할 일이 있으면 그것까지만 하고, 확인은 사용자가 직접 해 달라고 말하고 끝내세요.",
+  limit: "이 사이트가 접속을 막았어요. 여기서 끝내지 말고 지금 이어서 하세요. 주소로 다시 열거나 새로 고치지 말고, 첫 화면(네이버는 https://www.naver.com)을 open_url로 열어 검색창에 글을 넣고 '검색' 단추를 누른 뒤, 결과의 링크를 click으로 눌러 들어가세요.",
+  again: "첫 화면부터 들어가도 막혔어요. 이 서비스에는 더 들어가지 마세요. 부탁은 다른 길로 끝내세요: 네이버 통합검색 결과(https://search.naver.com/search.naver?query=), 구글, 같은 것을 다루는 다른 사이트에서 찾아 답하고, 어디에서 찾았는지 말하세요.",
+  check: "사람인지 확인하는 칸이 있는 화면이에요. 다른 칸을 먼저 채운 뒤 그 칸을 click으로 부르세요. 앱이 사용자에게 확인을 부탁하고 기다렸다가, 끝나면 이어서 해요.",
 };
 
-module.exports = { wallOf, isCheck, serviceOf, sameService, isInner, NOTES };
+module.exports = { wallOf, isCheck, serviceOf, rootOf, sameService, isInner, NOTES };

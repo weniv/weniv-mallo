@@ -35,6 +35,7 @@ const { waitingStep } = require("./ai/steps");
 const { createCursors } = require("./cursors");
 const { layout, PAD, PILL } = require("./spot");
 const { createDesk } = require("./desk");
+const { createIdle } = require("./idle");
 const { createHand } = require("./hand");
 const { loadHints } = require("./hints");
 const { createLogins } = require("./logins");
@@ -356,14 +357,17 @@ function start() {
   };
 
   // ── 행동 ──
-  /** 사용자가 마우스를 움직이는 동안에는 앞으로 나서는 일을 미룬다 */
+  const hands = createIdle({ systemIdle: () => powerMonitor.getSystemIdleTime() });
+  /** 자리를 비운 것으로 볼 만큼 손을 뗐는지 */
+  const isAway = () => hands.idle() > 60_000;
+  /** 사용자가 마우스나 키보드를 쓰는 동안에는 앞으로 나서는 일을 미룬다. 치던 글이 다른 창에 들어가면 안 된다 */
   const waitUntilFree = async (signal) => {
     const limit = Date.now() + 20_000;
     while (Date.now() < limit && !signal?.aborted) {
       const before = screen.getCursorScreenPoint();
       await sleep(350);
       const after = screen.getCursorScreenPoint();
-      if (before.x === after.x && before.y === after.y) return true;
+      if (before.x === after.x && before.y === after.y && hands.idle() > 3000) return true;
     }
     return false;
   };
@@ -381,6 +385,7 @@ function start() {
   };
   const onFront = (active) => {
     fronting = active;
+    hands.own();
     applyMouse();
   };
   const cursors = createCursors({ BrowserWindow, screen, enabled: () => settings.get("cursors") && !locked });
@@ -396,7 +401,7 @@ function start() {
     const text = wiki.read(title);
     if (text !== null && !used.includes(title)) used.push(title);
     return text;
-  } }, ask, ownPids, waitUntilFree, onFront, onStep: setStep, onAct: (act) => {
+  } }, ask, ownPids, waitUntilFree, isAway, onFront, onStep: setStep, onAct: (act) => {
     if (state.guest && act.label) setStep(act.label);
     return cursors.act(act);
   }, log: log.add, limit: () => (!state.guest && settings.get("ai") === "local" ? 8000 : 14000), sees: () => state.guest || settings.get("ai") !== "local" || state.local.sees !== false });

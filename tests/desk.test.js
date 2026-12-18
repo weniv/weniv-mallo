@@ -127,7 +127,7 @@ test("뒤에서 안 되는 프로그램만 앞으로 가져온다. 사용자가 
   busy.hand.refuseBackground = true;
   await busy.desk.call("look", { window: 1 });
   const result = await busy.desk.call("click", { window: 1, element: 2, label: "닫기" });
-  assert.match(result.text, /사용자가 마우스를 쓰고 있어서/);
+  assert.match(result.text, /사용자가 마우스나 키보드를 쓰고 있어서/);
   assert.equal(busy.hand.acts().length, 1);
 });
 

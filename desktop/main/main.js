@@ -194,6 +194,8 @@ function start() {
     });
     state.family = family.list();
   };
+  // 설치된 위니브 앱의 판은 켤 때 한 번 읽는다 (새 판이면 설정에 업데이트 단추가 보인다)
+  setTimeout(() => family.readVersions().then(() => { state.family = family.list(); push(); }), 3000);
   const loadModels = async () => {
     if (!state.chatgpt.connected) return;
     try {

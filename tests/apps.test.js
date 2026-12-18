@@ -11,7 +11,7 @@ const { TOOLS, validate } = require("../desktop/main/tools");
 const INSTALLERS = require("../desktop/main/installers.json");
 
 const FILE = Buffer.from("설치 파일");
-const setup = (t, { have = true, answers = [], sha256 = crypto.createHash("sha256").update(FILE).digest("hex"), old = 0, code = 0, startTimeout } = {}) => {
+const setup = (t, { have = true, answers = [], sha256 = crypto.createHash("sha256").update(FILE).digest("hex"), old = 0, code = 0, startTimeout, version = "" } = {}) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "mallo-apps-"));
   const exe = path.join(home, "programs", "wenote-kodocs", "wedocs.exe");
   const place = () => {
@@ -34,6 +34,7 @@ const setup = (t, { have = true, answers = [], sha256 = crypto.createHash("sha25
       return answers.length ? answers.shift() : true;
     },
     startTimeout,
+    readVersions: async (files) => files.map(() => version),
     installers: { wedocs: { version: "1.0.0", url: "https://github.com/weniv/wenote-releases/releases/download/wedocs-v1/wedocs-setup.exe", size: FILE.length, sha256 } },
     spawn: (file, args, options) => {
       ran.push([path.basename(file), ...args]);
@@ -212,4 +213,38 @@ test("빈 자리를 남긴 문서를 알아본다", () => {
   for (const markdown of ["# 보고서\n\n[여기에 보고서 내용을 작성해주세요]", "## 결론\n(내용을 입력해 주세요)", "{여기에 이름}"]) assert.equal(isDraft("create_document", { markdown }), true, markdown);
   for (const markdown of ["# 보고서\n11월 3일부터 21일까지", "- [x] 확인", "[제주](https://jeju.go.kr) 여기에 있습니다", "회신해 주세요. (문의: 02-123-4567)"]) assert.equal(isDraft("create_document", { markdown }), false, markdown);
   assert.equal(isDraft("read_document", { markdown: "[여기에 적기]" }), false);
+});
+
+test("설치된 앱이 옛 판이면 켜기 전에 한 번 묻고, 안 바꿔도 이어서 한다", async (t) => {
+  const { older } = require("../desktop/main/apps");
+  assert.equal(older("1.7.3", "1.7.10"), true);
+  assert.equal(older("0.4.0.0", "0.4.1"), true);
+  assert.equal(older("1.7.3.0", "1.7.3"), false);
+  assert.equal(older("2.0.0", "1.9.9"), false);
+  const { apps, asked, ran } = setup(t, { version: "0.9.0", answers: [false] });
+  assert.match((await apps.tools.use_app({ app: "wedocs", tool: "read_document", args: { path: "a.hwpx" } })).text, /read_document/);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].kind, "update");
+  assert.deepEqual(asked[0].rows.slice(1, 3).map((row) => row.value), ["0.9.0", "1.0.0"]);
+  assert.ok(!ran.some((args) => /setup/.test(args[0])));
+  const item = apps.list().find((one) => one.name === "wedocs");
+  assert.equal(item.update, true);
+  await apps.tools.use_app({ app: "wedocs", tool: "read_document", args: { path: "b.hwpx" } });
+  assert.equal(asked.length, 1); // 한 번만 묻는다
+});
+
+test("새 판으로 바꾸겠다고 하면 설치하고 이어서 한다", async (t) => {
+  const { apps, asked, ran } = setup(t, { version: "0.9.0", answers: [true] });
+  assert.match((await apps.tools.use_app({ app: "wedocs", tool: "read_document", args: { path: "a.hwpx" } })).text, /read_document/);
+  assert.equal(asked[0].kind, "update");
+  assert.ok(ran.some((args) => /setup/.test(args[0])), JSON.stringify(ran));
+  assert.equal(apps.list().find((one) => one.name === "wedocs").update, false);
+});
+
+test("판을 읽지 못하거나 같은 판이면 묻지 않는다", async (t) => {
+  for (const version of ["", "1.0.0", "1.0.0.0"]) {
+    const { apps, asked } = setup(t, { version });
+    await apps.tools.use_app({ app: "wedocs", tool: "read_document", args: { path: "a.hwpx" } });
+    assert.equal(asked.length, 0, version);
+  }
 });

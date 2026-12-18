@@ -32,6 +32,25 @@ const APPS = {
   wezoom: { what: "화면 확대·그리기", folder: "wezoom", native: true, live: ["clear", "end"], saves: [], sees: ["snapshot"] },
 };
 const NAMES = Object.keys(APPS);
+
+/** "1.7.3"이 "1.7.10"보다 낮은지처럼 숫자 셋으로 견준다 */
+const older = (now, latest) => {
+  const parts = (value) => String(value).split(/[^0-9]+/).filter(Boolean).slice(0, 3).map(Number);
+  const [a, b] = [parts(now), parts(latest)];
+  for (let i = 0; i < 3; i += 1) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0);
+  return false;
+};
+
+/** 실행 파일의 판(파일 속성의 파일 버전)을 한 번에 읽는다. 못 읽으면 빈 값이다 */
+const readFileVersions = (files) => new Promise((resolve) => {
+  const script = `$f=@(${files.map((file) => `'${file.replace(/'/g, "''")}'`).join(",")});foreach($x in $f){try{[Diagnostics.FileVersionInfo]::GetVersionInfo($x).FileVersion}catch{''}}`;
+  let out = "";
+  const child = spawnProcess("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true });
+  const timer = setTimeout(() => child.kill(), 10_000);
+  child.stdout.on("data", (chunk) => { out += chunk; });
+  child.on("error", () => { clearTimeout(timer); resolve([]); });
+  child.on("close", () => { clearTimeout(timer); resolve(out.split(/\r?\n/).map((line) => line.trim()).slice(0, files.length)); });
+});
 const START_TIMEOUT = 20_000;
 const CALL_TIMEOUT = 15 * 60_000;
 
@@ -167,7 +186,7 @@ const connect = ({ file, args, env, spawn }) => {
  * @param {{ download: Function, programs: string, roaming: string, temp: string, places?: object, ask: Function, onStep?: Function, log?: Function, installers?: object, spawn?: Function }} options
  *   programs 앱이 설치되는 폴더, roaming 앱 설정이 있는 폴더, temp 받은 파일을 잠깐 두는 폴더, places 사용자의 문서·바탕 화면 폴더, home 새 파일을 두는 폴더
  */
-const createApps = ({ download, programs, roaming, temp, places = {}, home, ask, onStep = () => {}, onWork = () => {}, log = () => {}, installers = INSTALLERS, spawn = spawnProcess, startTimeout = START_TIMEOUT }) => {
+const createApps = ({ download, programs, roaming, temp, places = {}, home, ask, onStep = () => {}, onWork = () => {}, log = () => {}, installers = INSTALLERS, spawn = spawnProcess, readVersions = readFileVersions, startTimeout = START_TIMEOUT }) => {
   const open = new Map();
   /** 이번에 켠 동안 mallo가 새로 만든 파일. 덮어쓸 원래 내용이 없으니 저장할 때 묻지 않는다 */
   const made = new Map();
@@ -192,7 +211,17 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
   };
   const exeOf = (name) => path.join(programs, APPS[name].folder, `${name}.exe`);
   const installed = (name) => fs.existsSync(exeOf(name));
-  const list = () => NAMES.map((name) => ({ name, what: APPS[name].what, installed: installed(name), size: installers[name]?.size || 0 }));
+  /** 설치된 앱의 판. 켤 때 한 번 읽고, 설치하면 새로 적는다 */
+  const versions = new Map();
+  const readVersionsOnce = async () => {
+    const names = NAMES.filter((name) => installed(name) && !versions.has(name));
+    if (!names.length) return;
+    const found = await readVersions(names.map(exeOf)).catch(() => []);
+    names.forEach((name, index) => versions.set(name, found[index] || ""));
+  };
+  /** 설치된 판이 이 mallo가 아는 새 판보다 낮은지 */
+  const behind = (name) => installed(name) && !!versions.get(name) && !!installers[name] && older(versions.get(name), installers[name].version);
+  const list = () => NAMES.map((name) => ({ name, what: APPS[name].what, installed: installed(name), size: installers[name]?.size || 0, version: versions.get(name) || "", latest: installers[name]?.version || "", update: behind(name) }));
 
   const start = async (name, signal) => {
     const now = open.get(name);
@@ -253,6 +282,7 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
       });
       // 다른 AI 앱이 이 앱을 쓰고 있으면 파일이 잠겨 설치 프로그램이 2로 끝난다 (2026-12-17 확인). 옛 판이 남아 있어도 성공이 아니다
       if (code !== 0 || !installed(name)) throw new Error(`${name} 앱을 설치하지 못했어요 (${code}). 이 앱과, 이 앱을 연결해 둔 다른 AI 앱(Claude·ChatGPT 등)을 끄고 다시 해 주세요.`);
+      versions.set(name, item.version);
       log({ type: "install", app: name });
     } finally {
       fs.rmSync(file, { force: true });
@@ -272,9 +302,25 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
     await install(name, signal);
     return true;
   };
-  /** 앱을 켠다. 없거나 너무 옛 판이면 묻고 설치한다 */
+  const offered = new Set();
+  /** 새 판이 나왔으면 켜기 전에 한 번 묻는다. 안 바꿔도 지금 판으로 이어서 한다 */
+  const offerUpdate = async (name, signal) => {
+    await readVersionsOnce();
+    if (!behind(name) || offered.has(name)) return;
+    offered.add(name);
+    const item = installers[name];
+    const answer = await ask({
+      kind: "update",
+      reason: "새 판이 나왔어요. 바꾸면 고친 것과 새 기능을 쓸 수 있어요. 안 바꿔도 지금 판으로 이어서 해요.",
+      rows: [{ name: "앱", value: `${name} · ${APPS[name].what}` }, { name: "지금 판", value: versions.get(name) }, { name: "새 판", value: item.version }, { name: "크기", value: `약 ${Math.max(1, Math.round(item.size / 1048576))}MB` }, { name: "받는 곳", value: "github.com/weniv/wenote-releases" }],
+    });
+    if (signal?.aborted) throw stopped();
+    if (answer) await install(name, signal);
+  };
+  /** 앱을 켠다. 없거나 너무 옛 판이면 묻고 설치한다. 새 판이 있으면 바꿀지 묻는다 */
   const ready = async (name, signal) => {
     if (!installed(name) && !(await offer(name, signal, false))) return null;
+    if (!open.get(name)?.link.alive()) await offerUpdate(name, signal);
     onStep(`${name} 앱을 준비하고 있어요`);
     try {
       return await start(name, signal);
@@ -370,6 +416,8 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
     tools,
     list,
     install,
+    /** 설치된 앱의 판을 읽는다 (설정의 업데이트 단추에 쓴다) */
+    readVersions: readVersionsOnce,
     /** 켜 둔 앱의 도구 이름 (커서의 이름표에 쓴다) */
     titleOf: (app, tool) => {
       const found = open.get(app)?.tools?.find((item) => item.name === tool);
@@ -388,4 +436,4 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
   };
 };
 
-module.exports = { createApps, judgeApp, isHollow, isDraft, unfinishedOf, guideOf, APPS, NAMES };
+module.exports = { createApps, older, judgeApp, isHollow, isDraft, unfinishedOf, guideOf, APPS, NAMES };

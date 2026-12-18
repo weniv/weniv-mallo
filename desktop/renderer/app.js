@@ -221,12 +221,12 @@ const drawFamily = () => {
   if (list.dataset.key === key) return;
   list.dataset.key = key;
   list.replaceChildren(
-    ...state.family.map(({ name, what, installed, size }) => {
+    ...state.family.map(({ name, what, installed, size, version, latest, update }) => {
       const row = Object.assign(document.createElement("li"), { className: "row" });
       const label = document.createElement("span");
-      label.append(name, " ", Object.assign(document.createElement("span"), { className: "hint", textContent: what }));
-      const button = Object.assign(document.createElement("button"), { type: "button", className: "button small", disabled: installed || state.busy, textContent: installed ? "설치됨" : `설치 (${Math.max(1, Math.round(size / 1048576))}MB)` });
-      button.setAttribute("aria-label", installed ? `${name} 설치됨` : `${name} 설치하기`);
+      label.append(name, " ", Object.assign(document.createElement("span"), { className: "hint", textContent: update ? `${what} · ${version} → ${latest}` : what }));
+      const button = Object.assign(document.createElement("button"), { type: "button", className: "button small", disabled: (installed && !update) || state.busy, textContent: update ? "업데이트" : installed ? "설치됨" : `설치 (${Math.max(1, Math.round(size / 1048576))}MB)` });
+      button.setAttribute("aria-label", update ? `${name} ${latest}로 업데이트하기` : installed ? `${name} 설치됨` : `${name} 설치하기`);
       button.addEventListener("click", () => call("family-install", name));
       row.append(label, button);
       return row;

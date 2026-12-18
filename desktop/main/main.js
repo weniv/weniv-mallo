@@ -1309,7 +1309,7 @@ function start() {
   refreshApps();
   applyHotkey();
   createPanel();
-  tray = new Tray(nativeImage.createFromPath(path.join(ROOT, "desktop/build/icon.png")).resize({ width: 16, height: 16 }));
+  tray = new Tray(nativeImage.createFromPath(path.join(ROOT, "desktop/build/icon.png")).resize({ width: 16, height: 16, quality: "best" }));
   tray.setToolTip("weniv mallo");
   tray.on("click", () => showPanel());
   setTrayMenu();

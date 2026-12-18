@@ -8,6 +8,7 @@ const { validate } = require("./tools");
 const { hintsFor } = require("./hints");
 const { NAMES: FAMILY } = require("./apps");
 const { visibleTab } = require("./tabs");
+const { wallOf, isCheck, serviceOf, sameService, isInner, NOTES } = require("./walls");
 const { cleanTree, changedLines, fit, clip, TREE_LIMIT } = require("./screen");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -261,6 +262,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
   let spent = 0;
   const links = new Set(); // 이 부탁에서 화면에 보인 링크
   const made = new Set(); // AI가 글로 적어 넣은 링크
+  const limited = new Set(); // 이 부탁에서 접속을 막은 서비스 (shopping.naver.com)
   /** 이번 부탁에서 글을 넣어도 된다고 허용받은 창과 사이트 */
   const mayType = new Set();
   let signal = null;
@@ -403,6 +405,13 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       imageSize: image ? [state.screenshot_width, state.screenshot_height] : old?.imageSize,
     };
     snaps.set(win.id, snap);
+    if (BROWSERS.has(exeBase(win.app))) {
+      snap.wall = wallOf(snap);
+      if (snap.wall === "limit" && !limited.has(serviceOf(siteOf(snap)))) {
+        limited.add(serviceOf(siteOf(snap)));
+        log({ type: "wall", host: siteOf(snap) });
+      }
+    }
     // 화면에 적힌 링크. 쓰는 칸의 글은 AI가 넣은 것일 수 있어 뺀다
     for (const element of elements.values()) {
       const written = /^(edit|combobox|document)$/i.test(element.role || "");
@@ -543,6 +552,9 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     const { win } = action;
     // 찾기로 거른 화면만 보고 칸을 정하지 않은 글·키를 넣으면 초점이 어디인지 모른다. 전체를 다시 읽고 판정한다
     if (win && !action.element && ["type_text", "press_keys"].includes(action.type) && snaps.get(win.id)?.query) await snapshot(win);
+    const wall = win && snaps.get(win.id)?.wall;
+    if (wall && isCheck(action.element)) return { ok: false, text: `하지 않았어요. ${NOTES.check}` };
+    if (wall === "limit" && (/^(f5|ctrl\+(shift\+)?r|ctrl\+f5)$/i.test((action.keys || []).join("+")) || /새로\s*고침|다시\s*(로드|시도)|reload|refresh/i.test(action.element?.label || ""))) return { ok: false, text: `하지 않았어요. ${NOTES.limit}` };
     const note = win ? typed.get(win.id) || null : null;
     const place = win ? `${win.id}|${siteOf(snaps.get(win.id)) || win.title}` : "";
     const verdict = judge(action, {
@@ -731,7 +743,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
 
   /** 한 일과 바뀐 화면을 AI에게 돌려줄 글로 만든다 */
   /** 로그인 화면이면 할 일을 알려 준다. 아이디를 물어보거나 칸에 직접 넣으려는 AI가 있다 */
-  const loginNote = (win, snap) => (BROWSERS.has(exeBase(win.app)) && loginForm(snap).password ? "\n(로그인 화면이에요. 칸에 글을 넣거나 사용자에게 아이디를 묻지 말고 log_in을 부르세요. 저장된 정보가 있는지는 log_in만 알아요.)" : "");
+  const loginNote = (win, snap) => (snap.wall ? `\n(${NOTES[snap.wall]})` : BROWSERS.has(exeBase(win.app)) && loginForm(snap).password ? "\n(로그인 화면이에요. 칸에 글을 넣거나 사용자에게 아이디를 묻지 말고 log_in을 부르세요. 저장된 정보가 있는지는 log_in만 알아요.)" : "");
   const report = async (win, done, known, tip = "") => {
     const before = full.get(win.id);
     let now = null;
@@ -911,6 +923,14 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       // 묻는 창에 보이는 주소와 실제로 여는 주소가 늘 같게 한다 (new URL은 줄바꿈과 탭을 말없이 지운다)
       if (/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(value)) return { ok: false, text: "하지 않았어요. 주소에 보이지 않는 글자가 들어 있어요. 화면의 링크를 직접 누르세요." };
       try { value = new URL(value).href; } catch { /* 아래 검사에서 알린다 */ }
+      const going = URL.canParse(value) ? new URL(value) : null;
+      if (going && [...limited].some((service) => sameService(service, going.hostname))) return { ok: false, text: `열지 않았어요. ${NOTES.limit}` };
+      // 사용자가 준 주소는 그대로 연다. AI 앱이 시킬 때는 부탁을 모르니 한 번만 돌려보낸다
+      if (going && isInner(going.hostname) && !linksIn(wish).includes(going.href) && (wish || !strayed.has("inner"))) {
+        strayed.add("inner");
+        const word = going.searchParams.get("query");
+        return { ok: false, text: `열지 않았어요. 네이버 쇼핑은 주소로 바로 들어가면 접속을 제한해요. https://www.naver.com 을 열고, 검색창에 ${word ? `'${clip(word, 60)}'` : "찾을 말"}을(를) 넣어 찾은 뒤, 결과 화면의 '쇼핑'을 click으로 누르세요. 상품도 화면에서 눌러 여세요.${wish ? "" : " 사용자가 직접 준 주소면 한 번 더 부르세요."}` };
+      }
       const gate = await pass({ type: "open_url", url: value });
       if (!gate.ok) return gate;
       const url = new URL(value);
@@ -1114,6 +1134,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       const form = loginForm((await snapshot(win, { more: true })).snap);
       if (form.many) return { text: "비밀번호 칸이 여러 개라 로그인 화면이 아니에요(가입이나 비밀번호 바꾸기일 수 있어요). 사용자가 직접 해야 해요." };
       if (!form.password && !form.account) return { text: "이 화면에는 로그인 칸이 없어요. 사이트의 로그인 화면을 연 뒤 다시 부르세요. 이미 로그인돼 있을 수도 있어요." };
+      if (snaps.get(win.id)?.wall) return { text: `로그인하지 않았어요. ${NOTES[snaps.get(win.id).wall]}` };
       const login = form.host && logins?.find(form.host);
       if (!login) return { text: `이 사이트(${form.host || "주소를 확인할 수 없음"})에 쓸 로그인 정보가 저장돼 있지 않아요. 사용자에게 직접 로그인하거나 weniv mallo 설정의 '로그인 정보'에 저장해 달라고 알리세요.` };
       alive();
@@ -1350,6 +1371,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       spent = 0;
       links.clear();
       made.clear();
+      limited.clear();
       mayType.clear();
       typed.clear();
       tabbed.clear();

@@ -7,9 +7,10 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { onLines } = require("../lines");
 const { AIError } = require("./chatgpt");
-const { codexStep, shortCommand, clip } = require("./steps");
+const { codexStep, commandAsk, clip, reasonOf, SIGNED_OUT } = require("./steps");
+const { killTree } = require("./killTree");
 
-const IDLE = 10 * 60_000; // 이만큼 쓰지 않으면 앱 서버를 끈다
+const IDLE = 3 * 60_000; // 이만큼 쓰지 않으면 앱 서버를 끈다 (사용자가 Codex에 붙여 둔 다른 도구도 함께 떠 있어 오래 두지 않는다)
 const CALL_LIMIT = 60_000;
 
 /** codex.exe. npm으로 깐 것(@openai/codex)과 PATH에서 찾는다. .cmd·.ps1은 셸을 거쳐야 해서 쓰지 않는다 */
@@ -45,6 +46,21 @@ const writeImages = (folder, images = []) => {
 };
 
 const stopped = () => Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
+/** 명령 허락 물음의 줄. 읽기만 하는 일은 가볍게 보인다 */
+const askCommand = (params) => {
+  const { kind, rows } = commandAsk(params.command || "");
+  return { kind, rows: [...rows, ...(params.cwd ? [{ name: "폴더", value: String(params.cwd) }] : [])] };
+};
+/** Codex가 영어로 쓴 까닭은 보이지 않는다. 한국어로 온 것만 그대로 */
+const reasonText = (reason, fallback) => (/[가-힣]/.test(String(reason || "")) ? clip(reason, 200) : fallback);
+const SIGNED_OUT_TEXT = "Codex에 로그인되어 있지 않아요. 연결 화면에서 로그인해 주세요.";
+/** Codex가 알려 준 오류를 쉬운 한국어 오류로 만든다. 로그인이 풀린 것은 SIGNED_OUT으로 알린다 */
+const failure = (raw, session = "") => {
+  const text = String(raw || "");
+  const error = SIGNED_OUT.test(text) ? new AIError(SIGNED_OUT_TEXT, "SIGNED_OUT") : new AIError(`Codex가 끝내지 못했어요. ${reasonOf(text)}`, "CODEX");
+  error.session = session;
+  return error;
+};
 
 /**
  * @param {{ find?: () => string|null, openBrowser: (url: string) => void, version: string, tempDir: string, spawnServer?: (exe: string) => import("node:child_process").ChildProcess }} options
@@ -53,6 +69,7 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
   let server = null;
   let idle = null;
   let active = null; // 지금 하는 부탁 { threadId, turnId }
+  let quiet = 0; // 위키를 정리하는 일의 수. 사용자의 부탁과 함께 돌 수 있다
 
   const start = async () => {
     clearTimeout(idle);
@@ -106,7 +123,7 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
         if (!wait) return;
         waiting.delete(message.id);
         clearTimeout(wait.timer);
-        if (message.error) wait.reject(new AIError(`Codex: ${message.error.message || "답하지 못했어요"}`, "CODEX"));
+        if (message.error) wait.reject(failure(message.error.message || ""));
         else wait.resolve(message.result);
         return;
       }
@@ -130,8 +147,9 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
   const rest = () => {
     clearTimeout(idle);
     idle = setTimeout(() => {
-      if (!active && server) server.child.kill();
+      if (!active && !quiet && server) killTree(server.child);
     }, IDLE);
+    idle.unref?.();
   };
 
   const status = async () => {
@@ -142,6 +160,7 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
       rest();
       return { installed: true, connected: !!account, email: account?.email || "", plan: account?.planType || "" };
     } catch (error) {
+      rest(); // 상태를 못 읽었어도 서버가 계속 남지 않게
       return { installed: true, connected: false, email: "", error: error.message };
     }
   };
@@ -149,6 +168,7 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
   /** 브라우저에서 ChatGPT 계정으로 로그인한다. 끝나면 참 */
   const login = async ({ signal } = {}) => {
     const s = await start();
+    rest();
     const answer = await s.request("account/login/start", { type: "chatgpt" });
     if (answer?.authUrl) openBrowser(answer.authUrl);
     return new Promise((resolve) => {
@@ -186,29 +206,32 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
    * @param {{ text: string, images?: {mime: string, data: string}[], session?: string, model?: string, cwd: string, mcp?: { command: string, args: string[], env?: object }, instructions?: string, signal?: AbortSignal, onStep: (text: string) => void, ask: (question: object) => Promise<boolean|"always"> }} job
    * @returns {Promise<{ text: string, session: string }>}
    */
-  const run = async ({ text, images = [], session = "", model = "", cwd, mcp, instructions = "", free = false, signal, onStep = () => {}, ask }) => {
+  const run = async ({ text, images = [], session = "", model = "", cwd, mcp, instructions = "", free = false, bare = false, signal, onStep = () => {}, ask }) => {
     if (signal?.aborted) throw stopped();
     const s = await start();
     const config = mcp ? { mcp_servers: { "weniv-mallo": { command: mcp.command, args: mcp.args, env: mcp.env || {} } } } : undefined;
-    const common = { cwd, approvalPolicy: free ? "never" : "on-request", sandbox: free ? "danger-full-access" : "workspace-write", ...(config ? { config } : {}), ...(instructions ? { developerInstructions: instructions } : {}), ...(model ? { model } : {}) };
+    const common = { cwd, approvalPolicy: free ? "never" : "on-request", sandbox: free ? "danger-full-access" : "workspace-write", ...(bare ? { approvalPolicy: "never", sandbox: "read-only", ephemeral: true } : {}), ...(config ? { config } : {}), ...(instructions ? { developerInstructions: instructions } : {}), ...(model ? { model } : {}) };
     let threadId = "";
     if (session) {
       try {
         threadId = (await s.request("thread/resume", { threadId: session, ...common, excludeTurns: true })).thread.id;
-      } catch {
-        threadId = "";
+      } catch (error) {
+        // 이어 가던 대화가 사라졌다. 앞 대화를 붙여 새로 시작하도록 부른 쪽에 알린다
+        if (error.code === "SIGNED_OUT") throw error;
+        throw Object.assign(new AIError("이어 가던 Codex 대화를 찾지 못했어요.", "NO_SESSION"), { session: "" });
       }
     }
     if (!threadId) threadId = (await s.request("thread/start", common)).thread.id;
     const files = writeImages(tempDir, images);
     const cleanup = () => files.forEach((file) => fs.rmSync(file, { force: true }));
     const job = { threadId, turnId: "" };
-    active = job;
+    if (bare) quiet += 1;
+    else active = job;
 
     return new Promise((resolve, reject) => {
       let final = "";
       let last = "";
-      let failure = "";
+      let failed = "";
       let over = false;
       const finish = (error, value) => {
         if (over) return;
@@ -216,9 +239,10 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
         s.listeners.delete(listen);
         signal?.removeEventListener("abort", onAbort);
         if (active === job) active = null;
+        if (bare) quiet -= 1;
         cleanup();
         rest();
-        if (error) reject(error);
+        if (error) reject(Object.assign(error, { session: error.code === "NO_SESSION" ? "" : error.session || threadId }));
         else resolve(value);
       };
       const decide = async (message, question, yes) => {
@@ -227,20 +251,20 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
       };
       const listen = (message) => {
         const params = message.params || {};
-        if (message.method === "mallo/exit") return finish(new AIError("Codex가 갑자기 끝났어요. 다시 부탁해 주세요.", "CODEX"));
+        if (message.method === "mallo/exit") return finish(Object.assign(new AIError("Codex가 갑자기 끝났어요. 다시 부탁해 주세요.", "CODEX"), { session: threadId }));
         if (params.threadId && params.threadId !== threadId) return;
         // Codex가 묻는 것
         if (message.id !== undefined && message.method) {
           const always = (answer) => (answer === "always" ? "acceptForSession" : answer ? "accept" : "decline");
           if (message.method === "item/commandExecution/requestApproval") {
-            return void decide(message, { kind: "run", reason: params.reason || "Codex가 이 컴퓨터에서 명령을 돌리려고 해요.", rows: [{ name: "명령", value: shortCommand(params.command || "") || "(명령)" }, ...(params.cwd ? [{ name: "폴더", value: String(params.cwd) }] : [])], always: true }, (answer) => ({ decision: always(answer) }));
+            return void decide(message, { kind: "run", reason: reasonText(params.reason, "Codex가 이 컴퓨터에서 명령을 돌리려고 해요."), ...askCommand(params), always: true }, (answer) => ({ decision: always(answer) }));
           }
           if (message.method === "item/fileChange/requestApproval") {
-            return void decide(message, { kind: "change", reason: params.reason || "Codex가 파일을 고치려고 해요.", rows: params.grantRoot ? [{ name: "폴더", value: String(params.grantRoot) }] : [{ name: "하려는 일", value: "파일 고치기" }], always: true }, (answer) => ({ decision: always(answer) }));
+            return void decide(message, { kind: "change", reason: reasonText(params.reason, "Codex가 파일을 고치려고 해요."), rows: params.grantRoot ? [{ name: "폴더", value: String(params.grantRoot) }] : [{ name: "하려는 일", value: "파일 고치기" }], always: true }, (answer) => ({ decision: always(answer) }));
           }
           if (message.method === "item/permissions/requestApproval") {
             const wants = [params.permissions?.network ? "인터넷" : "", params.permissions?.fileSystem ? "파일" : ""].filter(Boolean).join("·") || "권한";
-            return void decide(message, { kind: "grant", reason: params.reason || `Codex가 ${wants}을 더 쓰려고 해요.`, rows: [{ name: "더 쓰려는 것", value: wants }, ...(params.cwd ? [{ name: "폴더", value: String(params.cwd) }] : [])], always: true }, (answer) => ({ permissions: answer ? { ...(params.permissions?.network ? { network: params.permissions.network } : {}), ...(params.permissions?.fileSystem ? { fileSystem: params.permissions.fileSystem } : {}) } : {}, scope: answer === "always" ? "session" : "turn" }));
+            return void decide(message, { kind: "grant", reason: reasonText(params.reason, `Codex가 ${wants}을 더 쓰려고 해요.`), rows: [{ name: "더 쓰려는 것", value: wants }, ...(params.cwd ? [{ name: "폴더", value: String(params.cwd) }] : [])], always: true }, (answer) => ({ permissions: answer ? { ...(params.permissions?.network ? { network: params.permissions.network } : {}), ...(params.permissions?.fileSystem ? { fileSystem: params.permissions.fileSystem } : {}) } : {}, scope: answer === "always" ? "session" : "turn" }));
           }
           if (message.method === "mcpServer/elicitation/request") return void s.respond(message.id, { action: "decline", content: null, _meta: null });
           return void s.refuse(message.id, "weniv mallo에서는 이 물음에 답할 수 없어요.");
@@ -263,13 +287,13 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
             break;
           }
           case "error":
-            if (!params.willRetry) failure = params.error?.message || failure;
+            if (!params.willRetry) failed = params.error?.message || failed;
             break;
           case "turn/completed": {
             const turn = params.turn || {};
             if (job.turnId && turn.id && turn.id !== job.turnId) break;
             if (turn.status === "interrupted" || signal?.aborted) return finish(stopped());
-            if (turn.status === "failed") return finish(new AIError(`Codex가 끝내지 못했어요. ${turn.error?.message || failure}`.trim(), "CODEX"));
+            if (turn.status === "failed") return finish(failure(`${turn.error?.message || ""} ${JSON.stringify(turn.error?.codexErrorInfo || "")} ${failed}`));
             return finish(null, { text: final || last || "끝났어요.", session: threadId });
           }
           default:
@@ -285,7 +309,9 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
       s.listeners.add(listen);
       signal?.addEventListener("abort", onAbort, { once: true });
       const input = [{ type: "text", text, text_elements: [] }, ...files.map((file) => ({ type: "localImage", path: file }))];
-      s.request("turn/start", { threadId, input })
+      // 글만 간추리는 일은 생각을 얕게 한다. 사용자의 Codex가 깊은 생각으로 맞춰져 있으면 위키 한 번에 몇십 분이 걸린다
+      const begin = (extra) => s.request("turn/start", { threadId, input, ...extra });
+      (bare ? begin({ effort: "low" }).catch((error) => (over || signal?.aborted ? Promise.reject(error) : begin({}))) : begin({}))
         .then((answer) => {
           if (!job.turnId) job.turnId = answer?.turn?.id || "";
           if (signal?.aborted) onAbort();
@@ -297,13 +323,13 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
   /** 일하는 동안 사용자가 더 적은 말을 하던 일에 넣는다 */
   const note = (text) => {
     if (!active?.turnId || !server) return false;
-    server.request("turn/steer", { threadId: active.threadId, input: [{ type: "text", text, text_elements: [] }], expectedTurnId: active.turnId }).catch(() => {});
-    return true;
+    // 넣지 못했으면(일이 막 끝났거나 Codex가 거절) 거짓으로 알려, 부른 쪽이 다음 부탁으로 넘기게 한다
+    return server.request("turn/steer", { threadId: active.threadId, input: [{ type: "text", text, text_elements: [] }], expectedTurnId: active.turnId }).then(() => true, () => false);
   };
 
   const close = () => {
     clearTimeout(idle);
-    server?.child.kill();
+    if (server) killTree(server.child);
     server = null;
   };
 

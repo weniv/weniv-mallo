@@ -167,14 +167,34 @@ test("컴퓨터가 꺼져 있으면 맡아 두었다가 켜지면 한 번만 하
   const taken = await device.say({ t: "req", rid: "b", text: "이건 거둘게", later: true }, { keep: true });
   assert.deepEqual(await device.link.call("POST", "drop", { id: taken.id }), { dropped: true });
   await sleep(1200);
-  // 서버를 껐다 켜도 남아 있다
-  relay.close();
-  const again = await serve(t, { dataDir: relay.dataDir });
-  const back = host(t, again.origin, { saved: pc.saved() });
+  // 맡은 부탁은 잠긴 채로도 파일에 적지 않는다
+  const room = [...relay.rooms.values()][0];
+  assert.equal(room.kept.length, 1);
+  const files = fs.readdirSync(path.join(relay.dataDir, "rooms")).map((name) => fs.readFileSync(path.join(relay.dataDir, "rooms", name), "utf8"));
+  assert.deepEqual(files.map((file) => Object.keys(JSON.parse(file)).sort()), [["met", "peers", "token", "used"]]);
+  assert.ok(!files.join().includes(room.kept[0].d.slice(0, 24)));
+  const back = host(t, relay.origin, { saved: pc.saved() });
   await back.phone.turn(true);
   await until(() => back.done.length, "맡긴 부탁");
   assert.deepEqual(back.done, [["run", "켜지면 해 줘"]]);
-  await until(() => [...again.rooms.values()][0].kept.length === 0, "지우기");
+  await until(() => room.kept.length === 0, "지우기");
+});
+
+test("서버를 다시 켜도 연결은 남고, 옛 판이 적어 둔 봉투는 파일에서 지운다", async (t) => {
+  const relay = await serve(t);
+  const pc = host(t, relay.origin);
+  await pairUp(t, relay.origin, pc);
+  pc.phone.close();
+  relay.close();
+  const [file] = fs.readdirSync(path.join(relay.dataDir, "rooms")).map((name) => path.join(relay.dataDir, "rooms", name));
+  const old = JSON.parse(fs.readFileSync(file, "utf8"));
+  fs.writeFileSync(file, JSON.stringify({ ...old, kept: [{ id: "x", from: old.peers[0][0], d: "잠긴 봉투", at: Date.now() }] }));
+  const again = await serve(t, { dataDir: relay.dataDir });
+  await until(() => !fs.readFileSync(file, "utf8").includes("잠긴 봉투"), "옛 봉투 지우기");
+  const back = host(t, again.origin, { saved: pc.saved() });
+  await back.phone.turn(true);
+  await until(() => [...again.rooms.values()][0].streams.get("host")?.size, "다시 잇기");
+  assert.equal([...again.rooms.values()][0].peers.size, 1);
 });
 
 test("되풀이한 봉투와 붙들고 있다가 늦게 준 부탁은 하지 않는다", async (t) => {
@@ -349,7 +369,7 @@ test("봉투를 고치거나 다른 곳에 넣으면 열리지 않는다", async
 });
 
 test("서버는 모르는 사람·남의 일·너무 큰 것·너무 잦은 것을 받지 않는다", async (t) => {
-  const relay = await serve(t, { limits: { body: 2000, kept: 2, newRoomsPerHour: 2 } });
+  const relay = await serve(t, { limits: { body: 2000, kept: 2, newRooms: { rate: 2 / 3600, burst: 2 } } });
   const call = (method, where, { room, peer, token, body, ip = "1.1.1.1" }) =>
     fetch(`${relay.origin}/v1/${where}`, { method, headers: { authorization: `Bearer ${token}`, "x-mallo-room": room, "x-mallo-peer": peer, "x-forwarded-for": ip }, body: body && JSON.stringify(body) });
   const { hash } = require("../phone/public/seal.js");

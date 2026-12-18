@@ -23,6 +23,8 @@ weniv mallo의 [휴대폰에서 쓰기](../README.md#휴대폰에서-쓰기)에 
 
 ## 알아 둘 점
 
+- 서버의 파일에는 방의 지문, 출입증의 지문, 기기의 지문(여섯 개까지), 마지막으로 쓴 때만 있습니다. 대화는 잠긴 채로도 파일에 적지 않습니다. 컴퓨터가 꺼져 있을 때 맡긴 부탁은 잠긴 채 메모리에만 두고, 컴퓨터가 받으면 바로, 받지 않아도 12시간 뒤 지웁니다. 서버를 다시 켜면 사라지고, 휴대폰 화면을 열면 다시 맡깁니다.
+- 쓰지 않는 방은 지웁니다: 한 번도 잇지 않은 방은 1시간, 이은 휴대폰이 없는 방은 하루, 나머지는 90일. 앱에서 '휴대폰에서 쓰기'를 끄면 바로 지웁니다.
 - 서버 프로그램은 접속 기록을 적지 않습니다. 다만 앞에 있는 웹 서버(Traefik)가 접속 주소(IP), 때, 부른 주소를 적습니다. 방 번호와 출입증은 머리말로 보내므로 그 기록에 남지 않습니다.
 - 휴대폰에는 기기 열쇠, 컴퓨터 이름, 아직 전하지 못한 부탁만 둡니다. 대화는 두지 않습니다.
 - iPhone의 홈 화면 앱은 브라우저와 저장하는 곳이 달라서, '홈 화면에 추가'를 안내하는 동안에만 주소의 `#` 뒤에 기기 열쇠를 넣어 건넵니다. 그때의 주소를 남에게 보내면 안 됩니다.
@@ -32,7 +34,7 @@ weniv mallo의 [휴대폰에서 쓰기](../README.md#휴대폰에서-쓰기)에 
 
 ```bash
 docker build -t mallo-phone phone
-docker run -d --restart unless-stopped -p 8080:8080 -v mallo-phone:/data mallo-phone
+docker run -d --restart unless-stopped --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m --pids-limit 64 -p 127.0.0.1:8080:8080 -v mallo-phone:/data mallo-phone
 ```
 
 앞에 HTTPS를 붙이고, [`desktop/main/net.js`](../desktop/main/net.js)의 `phone` 주소를 바꿔 앱을 직접 만듭니다. 휴대폰 브라우저는 HTTPS가 아니면 암호화와 마이크를 쓰지 못합니다. 서버는 `X-Forwarded-For`의 맨 뒤 주소를 접속 주소로 보므로, 앞단이 그 값을 적어야 합니다.

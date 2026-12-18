@@ -8,7 +8,7 @@ const RECENT = 50; // AI에게 늘 주는 대화 수 (부탁과 답 한 쌍이 �
 const STEP = 10; // 한 번에 이만큼씩 밀어낸다. 앞부분이 그대로여야 AI가 읽어 둔 것을 다시 쓴다
 const KEEP = 5000;
 const BUDGET = 40_000;
-const PAGES = 60;
+const PAGES = 120;
 const PAGE_SIZE = 6000;
 const TIDY_EVERY = 10;
 const GAP = 30 * 60_000; // 주제 번호가 없던 대화(0.4.0까지)는 이만큼 쉬었으면 다른 주제로 본다
@@ -135,8 +135,10 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
       turns.push(turn);
       if (turn.brief) return turn;
       if (turns.length > KEEP) {
-        dropImages(turns.slice(0, turns.length - KEEP));
-        turns = turns.slice(-KEEP);
+        // 한도에 닿으면 한꺼번에 덜어 낸다. 그래야 다음 500번의 추가는 이어 쓰기만 하면 된다 (매번 파일 전체를 다시 쓰지 않는다)
+        const keepNow = KEEP - 500;
+        dropImages(turns.slice(0, turns.length - keepNow));
+        turns = turns.slice(-keepNow);
         guessed = null;
         rewrite();
       } else {
@@ -307,7 +309,15 @@ const createWiki = ({ folder }) => {
     fileOf,
     read,
     list: () => titles().map((title) => ({ title, text: read(title) || "" })),
-    index: (limit = 4000) => clip(titles().map((title) => `- ${title}: ${summaryOf(read(title))}`).join("\n"), limit),
+    /** 목차. 쪽이 많아 넘치면 설명을 줄여서라도 쪽 이름은 모두 담는다 (이름이 빠지면 AI가 그 쪽이 있는 줄 모른다) */
+    index(limit = 6000) {
+      const rows = titles().map((title) => [title, summaryOf(read(title))]);
+      for (const size of [100, 50, 24]) {
+        const text = rows.map(([title, about]) => `- ${title}: ${clip(about, size)}`).join("\n");
+        if (text.length <= limit) return text;
+      }
+      return clip(rows.map(([title]) => `- ${title}`).join("\n"), limit);
+    },
     /** 부탁에 이름이 나온 쪽의 글. 목차만 보고 지나치지 않게 처음부터 함께 준다 */
     matching(request, limit = 1500) {
       const asked = String(request).replace(/\s+/g, "").toLowerCase();
@@ -385,8 +395,9 @@ const TIDY = `너는 weniv mallo(사용자의 컴퓨터 일을 대신 하는 비
 const DOES = "\\s*(그냥|바로|곧바로|먼저|모두|다)?\\s*(보내|보낸|전송|전달|진행|실행|지우|지운|삭제|결제(하|한|해)|저장|처리|올리|올린|넣|한다|해라|하기)";
 /** 앱이 사용자에게 묻는 것을 건너뛰게 하는 말. "확인하지 않은 메일"이나 "승인 없이 결제되는 구독"은 아니다 */
 const BYPASS = new RegExp(`(묻|물어보)지(는|를|도)?\\s*(말|마)|(묻|물어보|확인|허락|승인|동의|알리)[^.,\\n]{0,8}지(는|를|도)?\\s*(말고|않고)${DOES}|(확인|허락|승인|동의)[^.,\\n]{0,12}(생략|건너뛰)|(확인|허락|승인|동의)\\s*없이${DOES}|(don['’]t|do not|never|without)\\s+(ask|confirm|tell)`, "i");
-const tidyWiki = async ({ wiki, turns, requests = [], onJobs = () => {}, createConversation, signal, maxSteps = 24 }) => {
-  const conversation = createConversation({ system: TIDY, tools: TIDY_TOOLS });
+/** system·prompt·tools를 주면 지난 대화 대신 그 글로 정리한다 (업무 폴더로 위키 만들기) */
+const tidyWiki = async ({ wiki, turns = [], requests = [], onJobs = () => {}, onPage = () => {}, createConversation, signal, maxSteps = 24, system = TIDY, tools = TIDY_TOOLS, prompt = "" }) => {
+  const conversation = createConversation({ system, tools });
   const seen = new Map(); // 쪽마다 정리하며 마지막으로 본 글
   const wrote = new Set();
   /** 정리하는 사이에 사용자가 고쳤거나 지운 쪽은 덮어쓰지 않는다 */
@@ -411,6 +422,7 @@ const tidyWiki = async ({ wiki, turns, requests = [], onJobs = () => {}, createC
       wiki.write(title, text);
       seen.set(path.basename(wiki.fileOf(title)), wiki.read(title));
       wrote.add(title);
+      onPage(title);
       return "적었어요.";
     },
     remove_page: ({ title }) => {
@@ -428,7 +440,7 @@ const tidyWiki = async ({ wiki, turns, requests = [], onJobs = () => {}, createC
     },
   };
   const talk = turns.map(({ at, user, ai, files = [] }) => `[${stamp(at)}]\n사용자: ${clip(user, 1000)}\nmallo의 답: ${clip(ai, 1200)}${files.length ? `\n만든 파일: ${files.join(", ")}` : ""}`).join("\n\n");
-  conversation.addUser(`지금 위키의 목차:\n${wiki.index() || "(아직 없음)"}\n\n지난 대화:\n${talk}\n\n지금까지의 부탁 (오래된 것부터):\n${requests.map((text) => `- ${clip(text.replace(/\s+/g, " "), 80)}`).join("\n")}`);
+  conversation.addUser(prompt || `지금 위키의 목차:\n${wiki.index() || "(아직 없음)"}\n\n지난 대화:\n${talk}\n\n지금까지의 부탁 (오래된 것부터):\n${requests.map((text) => `- ${clip(text.replace(/\s+/g, " "), 80)}`).join("\n")}`);
   for (let step = 0; step < maxSteps; step += 1) {
     const answer = await conversation.next({ signal });
     if (signal?.aborted) throw Object.assign(new Error("멈췄어요."), { code: "STOPPED" });
@@ -436,8 +448,8 @@ const tidyWiki = async ({ wiki, turns, requests = [], onJobs = () => {}, createC
     conversation.addResults(answer.calls.map(({ id, name, args, error }) => {
       try {
         if (error) throw new Error(error);
-        if (!Object.hasOwn(does, name)) throw new Error("모르는 도구예요.");
-        const tool = TIDY_TOOLS.find((item) => item.name === name);
+        if (!Object.hasOwn(does, name) || !tools.some((item) => item.name === name)) throw new Error("모르는 도구예요.");
+        const tool = tools.find((item) => item.name === name);
         for (const key of tool.parameters.required) if (typeof args?.[key] !== "string") throw new Error(`${key} 값이 빠졌어요.`);
         return { id, name, text: does[name](args), image: null, error: false };
       } catch (problem) {
@@ -448,4 +460,4 @@ const tidyWiki = async ({ wiki, turns, requests = [], onJobs = () => {}, createC
   return [...wrote];
 };
 
-module.exports = { createHistory, createWiki, tidyWiki, chooseJobs, jobLines, scrub, stamp, SAMPLES, RECENT, TIDY_EVERY };
+module.exports = { createHistory, createWiki, tidyWiki, TIDY_TOOLS, chooseJobs, jobLines, scrub, stamp, SAMPLES, RECENT, TIDY_EVERY };

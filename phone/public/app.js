@@ -202,6 +202,15 @@ const receive = async (here, data) => {
     here.own.pending = left;
     remember();
   }
+  // 꺼져 있을 때 맡긴 부탁이 아직 안 갔으면(서버가 다시 켜지면 사라진다) 다시 맡긴다. 같은 부탁은 컴퓨터가 한 번만 한다
+  if (body.hello === here.hello && here.checked !== here.hello) {
+    here.checked = here.hello; // 컴퓨터와 새로 이어질 때마다 한 번
+    for (const item of left) {
+      if (!item.later) continue;
+      if (Date.now() - item.at < 12 * 3600_000) deliver(item);
+      else item.failed = "컴퓨터에 전하지 못했어요.";
+    }
+  }
   if (here.hearing?.sent && !body.voice) {
     // 알아듣지 못했거나, 옛 판 컴퓨터가 바로 시작했다. 적어 두던 글만 남긴다
     here.hearing.text = "";

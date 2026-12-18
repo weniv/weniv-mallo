@@ -46,7 +46,7 @@ test("한 일 줄: Claude Code의 도구를 쉬운 말로, weniv mallo 자신의
   assert.equal(claudeStep("Edit", { file_path: "C:/x/b.js" }), "파일 고치기 · b.js");
   assert.equal(claudeStep("WebFetch", { url: "https://weniv.co.kr/a?b" }), "웹 페이지 읽기 · weniv.co.kr");
   assert.equal(claudeStep("mcp__weniv-mallo__click", {}), null);
-  assert.equal(claudeStep("mcp__notion__search", {}), "notion · search");
+  assert.equal(claudeStep("mcp__notion__search", {}), "다른 도구 쓰기 · notion");
   assert.equal(claudeStep("TodoWrite", {}), null);
   assert.equal(claudeStep("Glob", { pattern: "**/*.md" }), "파일 찾기 · **/*.md");
 });
@@ -56,15 +56,17 @@ test("한 일 줄: Codex의 일", () => {
   assert.equal(codexStep({ type: "commandExecution", command: '"C:\\WINDOWS\\powershell.exe" -Command "Get-ChildItem -Force"', commandActions: [{ type: "unknown" }] }), "폴더 보기");
   assert.equal(codexStep({ type: "fileChange", changes: [{ path: "/x/a.md" }, { path: "/x/b.md" }] }), "파일 고치기 · a.md, b.md");
   assert.equal(codexStep({ type: "mcpToolCall", server: "weniv-mallo", tool: "look" }), null);
-  assert.equal(codexStep({ type: "mcpToolCall", server: "figma", tool: "use" }), "figma · use");
+  assert.equal(codexStep({ type: "mcpToolCall", server: "figma", tool: "use" }), "다른 도구 쓰기 · figma");
   assert.equal(codexStep({ type: "reasoning" }), null);
   assert.equal(shortCommand("cmd /c dir"), "dir");
 });
 
 test("허락 물음: 명령은 명령을, 파일은 파일을 보인다", () => {
   assert.deepEqual(claudeAskRows("Bash", { command: "rm -rf x", description: "지우기" }), { kind: "run", reason: "이 컴퓨터에서 명령을 돌리려고 해요.", rows: [{ name: "명령", value: "rm -rf x" }, { name: "하려는 일", value: "지우기" }] });
-  assert.equal(claudeAskRows("Write", { file_path: "C:\\a.txt" }).kind, "change");
-  assert.equal(claudeAskRows("Something", { a: 1 }).kind, "unknown");
+  assert.equal(claudeAskRows("Write", { file_path: "C:\\없는\\새파일.txt" }).kind, "create");
+  assert.equal(claudeAskRows("Write", { file_path: __filename }).kind, "change");
+  assert.equal(claudeAskRows("Edit", { file_path: "C:\\a.txt" }).kind, "change");
+  assert.equal(claudeAskRows("Something", { a: 1 }).kind, "tool");
 });
 
 test("설정: Codex·Claude Code를 고를 수 있고 모델은 비워 두면 알아서", () => {
@@ -124,7 +126,7 @@ test("Codex: 로그인 상태·모델을 읽고, 부탁 하나를 허락을 받�
   const result = await codex.run({ text: "폴더에 뭐가 있어?", cwd: "C:\\x", mcp: { command: "mallo.exe", args: ["server.js", "--run", "t"] }, onStep: (step) => steps.push(step), ask: async (question) => (asked.push(question), "always") });
   assert.deepEqual(result, { text: "파일이 3개 있어요.", session: "thr-1" });
   assert.deepEqual(steps, ["폴더를 볼게요.", "폴더 보기 · x"]);
-  assert.equal(asked[0].kind, "run");
+  assert.equal(asked[0].kind, "peek"); // dir은 읽기만 하는 명령
   assert.equal(asked[0].always, true);
   assert.equal(decision, "acceptForSession");
   const start = server.got.find((message) => message.method === "thread/start").params;
@@ -172,7 +174,7 @@ const claudeChild = ({ seen }) =>
     if (message.type === "user") {
       send({ type: "system", subtype: "init", session_id: "ses-1" });
       send({ type: "assistant", message: { content: [{ type: "text", text: "확인해 볼게요." }, { type: "tool_use", name: "Bash", input: { command: "del a.txt", description: "파일 지우기" } }] } });
-      send({ type: "control_request", request_id: "p1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "del a.txt" }, permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "del:*" }], behavior: "allow", destination: "localSettings" }] } });
+      send({ type: "control_request", request_id: "p1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "del a.txt" }, permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "del:*" }], behavior: "allow", destination: "localSettings" }, { type: "addRules", rules: [{ toolName: "Bash", ruleContent: "dir:*" }], behavior: "allow", destination: "session" }] } });
     }
     if (message.type === "control_response") {
       seen.push(message.response.response);
@@ -191,10 +193,12 @@ test("Claude Code: 한 일을 줄로, 허락을 물어 '계속 허락'이면 제
   assert.equal(result.session, "ses-1");
   assert.deepEqual(steps, ["확인해 볼게요.", "명령 실행 · 파일 지우기"]);
   assert.equal(seen[0].behavior, "allow");
-  assert.equal(seen[0].updatedPermissions[0].rules[0].ruleContent, "del:*");
+  // 사용자의 설정 파일에 남는 규칙(localSettings)은 넘기지 않고, 이 부탁 동안만 쓰는 규칙만 넘긴다
+  assert.equal(seen[0].updatedPermissions.length, 1);
+  assert.equal(seen[0].updatedPermissions[0].rules[0].ruleContent, "dir:*");
   assert.ok(args.includes("--permission-prompt-tool") && args.includes("stdio"));
   assert.equal(args[args.indexOf("--resume") + 1], "old-ses");
-  assert.equal(args[args.indexOf("--permission-mode") + 1], "manual");
+  assert.equal(args[args.indexOf("--permission-mode") + 1], "default");
   assert.ok(args.includes("--strict-mcp-config"));
   assert.equal(args[args.indexOf("--model") + 1], "sonnet");
   assert.deepEqual(JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers["weniv-mallo"].args, ["s.js", "--run", "t"]);

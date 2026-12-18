@@ -132,11 +132,13 @@ test("휴대폰 화면은 우리 서버 밖에서 아무것도 읽지 않고, �
   for (const [, name] of read("phone/server.js").matchAll(/require\("([^"]+)"\)/g)) assert.match(name, /^node:/);
 });
 
-test("배포판에 들어가는 남의 패키지는 Anthropic SDK와 그것이 쓰는 것, QR 그리기뿐이다", () => {
+test("배포판에 들어가는 남의 패키지는 Anthropic SDK와 그것이 쓰는 것, QR 그리기, PDF 글 읽기뿐이다", () => {
   const lock = JSON.parse(read("package-lock.json"));
-  const shipped = Object.entries(lock.packages).filter(([name, info]) => name && !info.dev && !info.devOptional).map(([name]) => name.replace(/^.*node_modules\//, ""));
+  const shipped = Object.entries(lock.packages).filter(([name, info]) => name && !info.dev && !info.devOptional).map(([name]) => name.replace(/^.*node_modules\//, "")).filter((name) => !name.startsWith("@napi-rs/"));
   assert.ok(shipped.includes("@anthropic-ai/sdk"));
-  assert.ok(shipped.includes("qrcode-generator") && shipped.length <= 9, shipped.join(", "));
+  assert.ok(shipped.includes("qrcode-generator") && shipped.includes("pdfjs-dist") && shipped.length <= 10, shipped.join(", "));
+  // pdfjs가 그림을 그릴 때만 쓰는 꾸러미는 설치 파일에 넣지 않는다
+  assert.match(read("electron-builder.yml"), /"!node_modules\/@napi-rs\/\*\*"/);
 });
 
 test("손 프로그램에 인터넷으로 나가는 꾸러미가 없다", () => {

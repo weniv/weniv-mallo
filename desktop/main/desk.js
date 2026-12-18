@@ -326,6 +326,41 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     await show("app", label, win, win ? SEATS.map(([x, y]) => ({ x: win.bounds.x + win.bounds.width * x, y: win.bounds.y + win.bounds.height * y, w: 1, h: 1 })) : []);
   };
 
+  /**
+   * 위니브 앱이 띄운 "AI가 이 폴더를 보려고 해요" 창에서 [허락]을 누른다. 허락하기로 정한 그 폴더가 적힌 창일 때만 누른다.
+   * 부르는 쪽(apps.js)이 물을 일인지 정한 뒤에만 부른다. 눌렀으면 참
+   */
+  const pressAllow = async (name, folder, until) => {
+    const key = (text) => String(text || "").replace(/\s+/g, "").toLowerCase();
+    for (const end = Date.now() + 20_000; Date.now() < end && !until?.aborted; await sleep(250)) {
+      await readWindows();
+      for (const win of [...windows.values()].filter((item) => exeBase(item.app) === name && item.visible && !item.minimized)) {
+        if (until?.aborted) return false;
+        let items = [];
+        try {
+          const { structuredContent: seen } = await hand.call("get_window_state", { ...base(win), tree_format: "both", include_screenshot: false, max_elements: 400, timeout_ms: 2000, query: "허락" }, 8000);
+          const yes = (seen?.elements || []).filter((element) => /^button$/i.test(element.role || "") && key(element.label) === "허락");
+          if (yes.length !== 1) continue;
+          const { structuredContent: all } = await hand.call("get_window_state", { ...base(win), tree_format: "both", include_screenshot: false, max_elements: 400, timeout_ms: 2000 }, 8000);
+          items = all?.elements || [];
+          const words = items.flatMap((element) => [element.label, element.value]).join("\n").split(/\r?\n/).map(key);
+          const button = items.filter((element) => /^button$/i.test(element.role || "") && key(element.label) === "허락");
+          // 폴더 자리는 한 줄을 통째로 차지한다. 다른 폴더를 허락하지 않게 줄이 똑같을 때만 누른다 (wesheet는 같은 줄 앞에 안내 글이 있다)
+          if (button.length !== 1 || !words.some((line) => line === key(folder) || line.endsWith(`보려고해요:${key(folder)}`))) continue;
+          // 묻는 창은 앱 창 위에 따로 떠 있다. 그 자리에 보이는 같은 앱의 창을 찾아 커서를 보낸다
+          const spot = button[0].frame;
+          const over = spot && [...windows.values()].find((item) => item.pid === win.pid && onTop(item, spot));
+          await show("click", "허락", over || win, spot ? [spot] : []);
+          const press = (more) => hand.call("click", { ...base(win), element_token: button[0].element_token || `${all.snapshot_id}:${button[0].element_index}`, ...more }, 10_000);
+          let result = await press({});
+          if (result.isError) result = await press({ delivery_mode: "foreground" });
+          if (!result.isError) return true;
+        } catch { /* 창이 막 닫혔을 수 있다. 다시 본다 */ }
+      }
+    }
+    return false;
+  };
+
   // ── 화면 읽기 ──
   const snapshot = async (win, { image = false, query, more = false } = {}) => {
     const result = await hand.call(
@@ -1297,6 +1332,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     },
     /** 앱이 혼자 이어서 하는 일(서식 입히기)도 커서로 보인다 */
     showWork: (name, label) => void showApp(name, label),
+    pressAllow,
     left: () => left,
     /** 새 부탁을 시작할 때 */
     begin(nextSignal, request = "") {

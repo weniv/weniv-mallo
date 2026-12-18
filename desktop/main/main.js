@@ -31,12 +31,17 @@ const { AIError } = require("./ai/chatgpt");
 const { createLocal } = require("./ai/local");
 const { createClaudeConfig, serverEntry } = require("./claudeConfig");
 const claudeCode = require("./claudeCode");
+const { waitingStep } = require("./ai/steps");
 const { createCursors } = require("./cursors");
 const { createDesk } = require("./desk");
 const { createHand } = require("./hand");
 const { loadHints } = require("./hints");
 const { createLogins } = require("./logins");
 const { createHistory, createWiki, tidyWiki, chooseJobs, TIDY_EVERY } = require("./memory");
+const { createTextConversations } = require("./ai/textTools");
+const { createDocReader } = require("./docs/index");
+const { judgeFolder, realOf } = require("./folders");
+const { buildWorkWiki } = require("./workwiki");
 const { buildGraph } = require("./wiki-graph");
 const net = require("./net");
 const { createPhone } = require("./phone");
@@ -129,6 +134,9 @@ function start() {
     places,
     home: path.join(app.getPath("documents"), "weniv mallo"),
     ask: (question) => ask(question),
+    known: () => [settings.get("workFolder")],
+    free: () => settings.get("agentFree"),
+    pressAllow: (name, folder, until) => desk.pressAllow(name, folder, until),
     onStep: (text) => setStep(text),
     onWork: (name, label) => desk.showWork(name, label),
     log: (entry) => log.add(entry),
@@ -196,11 +204,15 @@ function start() {
     if (state.messages.length > 200) state.messages.shift();
     push();
   };
+  let stepAt = Date.now(); // 단계 글이 마지막으로 바뀐 때 (오래 안 바뀌면 기다리는 중이라고 알린다)
+  const WAITING_STEP = "다음 부탁을 기다려요";
   const setStep = (text) => {
     state.step = text;
+    stepAt = Date.now();
+    if (state.guest && state.guestRun) state.guestRun.step = text;
     // 한 일은 대화 창의 기록으로 남긴다. 생각하는 중이라는 말은 빼고, 같은 말이 이어지면 한 번만
     const steps = state.run && !state.guest ? state.run.steps : state.guest && state.guestRun ? state.guestRun.steps : null;
-    if (steps && text && !/생각하고 있어요/.test(text) && steps.at(-1) !== text) {
+    if (steps && text && !/생각하고 있어요|다음 부탁을 기다려요|기다리는 중이에요/.test(text) && steps.at(-1) !== text) {
       steps.push(text);
       if (steps.length > 60) steps.shift();
     }
@@ -237,7 +249,7 @@ function start() {
   };
   /** 지금 고른 AI */
   const provider = () => state[settings.get("ai")] || state.chatgpt;
-  const PROVIDER_NAMES = { chatgpt: "ChatGPT", claude: "Claude", local: "로컬 AI", codex: "Codex", claudeCode: "Claude Code" };
+  const PROVIDER_NAMES = { chatgpt: "ChatGPT", claude: "Claude", local: "내 컴퓨터 AI", codex: "Codex", claudeCode: "Claude Code" };
   /** 부탁을 통째로 넘기는 AI (스스로 일하는 프로그램) */
   const AGENTS = new Set(["codex", "claudeCode"]);
   /** 위키 정리처럼 weniv mallo가 직접 묻는 일에 쓸 AI. Codex·Claude Code를 골랐으면 연결해 둔 다른 AI를 쓴다 */
@@ -287,24 +299,59 @@ function start() {
   // ── 묻기 ──
   let answerAsk = null;
   let byPhone = false; // 지금 하는 일을 휴대폰에서 부탁했다
+  const askQueue = []; // 한 번에 하나만 보인다. 나머지는 차례를 기다린다
+  let askSeq = 0;
+  /** '이 대화에서는 계속 허락'을 누른 종류. 그 주제에서 앱이 켜져 있는 동안 같은 종류는 다시 묻지 않는다 */
+  const granted = new Map(); // 주제 → Set(종류)
+  const GRANTABLE = new Set(["run", "peek", "change", "create", "url", "tool"]);
+  const ALWAYS_TEXT = "이 대화에서는 계속 허락";
+  const showNextAsk = () => {
+    if (state.ask || !askQueue.length) return;
+    const item = askQueue.shift();
+    const id = (askSeq = Math.max(Date.now(), askSeq + 1));
+    const timer = setTimeout(() => answerAsk?.(id, false), item.byPhone ? ASK_TIMEOUT_PHONE : ASK_TIMEOUT);
+    answerAsk = (given, allowed) => {
+      if (given !== id) return;
+      clearTimeout(timer);
+      answerAsk = null;
+      state.ask = null;
+      stepAt = Date.now();
+      if (allowed === "always" && item.always && item.topic && GRANTABLE.has(item.kind)) {
+        if (!granted.has(item.topic)) granted.set(item.topic, new Set());
+        granted.get(item.topic).add(item.kind);
+      }
+      if (talk && !talk.isDestroyed()) talk.flashFrame(false);
+      push();
+      item.resolve(allowed);
+      showNextAsk();
+    };
+    const topic = item.topic;
+    state.ask = { ...wordAsk({ id, kind: item.kind, reason: item.reason, rows: item.rows }), always: item.always ? ALWAYS_TEXT : "", topic: topic || 0, topicTitle: topic ? past.titleOf(topic) || titleFrom(state.run?.text) : "" };
+    cursors.finish(); // 묻는 글을 커서가 가리지 않게 들어가 있는다
+    if (!state.talkOpen) showPanel({ focus: false });
+    // 대화 창이 열려 있어도 다른 창에 가려졌으면 앞에 보이게 한다 (포커스는 뺏지 않는다)
+    else if (talk && !talk.isDestroyed() && !talk.isFocused()) {
+      talk.showInactive();
+      talk.moveTop();
+      talk.flashFrame(true);
+    }
+    push();
+  };
   /** always: '계속 허락' 단추도 보인다. 그것을 누르면 "always"로 답한다 */
   const ask = ({ kind, reason, rows, always = false }) =>
     new Promise((resolve) => {
-      const id = Date.now();
-      const timer = setTimeout(() => answerAsk?.(id, false), byPhone ? ASK_TIMEOUT_PHONE : ASK_TIMEOUT);
-      answerAsk = (given, allowed) => {
-        if (given !== id) return;
-        clearTimeout(timer);
-        answerAsk = null;
-        state.ask = null;
-        push();
-        resolve(allowed);
-      };
-      state.ask = { ...wordAsk({ id, kind, reason, rows }), always: always ? "이 일은 계속 허락" : "" };
-      cursors.finish(); // 묻는 글을 커서가 가리지 않게 들어가 있는다
-      if (!state.talkOpen) showPanel({ focus: false });
-      push();
+      const topic = state.run?.topic || 0;
+      // 이 주제에서 계속 허락하기로 한 종류는 다시 묻지 않는다
+      if (always && topic && granted.get(topic)?.has(kind)) return resolve(true);
+      askQueue.push({ kind, reason, rows, always, topic, byPhone, resolve });
+      showNextAsk();
     });
+  /** 멈출 때: 보이는 물음과 기다리는 물음을 모두 '안 하기'로 닫는다 */
+  const dropAsks = () => {
+    // 기다리는 물음을 먼저 닫아야 보이는 물음을 닫을 때 다음 물음이 새로 뜨지 않는다
+    while (askQueue.length) askQueue.shift().resolve(false);
+    if (state.ask) answerAsk?.(state.ask.id, false);
+  };
 
   // ── 행동 ──
   /** 사용자가 마우스를 움직이는 동안에는 앞으로 나서는 일을 미룬다 */
@@ -439,6 +486,86 @@ function start() {
   };
   let tidying = null;
   let tidyTimer = null;
+  /** 위키는 지금 고른 AI가 쓴다. Codex·Claude Code에는 도구를 주지 않고 글로만 묻는다 (다른 AI로 몰래 보내지 않는다) */
+  const wikiConversation = () => {
+    const ai = settings.get("ai");
+    if (!AGENTS.has(ai)) return createConversation;
+    return createTextConversations({
+      run: ({ text, instructions, signal }) => {
+        const cwd = path.join(USER_DATA, "wiki-desk"); // 빈 폴더에서 켜서 사용자의 파일이 딸려 가지 않게 한다
+        fs.mkdirSync(cwd, { recursive: true });
+        return ENGINES[ai].run({ text, instructions, signal, cwd, bare: true, model: settings.get(ai === "codex" ? "codexModel" : "claudeCodeModel") || (ai === "claudeCode" ? "sonnet" : ""), ask: async () => false });
+      },
+    });
+  };
+
+  // ── 업무 폴더로 위키 만들기 ──
+  const workFile = path.join(USER_DATA, "work-wiki.json");
+  /** 전에 읽은 문서. 폴더를 바꾸면 새로 시작한다 */
+  const workSeen = () => {
+    try {
+      const saved = JSON.parse(fs.readFileSync(workFile, "utf8"));
+      return saved.folder === settings.get("workFolder") && saved.files && typeof saved.files === "object" ? saved : { files: {} };
+    } catch {
+      return { files: {} };
+    }
+  };
+  /** 그래프에 점으로 그릴 문서의 자리 (옛 판에서 만든 것은 읽은 문서만 안다) */
+  const workDocs = () => {
+    const { docs, files } = workSeen();
+    return (Array.isArray(docs) ? docs : Object.keys(files)).filter((rel) => typeof rel === "string");
+  };
+  const drawWork = (changes = {}) => {
+    const { left = 0, at = 0, files } = workSeen();
+    state.work = { running: false, step: "", done: 0, total: 0, message: "", ...state.work, folder: settings.get("workFolder"), left, at, read: Object.keys(files).length, ...changes };
+    push();
+  };
+  drawWork();
+  const chooseWorkFolder = async (from) => {
+    const { filePaths, canceled } = await dialog.showOpenDialog(from && !from.isDestroyed() ? from : panel, { title: "평소 일하는 폴더 고르기", buttonLabel: "이 폴더로 하기", defaultPath: settings.get("workFolder") || app.getPath("documents"), properties: ["openDirectory"] });
+    if (canceled || !filePaths[0]) return false;
+    const verdict = judgeFolder(realOf(filePaths[0]), { userHome: app.getPath("home"), free: true });
+    if (verdict.verdict !== "allow") {
+      drawWork({ message: verdict.verdict === "deny" ? "이 컴퓨터에서 드라이브 글자(C:, D: 등)로 열리는 폴더를 골라 주세요." : verdict.reason });
+      return false;
+    }
+    settings.set({ workFolder: filePaths[0] });
+    state.settings = settings.all();
+    drawWork({ message: "" });
+    return true;
+  };
+  const makeWorkWiki = async (from) => {
+    if (tidying) return;
+    if (!settings.get("remember")) return drawWork({ message: "설정에서 '지난 대화를 기억하기'를 켜면 만들 수 있어요." });
+    if (!state[settings.get("ai")].connected) return drawWork({ message: "먼저 AI를 연결해 주세요." });
+    if (!settings.get("workFolder") && !(await chooseWorkFolder(from))) return;
+    if (tidying) return; // 폴더를 고르는 사이에 다른 정리가 시작됐다
+    const root = settings.get("workFolder");
+    if (!fs.existsSync(root)) return drawWork({ message: "그 폴더가 없어요. 폴더를 다시 골라 주세요." });
+    const stopWork = new AbortController();
+    tidying = stopWork;
+    const docs = createDocReader();
+    const started = Date.now();
+    drawWork({ running: true, message: "", step: "폴더를 훑어보고 있어요", done: 0, total: 0 });
+    try {
+      const result = await buildWorkWiki({
+        root, wiki, read: docs.read, seen: workSeen().files, small: settings.get("ai") === "local", signal: stopWork.signal,
+        createConversation: wikiConversation(),
+        onStep: ({ text, done = 0, total = 0 }) => drawWork({ step: text, done, total }),
+      });
+      fs.writeFileSync(workFile, JSON.stringify({ folder: root, at: Date.now(), left: result.left, files: result.seen, docs: result.docs }), { mode: 0o600 });
+      log.add({ type: "work-wiki", read: result.read, pages: result.pages.length, total: result.total, seconds: Math.round((Date.now() - started) / 1000) });
+      drawWork({ message: result.read ? `문서 ${result.read}개를 읽고 위키 ${result.pages.length}쪽을 적었어요.` : "새로 생겼거나 바뀐 문서가 없어요." });
+    } catch (error) {
+      log.add({ type: "work-wiki-failed", code: error.code || "ERROR" });
+      drawWork({ message: stopWork.signal.aborted ? "멈췄어요. 다시 누르면 처음부터 해요." : `위키를 만들지 못했어요: ${error.message}` });
+    } finally {
+      docs.close();
+      tidying = null;
+      drawWork({ running: false, step: "", done: 0, total: 0 });
+      refreshMemory();
+    }
+  };
   const tidy = async ({ force = false } = {}) => {
     const small = settings.get("ai") === "local"; // 로컬 AI는 한 번에 읽는 길이가 짧다
     const turns = past.after(settings.get("tidied")).slice(0, small ? 12 : 60);
@@ -447,8 +574,8 @@ function start() {
       if (force) refreshMemory("새로 정리할 대화가 없어요.");
       return;
     }
-    if (!directAi() || !state[directAi()].connected) {
-      if (force) refreshMemory(AGENTS.has(settings.get("ai")) ? "위키 정리는 ChatGPT·Claude API 키·내 컴퓨터 AI 중 하나를 연결하면 해요." : "먼저 AI를 연결해 주세요.");
+    if (!state[settings.get("ai")].connected) {
+      if (force) refreshMemory("먼저 AI를 연결해 주세요.");
       return;
     }
     const stopTidy = new AbortController();
@@ -456,7 +583,7 @@ function start() {
     state.memory.tidying = true;
     refreshMemory("");
     try {
-      const pages = await tidyWiki({ wiki, turns, requests: past.requests().slice(small ? -50 : 0), onJobs: (jobsPicked) => settings.set({ jobsPicked }), createConversation, signal: stopTidy.signal });
+      const pages = await tidyWiki({ wiki, turns, requests: past.requests().slice(small ? -50 : 0), onJobs: (jobsPicked) => settings.set({ jobsPicked }), createConversation: wikiConversation(), signal: stopTidy.signal });
       settings.set({ tidied: turns[turns.length - 1].id });
       refreshJobs();
       state.memory.message = pages.length ? `정리했어요: ${pages.join(", ")}` : "새로 적을 것이 없었어요.";
@@ -483,9 +610,9 @@ function start() {
     // 도구와 도구 사이에 멈추면 다음 도구부터 거절한다
     if (state.guest && !stopper) {
       guest.blockedUntil = Date.now() + 60_000;
-      guestDone();
+      guestDone("stopped");
     }
-    if (state.ask) answerAsk?.(state.ask.id, false);
+    dropAsks();
     hand.stop();
   };
 
@@ -547,9 +674,8 @@ function start() {
       return;
     }
     state.busy = true;
-    // Claude 앱이 하던 일의 뒷정리가 이 부탁의 표시를 지우지 않게 한다
-    clearTimeout(guest.timer);
-    state.guest = false;
+    // Claude 앱이 하던 일은 여기서 마무리한다 (나중에 뒷정리가 이 부탁의 표시를 지우지 않게)
+    if (state.guestRun || state.guest) guestDone();
     runAi = settings.get("ai");
     byPhone = from.phone === true;
     stopper = new AbortController();
@@ -577,7 +703,7 @@ function start() {
         }
       }
       const stopped = stopper.signal.aborted || error.code === "STOPPED";
-      remember(said(text), stopped ? "(사용자가 중간에 멈췄다)" : `(문제가 생겨 끝내지 못했다: ${String(error.message || "").slice(0, 120)})`, turnOf(stopped ? "stopped" : "failed"));
+      remember(said(text), stopped ? "(사용자가 중간에 멈췄다)" : `(문제가 생겨 끝내지 못했다: ${String(error.message || "").replace(/^(?:Claude Code|Codex)가 끝내지 못했어요\.\s*/, "").slice(0, 160)})`, turnOf(stopped ? "stopped" : "failed"));
       log.add(stopper.signal.aborted ? { type: "stopped" } : { type: "failed", code: error.code || "ERROR" });
     } finally {
       reply = null;
@@ -603,7 +729,8 @@ function start() {
     return folder;
   };
   const AGENT_HINT = (index, skillList) => `너는 weniv mallo 창에서 사용자의 부탁을 받는다. 사용자는 개발자가 아닐 수 있다.
-- 이 컴퓨터에 켜진 프로그램(카카오톡, 브라우저, 메일, 메모장 등)을 보고 누르고 글을 넣는 일은 weniv-mallo 도구로 한다. 먼저 look으로 화면을 읽는다.
+- 파일·폴더를 만들고 읽고 지우고 옮기는 일은 먼저 명령이나 파일 도구로 한다. 폴더 이름이 '문서'여도 파일 탐색기 화면을 누르지 않는다. 화면을 보고 누르는 weniv-mallo 도구는 사용자가 화면의 프로그램(카카오톡, 브라우저, 메일, 메모장 등)을 쓰라고 했거나 다른 길이 없을 때만 쓴다.
+- 그런 화면 일은 weniv-mallo 도구로 한다. 먼저 look으로 화면을 읽는다.
 - 한글 문서(hwpx)·엑셀·PDF는 weniv-mallo의 app_tools로 쓰는 법을 읽고 use_app으로 만든다.
 - 새로 만드는 파일은 따로 말이 없으면 이 폴더(문서\\weniv mallo)에 둔다.
 - 보내기·지우기·결제처럼 되돌리기 어려운 일은 weniv-mallo가 사용자에게 묻는다. 거절하면 다른 방법을 찾지 말고 멈춘다.
@@ -614,17 +741,25 @@ function start() {
     const engine = ENGINES[ai];
     const before = past.topic(topic);
     const session = [...before].reverse().find((turn) => turn.via === ai && turn.thread)?.thread || "";
-    // 다른 AI로 하던 주제를 이어 가면 앞 대화를 짧게 붙인다
+    // 이어 갈 대화가 없으면(다른 AI로 하던 주제거나, 이어 가던 대화가 사라졌으면) 앞 대화를 짧게 붙여 새로 시작한다
     const clipText = (value, size) => String(value || "").replace(/\s+/g, " ").slice(0, size);
-    const text = !session && before.length ? `[이 주제의 앞 대화]\n${before.slice(-4).map((turn) => `사용자: ${clipText(turn.user, 400)}\nAI: ${clipText(turn.ai, 600)}`).join("\n")}\n\n[이번 부탁]\n${request}` : request;
+    const withPast = before.length ? `[이 주제의 앞 대화]\n${before.slice(-4).map((turn) => `사용자: ${clipText(turn.user, 400)}\nAI: ${clipText(turn.ai, 600)}`).join("\n")}\n\n[이번 부탁]\n${request}` : request;
     const token = crypto.randomBytes(12).toString("hex");
     external = { token, desk: newDesk(), begun: false, request, line: Promise.resolve() };
     const entry = connectionEntry();
-    try {
-      const result = await engine.run({
-        text,
+    // 일이 오래 걸려도 새 단계 글이 없으면 멈춘 것처럼 보이지 않게 기다리는 중이라고 알린다
+    const ticker = setInterval(() => {
+      const seconds = Math.round((Date.now() - stepAt) / 1000);
+      if (state.busy && !state.ask && seconds >= 15) {
+        state.step = waitingStep(seconds);
+        push();
+      }
+    }, 5000);
+    const attempt = (given) =>
+      engine.run({
+        text: given ? request : withPast,
         images,
-        session,
+        session: given,
         model: settings.get(ai === "codex" ? "codexModel" : "claudeCodeModel"),
         cwd: workFolder(),
         mcp: { ...entry, args: [...entry.args, "--run", token] },
@@ -634,10 +769,26 @@ function start() {
         onStep: setStep,
         ask,
       });
+    try {
+      let result;
+      try {
+        result = await attempt(session);
+      } catch (error) {
+        // 저장해 둔 대화가 사라졌다 (Claude Code는 오래된 대화를 지운다). 옛 번호는 버리고 앞 대화를 붙여 새로 시작한다
+        if (error.code !== "NO_SESSION" || !session) throw error;
+        result = await attempt("");
+      }
       if (state.run) state.run.thread = result.session;
       say("ai", plain(result.text), { md: result.text });
+      // 일하는 중 더 적은 말을 Claude Code가 읽지 못한 채 끝났으면 다음 부탁으로 넘긴다
+      if (result.lost > 0 && state.run) for (const words of state.run.notes.slice(-result.lost)) deferNote(words, state.run);
       return { text: result.text, steps: state.run?.steps.length || 0 };
+    } catch (error) {
+      // 멈추거나 실패해도 이어 갈 대화 번호는 남긴다 (다음 부탁이 하던 일을 기억하게)
+      if (error.session && error.code !== "NO_SESSION" && state.run) state.run.thread = error.session;
+      throw error;
     } finally {
+      clearInterval(ticker);
       external = null;
     }
   };
@@ -647,6 +798,17 @@ function start() {
   const turnOf = (end) => ({ topic: state.run?.topic, steps: state.run?.steps || [], images: state.run?.images || [], end, via: runAi, thread: state.run?.thread || "" });
 
   // ── 대화 창에서 적은 말 ──
+  /** 일하는 중 더 적은 말이 하던 일에 들어가지 못했다: 같은 주제의 다음 부탁으로 넘긴다 */
+  const deferNote = (words, from) => {
+    if (!from || !words) return;
+    from.notes = from.notes.filter((note) => note !== words); // 새 부탁으로 하니 이번 기록에는 적지 않는다
+    const key = newTopic();
+    state.later.push({ key, topic: from.topic, text: words, at: Date.now(), count: 0 });
+    say("note", "하던 일에 넣지 못해서, 이 일이 끝나면 이어서 할게요.");
+    state.topicsRev += 1;
+    push();
+    nextFromPhone();
+  };
   /** 같은 주제를 하는 중이면 하던 일에 넣고, 아니면 차례를 기다린다 */
   const talkSend = ({ text, topic, images } = {}) => {
     const words = String(text || "").trim().slice(0, 4000);
@@ -657,7 +819,11 @@ function start() {
       say("user", words, { note: true });
       state.run.notes.push(words);
       // Codex·Claude Code에는 바로 넣는다. weniv mallo가 직접 묻는 AI는 다음 단계 전에 읽는다
-      if (!(AGENTS.has(runAi) && ENGINES[runAi].note(words))) state.run.pending.push(words);
+      if (AGENTS.has(runAi)) {
+        // 넣지 못하면(일이 막 끝났거나 거절) 다음 부탁으로 넘겨 말이 사라지지 않게 한다
+        const current = state.run;
+        Promise.resolve(ENGINES[runAi].note(words)).then((ok) => ok || deferNote(words, current), () => deferNote(words, current));
+      } else state.run.pending.push(words);
       state.run.steps.push(`› ${words.replace(/\s+/g, " ").slice(0, 150)}`); // 기록에서 한 일 사이에 보인다
       push();
       return { topic: id, how: "note" };
@@ -677,8 +843,8 @@ function start() {
   const GUEST_TITLE = "Claude 앱에서 맡긴 일";
   const titleFrom = (text) => String(text || "").replace(/\s+/g, " ").trim().slice(0, 40);
   /** 대화 창의 주제 목록: 저장한 주제에 지금 하는 일과 차례를 기다리는 일의 상태를 붙인다 */
-  const topicList = (query) => {
-    const { topics, more } = past.topics({ query });
+  const topicList = (query, count = 150) => {
+    const { topics, more } = past.topics({ query, count: Math.min(5000, Math.max(150, Math.floor(Number(count)) || 150)) });
     const live = (id) => (state.run?.topic === id ? (state.ask ? "asking" : "running") : state.guestRun?.topic === id ? "running" : state.later.some((item) => item.topic === id) ? "queued" : "");
     const viaOf = (id, saved) => (state.run?.topic === id ? runAi || settings.get("ai") : saved || "");
     const list = topics.map((topic) => ({ ...topic, state: live(topic.id) || topic.end, via: viaOf(topic.id, topic.via) }));
@@ -781,9 +947,21 @@ function start() {
   powerMonitor.on("unlock-screen", () => { locked = false; push(); });
 
   // ── AI 앱 연결 (Claude Desktop·Claude Code) ──
-  const guest = { desk: null, last: 0, blockedUntil: 0, timer: null };
-  /** Claude 앱은 끝났다고 알려 주지 않는다. 한동안 다음 도구가 없으면 끝난 것으로 본다 */
-  const guestDone = () => {
+  const guest = { desk: null, last: 0, blockedUntil: 0, timer: null, used: new Set(), topic: 0, endedAt: 0 };
+  /** 보기만 하는 도구. 이것만 쓴 일은 기록을 남기지 않는다 */
+  const LOOK_ONLY = new Set(["list_windows", "look", "read_wiki", "read_skill", "app_tools", "wait"]);
+  /** 한 일 줄('메모장 창을 읽고 있어요' 등)에서 프로그램·창 이름만 뽑는다 */
+  const guestLabels = (steps) => {
+    const names = [];
+    for (const step of steps) {
+      const name = /^(.+?) 창을 읽고 있어요$/.exec(step)?.[1] || /^(.+?) 여는 중이에요$/.exec(step)?.[1] || /^(.+?)에 (?:글을 넣고|로그인하고|파일을 붙이고) 있어요$/.exec(step)?.[1];
+      if (name && !names.includes(name)) names.push(name);
+    }
+    return names.slice(0, 2).join("·");
+  };
+  const clock = (at) => `${String(new Date(at).getHours()).padStart(2, "0")}:${String(new Date(at).getMinutes()).padStart(2, "0")}`;
+  /** Claude 앱은 끝났다고 알려 주지 않는다. 한동안 다음 도구가 없으면 끝난 것으로 본다. end: "done" | "stopped" */
+  const guestDone = (end = "done") => {
     clearTimeout(guest.timer);
     state.guest = false;
     setStep("");
@@ -791,7 +969,15 @@ function start() {
     // 대화 창에 'Claude 앱에서 맡긴 일'로 남긴다. 부탁과 답은 Claude 앱 안에만 있어 mallo가 한 일만 적는다
     const done = state.guestRun;
     state.guestRun = null;
-    if (done?.steps.length) remember(`${GUEST_TITLE} · ${done.steps[0]}`.slice(0, 60), "Claude 앱이 맡긴 일을 했어요. 부탁과 Claude의 답은 Claude 앱에서 볼 수 있어요.", { topic: done.topic, steps: done.steps, end: "done", via: "desktop" });
+    guest.endedAt = Date.now();
+    const lookedOnly = [...guest.used].every((tool) => LOOK_ONLY.has(tool));
+    // 보기만 한 일은 기록하지 않는다 (멈춘 일은 남긴다)
+    if (done?.steps.length && (end === "stopped" || !lookedOnly)) {
+      const labels = guestLabels(done.steps);
+      const title = `Claude 앱 · ${labels || "화면 살펴보기"} ${clock(done.at)}`.slice(0, 60);
+      remember(title, end === "stopped" ? "Claude 앱이 맡긴 일을 사용자가 멈췄어요." : "Claude 앱이 맡긴 일을 했어요. 부탁과 Claude의 답은 Claude 앱에서 볼 수 있어요.", { topic: done.topic, steps: done.steps, end, via: "desktop" });
+    }
+    guest.used = new Set();
     state.topicsRev += 1;
     push();
   };
@@ -825,14 +1011,20 @@ function start() {
           job.line = turn.catch(() => {});
           return turn;
         }
-        if (state.busy) return { text: "weniv mallo가 다른 부탁을 하고 있어요. 끝난 뒤 다시 하세요.", error: true };
+        // 다른 부탁을 하는 중이면 차례를 잠깐 기다린다 (Claude가 바로 다시 해 보게 하지 않는다)
+        for (let waited = 0; state.busy && waited < 30_000; waited += 300) await sleep(300);
+        if (state.busy) return { text: "weniv mallo가 다른 부탁을 하고 있어요. 30초쯤 뒤에 다시 하세요.", error: true };
         if (Date.now() < guest.blockedUntil) return { text: "사용자가 멈췄어요. 더 하지 말고, 멈췄다고 말한 뒤 끝내세요.", error: true };
         state.busy = true;
         state.guest = true;
         if (!state.guestRun) {
-          state.guestRun = { topic: newTopic(), steps: [], at: Date.now() };
+          // 같은 Claude 대화의 이어진 일은 한 주제로 묶는다 (한 분 안에 다시 오면 같은 주제)
+          const same = guest.topic && Date.now() - guest.endedAt < 60_000;
+          guest.topic = same ? guest.topic : newTopic();
+          state.guestRun = { topic: guest.topic, steps: [], at: Date.now(), step: "", canStop: true };
           state.topicsRev += 1;
         }
+        guest.used.add(tool);
         clearTimeout(guest.timer);
         stopper = new AbortController();
         setTrayMenu();
@@ -850,7 +1042,7 @@ function start() {
         } catch (error) {
           if (error.code !== "STOPPED") throw error;
           guest.blockedUntil = Date.now() + 60_000;
-          guestDone();
+          guestDone("stopped");
           return { text: "사용자가 멈췄어요. 더 하지 말고, 멈췄다고 말한 뒤 끝내세요.", error: true };
         } finally {
           guest.last = Date.now();
@@ -858,8 +1050,8 @@ function start() {
           state.busy = false;
           setTrayMenu();
           if (state.guest) {
-            setStep("생각하고 있어요");
-            guest.timer = setTimeout(guestDone, 20_000);
+            setStep(WAITING_STEP);
+            guest.timer = setTimeout(() => guestDone(), 20_000);
           }
           nextFromPhone();
         }
@@ -971,7 +1163,7 @@ function start() {
     talk = new BrowserWindow({
       width: Math.min(1040, area.width - 40),
       height: Math.min(680, area.height - 40),
-      minWidth: 720,
+      minWidth: 820,
       minHeight: 460,
       show: false,
       title: "weniv mallo 대화",
@@ -1003,6 +1195,7 @@ function start() {
       }
     }
     for (const name of ["show", "hide", "minimize", "restore", "focus"]) talk.on(name, seen);
+    talk.on("focus", () => talk?.flashFrame(false));
     talk.on("closed", () => {
       talk = null;
       seen();
@@ -1294,7 +1487,8 @@ function start() {
       secrets.set("claudeKey", value);
       try {
         await claude.check();
-        settings.set({ ai: "claude" });
+        // 이미 Codex·Claude Code로 쓰고 있으면 몰래 키(쓴 만큼 청구)로 바꾸지 않는다
+        if (!(AGENTS.has(settings.get("ai")) && state[settings.get("ai")].connected)) settings.set({ ai: "claude" });
       } catch (error) {
         secrets.set("claudeKey", before);
         state.claude.error = error.message;
@@ -1365,6 +1559,8 @@ function start() {
     refreshSkills();
     refreshApps();
     if (state.claudeCode.installed) void refreshAgent("claudeCode");
+    // Codex도 설정을 열 때 새로 읽는다 (안 읽으면 로그인돼 있어도 '로그인이 필요해요'로 보인다)
+    if (state.codex.installed) void refreshAgent("codex");
     push();
   });
 
@@ -1396,7 +1592,7 @@ function start() {
   // 대화 창: 주제 목록과 한 주제의 기록
   on("open-talk", (options = {}) => openTalk(options));
   on("talk-send", (item) => talkSend(item || {}));
-  on("topics", (options = {}) => topicList(String(options.query || "").slice(0, 100)));
+  on("topics", (options = {}) => topicList(String(options.query || "").slice(0, 100), options.count));
   on("topic", (id) => ({ id: Number(id), title: past.titleOf(Number(id)), turns: past.topic(Number(id)) }));
   on("topic-rename", (id, title) => {
     past.rename(Number(id), String(title || ""));
@@ -1436,7 +1632,15 @@ function start() {
     return image ? `data:${image.mime};base64,${image.data}` : "";
   });
   on("wiki", () => wiki.list());
-  on("wiki-graph", () => buildGraph({ topics: past.sources(), pages: wiki.list() }));
+  on("wiki-graph", () => buildGraph({ topics: past.sources(), pages: wiki.list(), docs: workDocs() }));
+  // 그래프에 그린 문서만 연다 (화면이 보낸 자리를 그대로 믿지 않는다)
+  on("work-open", (rel) => {
+    if (!workDocs().includes(rel)) return;
+    const root = settings.get("workFolder");
+    const file = path.join(root, rel);
+    if (path.relative(root, file).startsWith("..") || !fs.existsSync(file)) return drawWork({ message: "그 문서가 없어요. 옮겼거나 이름을 바꿨을 수 있어요." });
+    shell.openPath(file);
+  });
   on("wiki-open", (title) => shell.openPath(title ? wiki.fileOf(String(title)) : (fs.mkdirSync(wiki.folder, { recursive: true }), wiki.folder)));
   // 사용자가 직접 고쳤을 수 있는 글이라 휴지통으로 보낸다
   on("wiki-remove", async (title) => {
@@ -1452,6 +1656,8 @@ function start() {
   on("wiki-clear", async () => {
     tidying?.abort();
     if (fs.existsSync(wiki.folder)) await shell.trashItem(wiki.folder).catch((error) => refreshMemory(`지우지 못했어요: ${error.message}`));
+    fs.rmSync(workFile, { force: true }); // 위키가 없으니 업무 폴더도 처음부터 다시 읽는다
+    drawWork({ message: "" });
     refreshMemory();
   });
   // 스킬
@@ -1490,6 +1696,9 @@ function start() {
     refreshSkills(problem);
   });
   on("wiki-tidy", () => tidy({ force: true }));
+  on("work-folder", () => chooseWorkFolder(BrowserWindow.getFocusedWindow()));
+  on("work-wiki", () => makeWorkWiki(BrowserWindow.getFocusedWindow()));
+  on("work-stop", () => state.work?.running && tidying?.abort());
   on("open-hints", () => {
     const folder = path.join(USER_DATA, "hints");
     fs.mkdirSync(folder, { recursive: true });
@@ -1509,6 +1718,7 @@ function start() {
     phone.close();
     family.close();
     codex.close();
+    claudeCodeAgent.close(); // 일하던 Claude Code가 앱을 끈 뒤에도 남아 일하지 않게
     cursors.close();
     hand.stop();
     stt.close();

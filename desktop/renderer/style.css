@@ -57,6 +57,8 @@
   }
 }
 .messages,
+.start,
+.start-claude,
 .settings {
   animation: more linear both;
   animation-timeline: scroll(self);
@@ -206,7 +208,7 @@ body {
 .pill textarea {
   flex: 1;
   min-width: 0;
-  max-height: 60vh;
+  max-height: 40vh;
   padding: 7px 4px 8px 2px;
   background: none;
   border: 0;
@@ -536,14 +538,43 @@ kbd {
   gap: 12px;
   padding: 12px 20px 20px;
 }
+/* 창보다 길면 스크롤한다. 가운데 맞춤은 넘칠 때 위를 자르지 않게 safe로 */
 .start {
   align-items: center;
+  min-height: 0;
+  overflow-y: auto;
+  justify-content: safe center;
   text-align: center;
+}
+.start > * {
+  flex: none;
+}
+.start-claude {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.start-claude > * {
+  flex: none;
+}
+.pick-title {
+  font-size: 15px;
+}
+.pick-item {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+}
+.pick-item .chatgpt-button {
+  width: 100%;
+}
+.pick-item .hint {
+  font-size: 12px;
 }
 .pick {
   display: grid;
-  gap: 8px;
-  width: 240px;
+  gap: 10px;
+  width: 250px;
 }
 .start-claude {
   display: flex;
@@ -602,7 +633,7 @@ kbd {
   display: none;
 }
 .slogan {
-  margin-bottom: 12px;
+  margin-bottom: 0;
   font-size: 18px;
   font-weight: 600;
   line-height: 1.5;
@@ -641,6 +672,97 @@ kbd {
 .messages li {
   max-width: 100%;
   white-space: pre-wrap;
+}
+.messages li.md {
+  white-space: normal;
+}
+/* 마크다운으로 그린 답. 대화 창과 같은 모양을 좁게 */
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+.md p,
+.md ul,
+.md ol,
+.md pre,
+.md table,
+.md blockquote {
+  margin: 0 0 8px;
+}
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  margin: 12px 0 6px;
+  color: #fff;
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.md ul,
+.md ol {
+  padding-left: 20px;
+  list-style: revert;
+}
+.md li + li {
+  margin-top: 2px;
+}
+.md strong {
+  color: #fff;
+  font-weight: 700;
+}
+.md a {
+  color: var(--primaryA11y);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.md code {
+  padding: 1px 5px;
+  background: rgb(255 255 255 / 12%);
+  border-radius: 5px;
+  font: 12.5px Consolas, "D2Coding", monospace;
+}
+.md pre {
+  padding: 8px 10px;
+  overflow-x: auto;
+  background: rgb(0 0 0 / 35%);
+  border-radius: 8px;
+}
+.md pre code {
+  padding: 0;
+  background: none;
+  white-space: pre;
+}
+.md blockquote {
+  padding: 2px 10px;
+  color: var(--grayLv4);
+  border-left: 3px solid var(--grayLv2);
+}
+.md table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.md th,
+.md td {
+  padding: 4px 8px;
+  border: 1px solid var(--grayLv2);
+  text-align: left;
+}
+.md th {
+  background: var(--grayLv1);
+}
+.md hr {
+  margin: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--grayLv2);
+}
+.md-image {
+  color: var(--grayLv3A11y);
 }
 .messages .user {
   align-self: flex-end;
@@ -696,7 +818,8 @@ kbd {
   max-height: min(340px, 46vh);
   margin: 10px 0 14px;
   overflow-y: auto;
-  font-size: 13px;
+  font-size: 15px;
+  line-height: 1.5;
 }
 .ask dl.more {
   mask-image: linear-gradient(#000 calc(100% - 28px), transparent);
@@ -726,8 +849,19 @@ kbd {
 .ask dd {
   white-space: pre-wrap;
 }
+.ask dd details summary {
+  color: var(--primaryA11y);
+  cursor: pointer;
+}
+.ask dd pre {
+  margin-top: 4px;
+  max-height: 120px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
 .ask dd.strong {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
 }
 .ask-buttons {
@@ -739,7 +873,44 @@ kbd {
   grid-template-columns: 1fr 1fr 1fr;
 }
 
+/* 쓰는 AI를 처음 쓸 때 한 번 알리는 글 */
+.free-told {
+  flex: none;
+  display: grid;
+  gap: 10px;
+  margin: 0 10px 10px;
+  padding: 12px 14px;
+  background: var(--grayLv1);
+  border: 1px solid var(--danger);
+  border-radius: 14px;
+}
 /* 설정 */
+.now-ai {
+  margin: 4px 0 2px;
+  padding: 8px 12px;
+  background: var(--grayLv1);
+  border-radius: 8px;
+  font-size: 14px;
+}
+.chip {
+  margin-left: 6px;
+  padding: 1px 8px;
+  color: var(--primaryA11y);
+  background: var(--activation);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.fold > summary {
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fold-body {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
 .settings {
   display: block;
   padding: 0 18px 20px;
@@ -825,6 +996,7 @@ input[type="checkbox"] {
 }
 .choice button {
   height: 30px;
+  color: var(--grayLv4);
   border-radius: 7px;
   font-weight: 500;
 }

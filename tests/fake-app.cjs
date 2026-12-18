@@ -6,8 +6,11 @@ const tools = [
   { name: "save_document", title: "문서 저장", description: "저장한다.", inputSchema: { type: "object", properties: { path: { type: "string" }, save_as: { type: "string" } } }, annotations: { destructiveHint: true } },
   { name: "get_open_documents", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
   { name: "picture", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
+  { name: "open_far", description: "허락한 폴더만 연다.", inputSchema: { type: "object", properties: { path: { type: "string" } } } },
+  { name: "request_folder_access", description: "폴더를 허락해 달라고 묻는다.", inputSchema: { type: "object", properties: { path: { type: "string" } } } },
   { name: "slow", inputSchema: { type: "object", properties: {} } },
 ];
+const allowed = [];
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
   const answer = (result) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
@@ -20,6 +23,10 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     require("node:fs").writeFileSync(params.arguments.at, "처음");
     answer({ content: [{ type: "text", text: `새 문서를 만들었어요: ${params.arguments.at}` }] });
   }
+  else if (method === "tools/call" && params.name === "request_folder_access") {
+    allowed.push(params.arguments.path.toLowerCase());
+    answer({ content: [{ type: "text", text: `허락했어요: ${params.arguments.path}` }] });
+  } else if (method === "tools/call" && params.name === "open_far" && !allowed.some((folder) => params.arguments.path.toLowerCase().startsWith(folder))) answer({ isError: true, content: [{ type: "text", text: `AI가 볼 수 있는 폴더 밖의 파일이에요: ${params.arguments.path}` }] });
   else if (method === "tools/call" && params.name === "get_open_documents") answer({ content: [{ type: "text", text: "- C:\\문서\\계약서.hwpx (tab:2)\n- [지금 보는 탭] C:\\문서\\새 보고서.hwpx (tab:3) (저장하지 않은 고친 내용 있음)\n- tab:4 (저장 안 한 새 문서 '메모')" }] });
   else if (method === "tools/call" && params.name !== "slow") answer({ content: [{ type: "text", text: `${params.name} ${JSON.stringify(params.arguments)}` }] });
 });

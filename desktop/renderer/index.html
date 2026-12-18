@@ -15,38 +15,52 @@
       <button class="icon-button" id="open-past" type="button" aria-label="대화 창 열기" title="대화 창 (지난 대화·위키)" data-icon="talk"></button>
       <button class="icon-button" id="open-settings" type="button" aria-label="설정" title="설정" data-icon="settings"></button>
       <button class="icon-button" id="fold" type="button" aria-label="접기" title="접기 (입력 막대는 남겨요)" data-icon="minimize"></button>
-      <button class="icon-button" id="hide" type="button" aria-label="숨기기" title="숨기기 (알림 영역에서 다시 열어요)" data-icon="close"></button>
+      <button class="icon-button" id="hide" type="button" aria-label="숨기기" title="숨기기 (작업 표시줄 오른쪽 아래 아이콘에서 다시 열어요)" data-icon="close"></button>
     </header>
 
     <main id="chat" class="page">
       <section id="start" class="start" hidden>
-        <p class="slogan"><span>사용하던 AI 그대로, </span><span>사용하던 AI 외에 외부데이터 전송 없이 사용하는 Agent</span></p>
+        <p class="slogan"><span>쓰던 AI로 이 컴퓨터의 일을 맡겨요</span></p>
+        <p class="hint">고른 AI 말고는 내용을 밖으로 보내지 않아요.</p>
+        <h2 class="pick-title">무엇으로 일할까요?</h2>
         <div class="pick">
-          <button class="chatgpt-button gpt" data-action="chatgpt-connect" type="button">ChatGPT로 계속하기</button>
-          <button class="chatgpt-button claude" id="use-claude" type="button">Claude로 계속하기</button>
-          <button class="chatgpt-button local" data-ai="local" type="button">내 컴퓨터 AI로 계속하기</button>
+          <div class="pick-item">
+            <button class="chatgpt-button gpt" data-action="chatgpt-connect" type="button">ChatGPT로 계속하기</button>
+            <p class="hint">쓰던 ChatGPT 요금제 그대로</p>
+          </div>
+          <div class="pick-item">
+            <button class="chatgpt-button claude" id="use-claude" type="button">Claude로 계속하기</button>
+            <p class="hint">쓰던 Claude 구독 그대로</p>
+          </div>
+          <div class="pick-item">
+            <button class="chatgpt-button local" data-ai="local" type="button">내 컴퓨터 AI로 계속하기</button>
+            <p class="hint">구독 없이, 이 컴퓨터 안에서만</p>
+          </div>
         </div>
-        <p class="hint">쓰던 구독 그대로 움직이며, 앱 요금은 없습니다.</p>
+        <p class="hint">앱 요금은 없어요. 쓰던 구독이나 요금제 그대로 움직여요.</p>
         <p class="hint error" data-text="chatgptError"></p>
         <div class="other-ways">
-          <p class="hint">이 컴퓨터에 깔린 Codex·Claude Code로도 써요</p>
+          <p class="hint">이 컴퓨터에 깔린 프로그램으로 직접 일하게 할 수도 있어요</p>
           <p class="row"><button class="button small" data-agent="codex" type="button">Codex로</button><button class="button small" data-agent="claudeCode" type="button">Claude Code로</button></p>
+          <p class="hint" data-text="agentNote" aria-live="polite"></p>
+          <p class="hint error" data-text="codexError"></p>
+          <p class="hint error" data-text="claudeCodeError"></p>
         </div>
       </section>
       <section id="start-claude" class="start-claude" hidden>
         <button class="button small back" id="claude-back" type="button" data-icon="back">AI 다시 고르기</button>
         <h2>Claude로 계속하기</h2>
         <div class="way">
-          <h3>쓰던 Claude 구독으로, 이 창에서</h3>
-          <p class="hint">이 컴퓨터의 Claude Code로 일해요. 부탁도 진행도 이 창에서 봐요. 로그인은 Claude Code가 브라우저에서 직접 해요.</p>
+          <h3>이 창에서 Claude Code로 일하기</h3>
+          <p class="hint">쓰던 Claude 구독으로, 이 컴퓨터의 Claude Code가 일해요. 부탁도 진행도 이 창에서 봐요. 로그인은 Claude Code가 브라우저에서 직접 해요.</p>
           <button class="chatgpt-button claude" data-agent="claudeCode" type="button">Claude Code로 계속하기</button>
           <p class="hint error" data-text="claudeCodeError"></p>
         </div>
         <div class="way">
-          <h3>Claude 앱에서 부탁하기</h3>
-          <p class="hint">연결한 뒤 Claude 앱에서 부탁하면 weniv mallo가 움직여요. 한 일은 이 창의 대화 목록에 남아요.</p>
-          <p class="row"><span>Claude Desktop</span><button class="button small" data-claude-app="desktop" type="button"></button></p>
-          <p class="row"><span>Claude Code</span><button class="button small" data-claude-app="code" type="button"></button></p>
+          <h3>Claude 앱에서 mallo 부르기</h3>
+          <p class="hint">연결해 두면 Claude Desktop이나 Claude Code를 켠 창에서 부탁할 때 mallo가 이 컴퓨터에서 움직여요. 한 일은 이 창의 대화 목록에 남아요.</p>
+          <p class="row"><span>Claude Desktop 앱</span><button class="button small" data-claude-app="desktop" type="button"></button></p>
+          <p class="row"><span>직접 켠 Claude Code</span><button class="button small" data-claude-app="code" type="button"></button></p>
           <p class="hint" data-text="appsMessage"></p>
         </div>
         <div class="way">
@@ -62,17 +76,17 @@
       </section>
       <section id="start-app" class="start-claude" hidden>
         <button class="button small back" data-ai="chatgpt" type="button" data-icon="back">AI 다시 고르기</button>
-        <h2>Claude 앱과 연결했어요</h2>
+        <h2>Claude 앱이 이미 mallo와 연결돼 있어요</h2>
         <div class="way">
-          <p class="hint">이제 Claude 앱에서 부탁하면 weniv mallo가 이 컴퓨터에서 일해요. 쓰던 Claude 구독 그대로예요.</p>
-          <p class="row"><span>Claude Desktop</span><span class="buttons"><button class="button small primary" data-call="open-claude" data-app="desktop" type="button" data-icon="open">열기</button><button class="button small" data-claude-app="desktop" type="button"></button></span></p>
-          <p class="hint" data-app="desktop">방금 연결했다면 Claude Desktop을 알림 영역에서 끝냈다가 다시 켜야 weniv mallo가 보여요.</p>
-          <p class="row"><span>Claude Code</span><button class="button small" data-claude-app="code" type="button"></button></p>
-          <p class="hint" data-app="code">터미널에서 claude를 새로 켜고 부탁해요.</p>
+          <p class="hint">Claude Desktop이나 Claude Code에서 부탁하면 mallo가 이 컴퓨터에서 일해요. 쓰던 Claude 구독 그대로예요. 이 입력 막대는 쓰지 않아도 돼요.</p>
+          <p class="row"><span>Claude Desktop 앱</span><span class="buttons"><button class="button small primary" data-call="open-claude" data-app="desktop" type="button" data-icon="open">열기</button><button class="button small" data-claude-app="desktop" type="button"></button></span></p>
+          <p class="hint" data-app="desktop">방금 연결했다면 Claude Desktop을 작업 표시줄 오른쪽 아래 아이콘에서 끝냈다가 다시 켜야 mallo가 보여요.</p>
+          <p class="row"><span>직접 켠 Claude Code</span><button class="button small" data-claude-app="code" type="button"></button></p>
+          <p class="hint" data-app="code">방금 연결했다면 Claude Code를 새로 켜고 부탁해요.</p>
           <p class="hint" data-text="appsMessage"></p>
-          <p class="hint">예: "weniv mallo로 카톡 나와의 채팅에 오늘 할 일 정리해 줘"</p>
+          <p class="hint">예: "mallo로 카톡 나와의 채팅에 오늘 할 일 정리해 줘"</p>
         </div>
-        <button class="chatgpt-button claude" data-agent="claudeCode" type="button">이 창에서 바로 쓰기 (Claude Code)</button>
+        <button class="chatgpt-button claude" data-agent="claudeCode" type="button">이 창에서 바로 쓰려면 (Claude Code)</button>
         <p class="hint error" data-text="claudeCodeError"></p>
         <button class="button wide" id="claude-ways" type="button">다른 방법 보기 (API 키)</button>
       </section>
@@ -82,6 +96,7 @@
         <div class="way">
           <p class="hint" id="agent-about"></p>
           <button class="chatgpt-button" id="agent-login" type="button"></button>
+          <button class="button" id="agent-recheck" type="button" hidden>설치했어요, 다시 확인</button>
           <p class="hint error" id="agent-error"></p>
         </div>
       </section>
@@ -96,7 +111,7 @@
           <details class="local-more">
             <summary>다른 프로그램의 주소 넣기</summary>
             <form class="row local-form">
-              <input type="text" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080" aria-label="로컬 AI 주소" />
+              <input type="text" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080" aria-label="내 컴퓨터 AI 주소" />
               <button class="button small" type="submit">찾기</button>
             </form>
             <p class="hint">OpenAI 호환 주소예요. 이 컴퓨터 안의 주소만 쓸 수 있어요.</p>
@@ -112,6 +127,14 @@
         </ul>
       </section>
       <ol id="messages" class="messages" aria-live="polite"></ol>
+
+      <section id="free-told" class="free-told" role="note" hidden>
+        <p id="free-told-text"></p>
+        <div class="ask-buttons">
+          <button class="button" id="free-ask" type="button">하기 전에 묻기</button>
+          <button class="button primary" id="free-ok" type="button">알겠어요</button>
+        </div>
+      </section>
 
       <section id="ask" class="ask" role="alertdialog" tabindex="-1" aria-labelledby="ask-title" aria-describedby="ask-reason" hidden>
         <h2 id="ask-title"></h2>
@@ -129,84 +152,128 @@
 
     <main id="settings" class="page settings" hidden>
       <button class="button small back" id="close-settings" type="button" data-icon="back">돌아가기</button>
+      <p class="now-ai">지금 쓰는 AI: <b data-text="nowAi"></b></p>
 
       <section>
-        <h2>AI</h2>
-        <div class="choice three" role="radiogroup" aria-label="쓸 AI">
-          <button type="button" role="radio" data-ai="chatgpt">ChatGPT</button>
-          <button type="button" role="radio" data-ai="claude">Claude</button>
-          <button type="button" role="radio" data-ai="local">내 컴퓨터</button>
+        <h2>AI 고르기</h2>
+        <p class="hint">아래 탭은 둘러보기만 해요. [이것으로 쓰기]를 눌러야 쓰는 AI가 바뀌어요.</p>
+        <div class="choice three" role="radiogroup" aria-label="둘러볼 AI">
+          <button type="button" role="radio" data-browse="chatgpt">ChatGPT</button>
+          <button type="button" role="radio" data-browse="claude">Claude</button>
+          <button type="button" role="radio" data-browse="local">내 컴퓨터</button>
         </div>
         <div data-for="chatgpt">
-          <div data-when="chatgpt-off">
-            <p class="hint">쓰고 있는 ChatGPT 요금제로 움직여요. 브라우저에서 로그인하고, 비밀번호는 앱이 보지 않아요.</p>
-            <button class="chatgpt-button gpt" data-action="chatgpt-connect" type="button">ChatGPT로 계속하기</button>
-          </div>
-          <div data-when="chatgpt-on">
-            <p class="row"><span data-text="chatgptEmail"></span><button class="button small" data-action="chatgpt-disconnect" type="button">연결 끊기</button></p>
-            <label class="row">모델<select id="chatgpt-model"></select></label>
-            <p class="row"><span>요금제 사용량</span><button class="button small" data-link="usage" type="button">사용량 관리</button></p>
-          </div>
-          <p class="hint error" data-text="chatgptError"></p>
           <div class="agent-way">
-            <h3>Codex로 쓰기</h3>
-            <p class="hint">이 컴퓨터의 Codex가 일해요. 로그인은 Codex가 ChatGPT 계정으로 직접 해요.</p>
+            <h3>ChatGPT 요금제로 <span class="chip" data-now="chatgpt" hidden>지금 쓰는 중</span></h3>
+            <div data-when="chatgpt-off">
+              <p class="hint">쓰고 있는 ChatGPT 요금제로 움직여요. 브라우저에서 로그인하고, 비밀번호는 앱이 보지 않아요.</p>
+              <button class="chatgpt-button gpt" data-action="chatgpt-connect" type="button">ChatGPT로 계속하기</button>
+            </div>
+            <div data-when="chatgpt-on">
+              <p class="row"><span data-text="chatgptEmail"></span><button class="button small" data-action="chatgpt-disconnect" type="button">연결 끊기</button></p>
+              <label class="row">모델<select id="chatgpt-model"></select></label>
+              <p class="row"><span>요금제 사용량</span><button class="button small" data-link="usage" type="button">사용량 관리</button></p>
+              <button class="button small primary" data-use="chatgpt" type="button">이것으로 쓰기</button>
+            </div>
+            <p class="hint error" data-text="chatgptError"></p>
+          </div>
+          <div class="agent-way">
+            <h3>Codex로 <span class="chip" data-now="codex" hidden>지금 쓰는 중</span></h3>
+            <p class="hint">이 컴퓨터의 Codex가 ChatGPT 요금제로 일해요. 로그인은 Codex가 직접 해요.</p>
             <p class="row"><span data-text="codexState"></span><button class="button small" data-agent="codex" type="button"></button></p>
             <label class="row" data-when="codex-on">모델<select id="codex-model"></select></label>
-            <label class="row">명령·파일 고치기를 묻지 않기<input class="agent-free" type="checkbox" /></label>
-            <p class="hint">켜 두면 바로 일해요. 보내기·지우기처럼 화면에서 하는 위험한 일은 그래도 물어요.</p>
+            <label class="row">묻지 않고 바로 하기<input class="agent-free" type="checkbox" /></label>
+            <p class="hint">켜면 Codex가 이 컴퓨터에서 명령을 실행하고 파일을 만들고 고치고 지우는 일을 묻지 않고 해요. 웹 페이지에서 읽은 글에 속아 엉뚱한 일을 할 수도 있어요. 화면에서 하는 보내기 같은 위험한 일은 그래도 물어요.</p>
             <p class="hint error" data-text="codexError"></p>
           </div>
         </div>
         <div data-for="claude">
           <div class="agent-way">
-            <h3>Claude Code로 쓰기</h3>
+            <h3>Claude Code로 <span class="chip" data-now="claudeCode" hidden>지금 쓰는 중</span></h3>
             <p class="hint">쓰던 Claude 구독으로, 이 컴퓨터의 Claude Code가 일해요. 로그인은 Claude Code가 직접 해요.</p>
             <p class="row"><span data-text="claudeCodeState"></span><button class="button small" data-agent="claudeCode" type="button"></button></p>
             <label class="row" data-when="claudeCode-on">모델<select id="claude-code-model"></select></label>
-            <label class="row">명령·파일 고치기를 묻지 않기<input class="agent-free" type="checkbox" /></label>
-            <p class="hint">켜 두면 바로 일해요. 보내기·지우기처럼 화면에서 하는 위험한 일은 그래도 물어요.</p>
+            <label class="row">묻지 않고 바로 하기<input class="agent-free" type="checkbox" /></label>
+            <p class="hint">켜면 Claude Code가 이 컴퓨터에서 명령을 실행하고 파일을 만들고 고치고 지우는 일을 묻지 않고 해요. 웹 페이지에서 읽은 글에 속아 엉뚱한 일을 할 수도 있어요. 화면에서 하는 보내기 같은 위험한 일은 그래도 물어요.</p>
             <p class="hint error" data-text="claudeCodeError"></p>
           </div>
-          <h3>API 키로 쓰기</h3>
-          <p class="hint">Claude API 키로 움직이고, 쓴 만큼 Anthropic이 청구해요. Claude 구독으로 쓰려면 아래의 Claude 앱에 연결하세요.</p>
-          <form class="row claude-form" data-when="claude-off">
-            <input type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Claude API 키" />
-            <button class="button small primary" type="submit">넣기</button>
-          </form>
-          <div data-when="claude-on">
-            <p class="row"><span>API 키를 넣었어요</span><button class="button small" id="claude-remove" type="button">지우기</button></p>
-            <label class="row">모델<select id="claude-model"></select></label>
+          <div class="agent-way">
+            <h3>API 키로 <span class="chip" data-now="claude" hidden>지금 쓰는 중</span></h3>
+            <p class="hint">Claude API 키로 움직이고, 쓴 만큼 Anthropic이 청구해요. Claude 구독으로 쓰려면 위의 Claude Code를 쓰세요.</p>
+            <form class="row claude-form" data-when="claude-off">
+              <input type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Claude API 키" />
+              <button class="button small primary" type="submit">넣기</button>
+            </form>
+            <div data-when="claude-on">
+              <p class="row"><span>API 키를 넣었어요</span><button class="button small" id="claude-remove" type="button">연결 끊기</button></p>
+              <label class="row">모델<select id="claude-model"></select></label>
+              <button class="button small primary" data-use="claude" type="button">이것으로 쓰기</button>
+            </div>
+            <p class="hint error" data-text="claudeError"></p>
+            <button class="button small" data-link="claudeKey" type="button" data-icon="key">API 키 만들기</button>
           </div>
-          <p class="hint error" data-text="claudeError"></p>
-          <button class="button small" data-link="claudeKey" type="button" data-icon="key">API 키 만들기</button>
         </div>
         <div data-for="local">
-          <p class="hint">Ollama나 LM Studio로 받은 AI를 써요. 부탁한 말과 화면 글을 밖의 AI에 보내지 않아요. ChatGPT나 Claude보다 느리고 실수가 많을 수 있어요.</p>
-          <p class="hint" data-text="localState" aria-live="polite"></p>
-          <label class="row" data-when="local-on">모델<select class="local-model"></select></label>
-          <p class="row"><button class="button small" data-call="find-local" type="button">다시 찾기</button><span class="buttons"><button class="button small" data-link="ollama" type="button">Ollama 받기</button><button class="button small" data-link="lmstudio" type="button">LM Studio 받기</button></span></p>
-          <details class="local-more">
-            <summary>다른 프로그램의 주소 넣기</summary>
-            <form class="row local-form">
-              <input type="text" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080" aria-label="로컬 AI 주소" />
-              <button class="button small" type="submit">찾기</button>
-            </form>
-            <p class="hint">OpenAI 호환 주소예요. 이 컴퓨터 안의 주소만 쓸 수 있어요.</p>
-          </details>
+          <div class="agent-way">
+            <h3>내 컴퓨터 AI <span class="chip" data-now="local" hidden>지금 쓰는 중</span></h3>
+            <p class="hint">Ollama나 LM Studio로 받은 AI를 써요. 부탁한 말과 화면 글을 밖의 AI에 보내지 않아요. ChatGPT나 Claude보다 느리고 실수가 많을 수 있어요.</p>
+            <p class="hint" data-text="localState" aria-live="polite"></p>
+            <label class="row" data-when="local-on">모델<select class="local-model"></select></label>
+            <button class="button small primary" data-use="local" data-needs="local" type="button">이것으로 쓰기</button>
+            <p class="row"><button class="button small" data-call="find-local" type="button">다시 찾기</button><span class="buttons"><button class="button small" data-link="ollama" type="button">Ollama 받기</button><button class="button small" data-link="lmstudio" type="button">LM Studio 받기</button></span></p>
+            <details class="local-more">
+              <summary>다른 프로그램의 주소 넣기</summary>
+              <form class="row local-form">
+                <input type="text" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080" aria-label="내 컴퓨터 AI 주소" />
+                <button class="button small" type="submit">찾기</button>
+              </form>
+              <p class="hint">OpenAI 호환 주소예요. 이 컴퓨터 안의 주소만 쓸 수 있어요.</p>
+            </details>
+          </div>
         </div>
       </section>
 
       <section>
-        <h2>Claude 앱에서 쓰기</h2>
-        <p class="hint">Claude Desktop이나 Claude Code에 말하면 weniv mallo가 움직여요. 쓰고 있는 Claude 구독 그대로예요.</p>
-        <p class="row"><span>Claude Desktop</span><button class="button small" data-claude-app="desktop" type="button"></button></p>
-        <p class="row"><span>Claude Code</span><button class="button small" data-claude-app="code" type="button"></button></p>
+        <h2>Claude 앱에서 mallo 부르기</h2>
+        <p class="hint">연결해 두면 Claude Desktop이나 Claude Code를 켠 창에서 말할 때 mallo가 움직여요.</p>
+        <p class="row"><span>Claude Desktop 앱</span><button class="button small" data-claude-app="desktop" type="button"></button></p>
+        <p class="row"><span>직접 켠 Claude Code</span><button class="button small" data-claude-app="code" type="button"></button></p>
         <p class="hint" data-text="appsMessage"></p>
       </section>
 
+      <section>
+        <h2>기억</h2>
+        <label class="row">지난 대화를 기억하기<input id="remember" type="checkbox" /></label>
+        <p class="hint">부탁과 답을 이 컴퓨터에 두고, 부탁할 때 최근 50개와 위키를 지금 고른 AI가 함께 봐요. 끄면 켜 둔 동안의 대화만 이어져요. 끄더라도 Codex·Claude Code는 자기 쪽에 대화를 남겨요.</p>
+        <p class="row"><span data-text="memoryCount"></span><button class="button small" id="see-past" type="button" data-icon="talk">대화 창 열기</button></p>
+      </section>
+
+      <section>
+        <h2>말하기</h2>
+        <label class="row">단축키<select id="hotkey"></select></label>
+        <p class="hint error" id="hotkey-error" hidden>다른 프로그램이 이 단축키를 쓰고 있어요. 다른 것을 골라 주세요.</p>
+        <label class="row">마이크<select id="microphone"></select></label>
+        <label class="row">답을 소리 내어 읽기<input id="speak" type="checkbox" /></label>
+      </section>
+
+      <section>
+        <h2>화면</h2>
+        <label class="row">창 크기<select id="size"><option value="small">작게</option><option value="medium">보통</option><option value="large">크게</option></select></label>
+        <label class="row">투명도<span class="range"><input id="clear" type="range" min="0" max="60" step="5" /><output id="clear-value"></output></span></label>
+        <label class="row">일하는 자리를 커서로 보여 주기<input id="show-cursors" type="checkbox" /></label>
+        <p class="row"><span>위젯 자리</span><button class="button small" data-call="reset-spot" type="button">처음 자리로</button></p>
+      </section>
+
+      <section>
+        <h2>앱</h2>
+        <label class="row">컴퓨터를 켤 때 함께 켜기<input id="auto-start" type="checkbox" /></label>
+        <p class="row"><span>프로그램마다 쓰는 법 더하기</span><button class="button small" data-call="open-hints" type="button" data-icon="folder">폴더 열기</button></p>
+      </section>
+
       <section id="phone-section">
-        <h2>휴대폰에서 쓰기</h2>
+        <details class="fold" id="phone-fold">
+          <summary>휴대폰에서 쓰기</summary>
+          <div class="fold-body">
         <label class="row">휴대폰에서 이 컴퓨터에 부탁하기<input id="phone-on" type="checkbox" /></label>
         <p class="hint">켜면 휴대폰과 주고받는 말이 암호화되어 위니브 서버를 지나가요. 여는 열쇠는 이 컴퓨터와 내 휴대폰에만 있어서 위니브도 볼 수 없어요. 꺼 두면 서버에 연결하지 않아요.</p>
         <div id="phone-body" class="phone-body" hidden>
@@ -240,17 +307,25 @@
           <p class="hint">전원에 꽂혀 있을 때만이에요. 컴퓨터와 weniv mallo가 켜져 있어야 휴대폰에서 부탁할 수 있어요.</p>
         </div>
         <p class="hint error" data-text="phoneError"></p>
+          </div>
+        </details>
       </section>
 
       <section>
-        <h2>함께 쓰는 위니브 앱</h2>
+        <details class="fold">
+          <summary>함께 쓰는 위니브 앱</summary>
+          <div class="fold-body">
         <p class="hint">한글문서·엑셀·PDF·영상 편집은 이 앱들이 해요. 모두 무료 오픈소스예요. 미리 설치하지 않아도, 필요할 때 묻고 설치해요.</p>
         <ul id="family" class="logins"></ul>
         <p class="hint" data-text="familyStep" aria-live="polite"></p>
+          </div>
+        </details>
       </section>
 
       <section>
-        <h2>로그인 정보</h2>
+        <details class="fold">
+          <summary>로그인 정보</summary>
+          <div class="fold-body">
         <p class="hint">저장해 두면 "네이버에 로그인해 줘"라고 부탁할 수 있어요. 비밀번호는 암호화해 이 컴퓨터에만 두고, AI에게 보내지 않아요. 저장한 사이트의 로그인 화면에서 물어본 뒤에만 넣어요.</p>
         <ul id="logins" class="logins"></ul>
         <form id="login-form" class="login-form">
@@ -260,26 +335,27 @@
           <button class="button small primary" type="submit">저장하기</button>
         </form>
         <p class="hint error" data-text="loginError"></p>
+          </div>
+        </details>
       </section>
 
       <section>
-        <h2>기억</h2>
-        <label class="row">지난 대화를 기억하기<input id="remember" type="checkbox" /></label>
-        <p class="hint">부탁과 답을 이 컴퓨터에 두고, 부탁할 때 최근 50개와 위키를 지금 고른 AI가 함께 봐요. 일하며 읽은 화면은 남기지 않아요. 끄면 켜 둔 동안의 대화만 이어져요.</p>
-        <p class="row"><span data-text="memoryCount"></span><button class="button small" id="see-past" type="button" data-icon="talk">대화 창 열기</button></p>
-      </section>
-
-      <section>
-        <h2>스킬</h2>
+        <details class="fold">
+          <summary>스킬</summary>
+          <div class="fold-body">
         <p class="hint">어떤 일을 어떤 순서로 할지 적은 글이에요. 부탁과 맞으면 mallo가 읽고 따라요. Claude에서 쓰던 스킬 파일(SKILL.md, .skill, .zip)도 넣을 수 있어요.</p>
         <ul id="skills" class="logins"></ul>
         <p class="hint" data-text="skillMessage" aria-live="polite"></p>
         <p class="row"><button class="button small" data-call="skill-add" type="button" data-icon="new">스킬 넣기</button><button class="button small" data-call="skill-open" type="button" data-icon="folder">폴더 열기</button></p>
-        <p class="hint">일을 마친 뒤 "방금 한 일을 스킬로 만들어 줘"라고 부탁해도 돼요. 스킬에 든 프로그램은 실행하지 않지만, 믿을 수 있는 곳에서 받은 것만 넣으세요.</p>
+        <p class="hint">일을 마친 뒤 "방금 한 일을 스킬로 만들어 줘"라고 부탁해도 돼요. 믿을 수 있는 곳에서 받은 것만 넣으세요.</p>
+          </div>
+        </details>
       </section>
 
       <section>
-        <h2>자주 하는 일</h2>
+        <details class="fold">
+          <summary>자주 하는 일</summary>
+          <div class="fold-body">
         <label class="row">지난 대화를 보고 AI가 고르기<input id="jobs-auto" type="checkbox" /></label>
         <p class="hint">첫 화면에 세 개까지 보여요. 직접 적은 자리는 그대로 두고, 비워 둔 자리는 AI가 두 번 이상 한 부탁에서 골라요.</p>
         <div class="login-form">
@@ -287,39 +363,22 @@
           <input class="job" type="text" maxlength="80" autocomplete="off" aria-label="자주 하는 일 2" />
           <input class="job" type="text" maxlength="80" autocomplete="off" aria-label="자주 하는 일 3" />
         </div>
+          </div>
+        </details>
       </section>
 
       <section>
-        <h2>말하기</h2>
-        <label class="row">단축키<select id="hotkey"></select></label>
-        <p class="hint error" id="hotkey-error" hidden>다른 프로그램이 이 단축키를 쓰고 있어요. 다른 것을 골라 주세요.</p>
-        <label class="row">마이크<select id="microphone"></select></label>
-        <label class="row">답을 소리 내어 읽기<input id="speak" type="checkbox" /></label>
-      </section>
-
-      <section>
-        <h2>화면</h2>
-        <label class="row">창 크기<select id="size"><option value="small">작게</option><option value="medium">보통</option><option value="large">크게</option></select></label>
-        <label class="row">투명도<span class="range"><input id="clear" type="range" min="0" max="60" step="5" /><output id="clear-value"></output></span></label>
-        <label class="row">일하는 자리를 커서로 보여 주기<input id="show-cursors" type="checkbox" /></label>
-        <p class="hint">누르고 쓰는 자리에 파란 커서가 나타나요. 보여 주기만 해서 내 마우스는 그대로 쓸 수 있어요.</p>
-        <p class="row"><span>위젯 자리</span><button class="button small" data-call="reset-spot" type="button">처음 자리로</button></p>
-      </section>
-
-      <section>
-        <h2>앱</h2>
-        <label class="row">컴퓨터를 켤 때 함께 켜기<input id="auto-start" type="checkbox" /></label>
-        <p class="row"><span>프로그램마다 쓰는 법 더하기</span><button class="button small" data-call="open-hints" type="button" data-icon="folder">폴더 열기</button></p>
-      </section>
-
-      <section>
-        <h2>내 데이터</h2>
+        <details class="fold">
+          <summary>내 데이터</summary>
+          <div class="fold-body">
         <p class="hint">설정·열쇠·로그인 정보·지난 대화·기록은 이 컴퓨터에만 있어요. 밖으로 보내는 곳은 고른 AI뿐이에요. 부탁한 말과 지난 대화 최근 50개, 위키, 그 일에 필요한 창·파일의 글과 그림이 AI로 가요. 위니브 앱을 설치할 때만 GitHub에서 설치 파일을 받고, 휴대폰에서 쓰기를 켰을 때만 암호화한 말이 위니브 서버를 지나가요.</p>
         <details id="traffic">
           <summary>켠 뒤로 밖에 보낸 곳 보기</summary>
           <ol></ol>
         </details>
         <p class="row"><span>한 일 기록 (30일)</span><span class="buttons"><button class="button small" data-call="open-logs" type="button">열기</button><button class="button small" id="clear-logs" type="button">지우기</button></span></p>
+          </div>
+        </details>
       </section>
 
       <section>
@@ -354,6 +413,7 @@
 
     <script src="icons.js"></script>
     <script src="voice.js"></script>
+    <script src="vendor/marked.umd.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

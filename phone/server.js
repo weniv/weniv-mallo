@@ -1,7 +1,8 @@
 // 중계 서버: 휴대폰과 컴퓨터 사이에서 잠긴 봉투를 건네준다. 남의 꾸러미 없이 Node.js만으로 돈다.
 //
 // 서버가 아는 것: 방 번호의 지문, 출입증의 지문, 봉투의 크기와 오간 때, 접속 주소. 봉투를 여는 열쇠는 없다.
-// 남기는 것: 방과 기기의 지문, 컴퓨터가 꺼져 있을 때 온 봉투(받으면 지우고, 받지 않아도 12시간 뒤 지운다).
+// 파일에 적는 것: 방과 기기의 지문, 마지막으로 쓴 때.
+// 잠깐 들고 있는 것: 컴퓨터가 꺼져 있을 때 온 잠긴 봉투. 메모리에만 두고 파일에는 적지 않는다 (받으면 지우고, 받지 않아도 12시간 뒤 지운다. 서버를 다시 켜면 사라진다).
 // 남기지 않는 것: 오간 봉투, 방 번호, 접속 기록(이 프로그램은 적지 않는다. 앞단 웹 서버의 기록은 README에 적었다).
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -12,14 +13,15 @@ const LIMITS = {
   body: 256 * 1024, // 봉투 하나
   peers: 6, // 방 하나의 기기 (연결하는 중인 자리 포함)
   kept: 20, // 컴퓨터가 꺼져 있을 때 맡아 두는 봉투
-  keptBytes: 512 * 1024,
+  keptBytes: 128 * 1024, // 방 하나 (휴대폰에서 적는 부탁은 한 번에 4000자까지)
   keptTotal: 64 * 1024 * 1024, // 모든 방을 더해
   keptFor: 12 * 3600_000,
   pairFor: 10 * 60_000,
   idleRoom: 90 * 86_400_000, // 오래 쓰지 않은 방은 지운다 (컴퓨터가 다시 이으면 새로 생긴다)
+  loneRoom: 86_400_000, // 이은 휴대폰이 없는 방
   emptyRoom: 3600_000, // 만들기만 하고 한 번도 잇지 않은 방
-  rooms: 20_000,
-  newRoomsPerHour: 30, // 접속 주소마다
+  rooms: 50_000,
+  newRooms: { rate: 3 / 3600, burst: 30 }, // 접속 주소마다 새로 만들 수 있는 방. 한 곳에서 자리를 다 채우지 못하게 한다
   streamsPerPeer: 3,
   streamsPerIp: 60,
   flow: { rate: 300 * 1024, burst: 2 * 1024 * 1024 }, // 방마다 초당 보낼 수 있는 양
@@ -79,7 +81,7 @@ const createRelay = ({ dataDir, publicDir = path.join(__dirname, "public"), limi
   const dirty = new Set();
   const flow = createBuckets(max.flow, now);
   const calls = createBuckets(max.calls, now);
-  const births = createBuckets({ rate: max.newRoomsPerHour / 3600, burst: max.newRoomsPerHour }, now);
+  const births = createBuckets(max.newRooms, now);
   const ipStreams = new Map();
   let keptTotal = 0;
 
@@ -89,7 +91,7 @@ const createRelay = ({ dataDir, publicDir = path.join(__dirname, "public"), limi
     const room = rooms.get(name);
     if (!room) return fs.rmSync(fileOf(name), { force: true });
     const temp = `${fileOf(name)}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify({ token: room.token, peers: [...room.peers], kept: room.kept, used: room.used, met: room.met }), { mode: 0o600 });
+    fs.writeFileSync(temp, JSON.stringify({ token: room.token, peers: [...room.peers], used: room.used, met: room.met }), { mode: 0o600 });
     fs.renameSync(temp, fileOf(name));
   };
   const flush = () => {
@@ -109,7 +111,8 @@ const createRelay = ({ dataDir, publicDir = path.join(__dirname, "public"), limi
     }
     try {
       const saved = JSON.parse(fs.readFileSync(path.join(folder, file), "utf8"));
-      rooms.set(file.slice(0, -5), { token: saved.token, peers: new Map(saved.peers), kept: saved.kept, used: saved.used, met: saved.met, streams: new Map() });
+      rooms.set(file.slice(0, -5), { token: saved.token, peers: new Map(saved.peers), kept: [], used: saved.used, met: saved.met, streams: new Map() });
+      if (saved.kept) dirty.add(file.slice(0, -5)); // 옛 판이 적어 둔 봉투를 파일에서 지운다
     } catch {
       fs.rmSync(path.join(folder, file), { force: true });
     }
@@ -131,26 +134,30 @@ const createRelay = ({ dataDir, publicDir = path.join(__dirname, "public"), limi
   const close = (room, peer) => {
     for (const res of room.streams.get(peer) || []) res.end();
   };
+  const sizeOf = (kept) => kept.reduce((sum, item) => sum + item.d.length, 0);
+  const keep = (room, kept) => {
+    keptTotal += sizeOf(kept) - sizeOf(room.kept);
+    room.kept = kept;
+  };
   const removePeer = (room, id) => {
     room.peers.delete(id);
-    room.kept = room.kept.filter((item) => item.from !== id);
+    keep(room, room.kept.filter((item) => item.from !== id));
     close(room, id);
   };
   const sweep = () => {
-    keptTotal = 0;
     for (const [name, room] of rooms) {
-      const before = room.kept.length + room.peers.size;
-      room.kept = room.kept.filter((item) => now() - item.at < max.keptFor);
+      const before = room.peers.size;
+      keep(room, room.kept.filter((item) => now() - item.at < max.keptFor));
       for (const [id, peer] of room.peers) if (peer.until && peer.until < now()) removePeer(room, id);
       if (room.streams.get("host")?.size) room.used = now();
-      else if (now() - room.used > (room.met ? max.idleRoom : max.emptyRoom)) {
+      else if (now() - room.used > (!room.met ? max.emptyRoom : room.peers.size ? max.idleRoom : max.loneRoom)) {
         for (const id of room.peers.keys()) close(room, id);
+        keep(room, []);
         rooms.delete(name);
         dirty.add(name);
         continue;
       }
-      for (const item of room.kept) keptTotal += item.d.length;
-      if (before !== room.kept.length + room.peers.size) dirty.add(name);
+      if (before !== room.peers.size) dirty.add(name);
     }
     for (const bucket of [flow, calls, births]) bucket.sweep();
     flush();
@@ -226,6 +233,7 @@ const createRelay = ({ dataDir, publicDir = path.join(__dirname, "public"), limi
       const who = enter(req);
       only(who, "host");
       for (const id of [...who.room.streams.keys()]) close(who.room, id);
+      keep(who.room, []);
       rooms.delete(who.name);
       dirty.add(who.name);
       return {};
@@ -247,10 +255,8 @@ const createRelay = ({ dataDir, publicDir = path.join(__dirname, "public"), limi
         const others = room.kept.filter((kept) => kept.id !== item.id);
         if (others.length !== room.kept.length && room.kept.some((kept) => kept.id === item.id && kept.from !== who.peer)) throw fail(400, "읽을 수 없어요.");
         const mine = others.filter((kept) => kept.from === who.peer);
-        if (mine.length >= max.kept || others.reduce((sum, kept) => sum + kept.d.length, body.d.length) > max.keptBytes || keptTotal + body.d.length > max.keptTotal) throw fail(429, "맡아 둔 부탁이 너무 많아요.");
-        room.kept = [...others, item];
-        keptTotal += body.d.length;
-        dirty.add(who.name);
+        if (mine.length >= max.kept || sizeOf(others) + body.d.length > max.keptBytes || keptTotal + body.d.length > max.keptTotal) throw fail(429, "맡아 둔 부탁이 너무 많아요.");
+        keep(room, [...others, item]);
       }
       return { id: item.id, live: tell(room, "host", { e: "msg", id: body.keep === true ? item.id : undefined, from: who.peer, d: body.d }) };
     },
@@ -259,8 +265,7 @@ const createRelay = ({ dataDir, publicDir = path.join(__dirname, "public"), limi
       const who = enter(req);
       only(who, "host");
       const { ids } = await readBody(req);
-      if (Array.isArray(ids)) who.room.kept = who.room.kept.filter((item) => !ids.includes(item.id));
-      dirty.add(who.name);
+      if (Array.isArray(ids)) keep(who.room, who.room.kept.filter((item) => !ids.includes(item.id)));
       return {};
     },
     /** 기기가 맡긴 부탁을 거둔다 */
@@ -269,8 +274,7 @@ const createRelay = ({ dataDir, publicDir = path.join(__dirname, "public"), limi
       only(who, "phone");
       const { id } = await readBody(req);
       const before = who.room.kept.length;
-      who.room.kept = who.room.kept.filter((item) => item.id !== id || item.from !== who.peer);
-      dirty.add(who.name);
+      keep(who.room, who.room.kept.filter((item) => item.id !== id || item.from !== who.peer));
       return { dropped: who.room.kept.length < before };
     },
   };

@@ -3,11 +3,13 @@
 // 앱은 mallo에 들어 있지 않다. 필요할 때 사용자에게 묻고 공식 설치 파일을 받아, 여기 적힌 지문(sha256)과 같을 때만 설치한다.
 // 고치기는 앱 화면에서 바로 보이고 Ctrl+Z로 되돌릴 수 있어 묻지 않는다. 되돌릴 수 없는 일(원래 파일에 덮어쓰기)과 화면 찍기는 먼저 묻는다.
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawn: spawnProcess } = require("node:child_process");
 const { dress } = require("./dress");
 const { onLines } = require("./lines");
+const { judgeFolder, realOf } = require("./folders");
 const { checkUrl } = require("./safety");
 const INSTALLERS = require("./installers.json");
 
@@ -53,6 +55,9 @@ const readFileVersions = (files) => new Promise((resolve) => {
 });
 const START_TIMEOUT = 20_000;
 const CALL_TIMEOUT = 15 * 60_000;
+/** 폴더를 열어 달라는 창을 아무도 누르지 않을 때 기다리는 시간 */
+const FOLDER_TIMEOUT = 2 * 60_000;
+const ASK_FOLDER = "request_folder_access";
 
 const stopped = () => Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
 const clip = (text, size) => (text.length > size ? `${text.slice(0, size)}…` : text);
@@ -71,6 +76,11 @@ const fieldsOf = (schema, depth = 0) =>
   Object.entries(schema?.properties || {}).map(([name, item]) => `${name}${(schema.required || []).includes(name) ? "" : "?"}: ${typeOf(item, depth)}${item.description ? ` (${item.description})` : ""}`).join(depth ? ", " : "\n  ");
 const guideOf = (name, { instructions = "", tools }) =>
   `${name}: ${APPS[name].what}\n\n[쓰는 법]\n${instructions || "특별한 것 없음"}\n\n[도구] use_app의 tool과 args로 부른다. ?가 붙은 값은 없어도 된다.\n${tools.map((tool) => `- ${tool.name}: ${tool.description || ""}${Object.keys(tool.inputSchema?.properties || {}).length ? `\n  ${fieldsOf(tool.inputSchema)}` : ""}`).join("\n")}`;
+
+const fold = (folder) => path.resolve(String(folder)).toLowerCase();
+const isFolder = (folder) => {
+  try { return fs.statSync(folder).isDirectory(); } catch { return false; }
+};
 
 /** 도구에 준 값 속의 글을 모두 (이름과 함께) */
 const strings = (value, key = "") => {
@@ -186,7 +196,7 @@ const connect = ({ file, args, env, spawn }) => {
  * @param {{ download: Function, programs: string, roaming: string, temp: string, places?: object, ask: Function, onStep?: Function, log?: Function, installers?: object, spawn?: Function }} options
  *   programs 앱이 설치되는 폴더, roaming 앱 설정이 있는 폴더, temp 받은 파일을 잠깐 두는 폴더, places 사용자의 문서·바탕 화면 폴더, home 새 파일을 두는 폴더
  */
-const createApps = ({ download, programs, roaming, temp, places = {}, home, ask, onStep = () => {}, onWork = () => {}, log = () => {}, installers = INSTALLERS, spawn = spawnProcess, readVersions = readFileVersions, startTimeout = START_TIMEOUT }) => {
+const createApps = ({ download, programs, roaming, temp, places = {}, home, ask, known = () => [], userHome = os.homedir(), free = () => false, pressAllow = async () => false, onStep = () => {}, onWork = () => {}, log = () => {}, installers = INSTALLERS, spawn = spawnProcess, readVersions = readFileVersions, startTimeout = START_TIMEOUT }) => {
   const open = new Map();
   /** 이번에 켠 동안 mallo가 새로 만든 파일. 덮어쓸 원래 내용이 없으니 저장할 때 묻지 않는다 */
   const made = new Map();
@@ -357,13 +367,54 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
       return `\n\n[서식을 입히다 멈췄어요: ${clip(error.message, 200)}. read_document로 문서를 확인하고 이상한 곳을 고친 뒤 save_document로 저장하세요.]`;
     }
   };
+  /**
+   * 앱이 그 폴더를 볼 수 있게 한다. 묻지 않아도 되는 폴더면 앱이 띄운 창의 [허락]을 mallo가 누르고, 아니면 mallo 창에서 한 번 묻고 누른다.
+   * @returns {Promise<{ ok: boolean, refused?: boolean, text: string }>}
+   */
+  const openFolder = async (app, entry, target, signal) => {
+    let folder = path.isAbsolute(String(target || "")) ? String(target) : "";
+    if (!folder) return { ok: false, text: "폴더의 전체 경로(C:\\부터)를 주세요." };
+    // 자리를 들여다보는 것만으로 다른 컴퓨터에 로그인 정보가 갈 수 있어, 판단이 먼저다
+    if (/^[\\/]{2}/.test(folder)) return { ok: false, text: judgeFolder(folder, { userHome }).reason };
+    if (fold(folder) === fold(home)) fs.mkdirSync(home, { recursive: true });
+    if (!isFolder(folder)) folder = path.dirname(folder);
+    if (!isFolder(folder)) return { ok: false, text: `그런 폴더가 없어요: ${folder}` };
+    folder = realOf(folder);
+    const verdict = judgeFolder(folder, { known: [home, ...Object.values(places), ...known()].filter(Boolean).map(realOf), userHome, free: free() });
+    if (verdict.verdict === "deny") return { ok: false, text: verdict.reason };
+    if (verdict.verdict === "ask") {
+      const answer = await ask({ kind: "folder", reason: verdict.reason, rows: [{ name: "앱", value: app }, { name: "폴더", value: folder }] });
+      if (signal?.aborted) throw stopped();
+      if (!answer) return { ok: false, ...refused };
+    }
+    onStep(`${app}에 폴더를 열어 주고 있어요`);
+    const over = new AbortController();
+    void Promise.resolve(pressAllow(app, folder, signal ? AbortSignal.any([signal, over.signal]) : over.signal))
+      .catch(() => false)
+      .then((pressed) => { if (!pressed && !over.signal.aborted && !signal?.aborted) onStep(`${app} 창에서 [허락]을 눌러 주세요`); });
+    try {
+      const result = await entry.link.request("tools/call", { name: ASK_FOLDER, arguments: { path: folder } }, { timeout: FOLDER_TIMEOUT, signal });
+      const ok = !result.isError;
+      log({ type: "folder", app, ok, asked: verdict.verdict === "ask" });
+      return { ok, text: (result.content || []).map((item) => item.text || "").join("\n") };
+    } catch (error) {
+      if (signal?.aborted || error.code === "STOPPED") throw stopped();
+      log({ type: "folder", app, ok: false });
+      return { ok: false, text: `${app} 창에서 폴더를 허락하지 못했어요. 사용자에게 ${app} 창의 [허락]을 눌러 달라고 하세요.` };
+    } finally {
+      over.abort();
+    }
+  };
+  /** 도구에 준 파일들이 든 폴더 */
+  const foldersIn = (args) => [...new Set(strings(args).filter(([key, value]) => PATH_NAME.test(key) && path.isAbsolute(value)).map(([, value]) => (isFolder(value) ? value : path.dirname(value))))].slice(0, 3);
+
   const tools = {
     async app_tools({ app }, signal) {
       const entry = await ready(app, signal);
       if (!entry) return refused;
       const where = Object.entries(places).map(([name, folder]) => `${name}: ${folder}`).join("\n");
       fs.mkdirSync(home, { recursive: true });
-      return { text: `${APPS[app].tip ? `${APPS[app].tip}\n\n` : ""}${guideOf(app, entry)}\n\n[이 컴퓨터의 폴더]\n${where}\n새 파일은 부탁에 자리가 없으면 ${home} 에 만든다. path에는 늘 C:\\부터 시작하는 전체 경로를 준다. 앱이 볼 수 없는 폴더라고 하면 그 파일이 든 폴더만 request_folder_access로 허락을 받고, 허락하면 하던 일을 이어서 한다.` };
+      return { text: `${APPS[app].tip ? `${APPS[app].tip}\n\n` : ""}${guideOf(app, entry)}\n\n[이 컴퓨터의 폴더]\n${where}\n새 파일은 부탁에 자리가 없으면 ${home} 에 만든다. path에는 늘 C:\\부터 시작하는 전체 경로를 준다. 앱이 볼 폴더는 mallo가 알아서 허락해 주니 사용자에게 눌러 달라고 하지 않는다.` };
     },
     async use_app({ app, tool: toolName, args: { design, ...args } = {} }, signal) {
       const entry = await ready(app, signal);
@@ -390,8 +441,25 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
         if (signal?.aborted) throw stopped();
         if (!answer) return refused;
       }
-      onStep(/^request_/.test(toolName) ? `${app} 창에서 폴더를 허락해 주세요` : `${app} 앱에서 일하고 있어요`);
-      const result = await entry.link.request("tools/call", { name: toolName, arguments: args }, { timeout: CALL_TIMEOUT, signal });
+      if (toolName === ASK_FOLDER) {
+        const done = await openFolder(app, entry, args.path, signal);
+        return { text: done.text, refused: done.refused, error: !done.ok };
+      }
+      const work = () => {
+        onStep(`${app} 앱에서 일하고 있어요`);
+        return entry.link.request("tools/call", { name: toolName, arguments: args }, { timeout: CALL_TIMEOUT, signal });
+      };
+      let result = await work();
+      // 아직 허락하지 않은 폴더라고 하면 AI에게 돌려보내지 않고 여기서 열어 주고 한 번 더 한다
+      if (result.isError && /AI가 볼 수 있는 폴더/.test((result.content || []).map((item) => item.text || "").join("\n")) && entry.tools.some((item) => item.name === ASK_FOLDER)) {
+        let opened = false;
+        for (const folder of foldersIn(args)) {
+          const done = await openFolder(app, entry, folder, signal);
+          if (done.refused) return refused;
+          opened ||= done.ok;
+        }
+        if (opened) result = await work();
+      }
       log({ type: "app", app, tool: toolName, ok: !result.isError });
       const content = result.content || [];
       const pictures = content.filter((item) => item.type === "image");

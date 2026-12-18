@@ -21,6 +21,12 @@ files:
   - "!**/*.d.ts"
   - "!**/*.d.mts"
   - "!node_modules/@anthropic-ai/sdk/src/**"
+  # PDF에서 글을 꺼내는 데 쓰는 것만 넣는다 (그리는 부분은 쓰지 않는다)
+  - "!node_modules/@napi-rs/**"
+  - "!node_modules/pdfjs-dist/{build,web,types,wasm,iccs,image_decoders,standard_fonts}/**"
+  - "!node_modules/pdfjs-dist/webpack.mjs"
+  - "!node_modules/pdfjs-dist/legacy/{web,image_decoders}/**"
+  - "!node_modules/pdfjs-dist/legacy/build/{pdf,pdf.renderer,pdf.renderer.min,pdf.sandbox,pdf.sandbox.min,pdf.worker}.mjs"
 # Claude Desktop·Claude Code가 실행 파일을 Node 모드로 띄워 돌리는 파일은 app.asar 밖에 둔다
 asarUnpack:
   - desktop/mcp/server.js

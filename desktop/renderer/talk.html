@@ -7,13 +7,14 @@
     <link rel="stylesheet" href="talk.css" />
   </head>
   <body>
-    <aside class="rail" aria-label="주제">
+    <aside class="rail" aria-label="대화">
       <div class="find">
-        <input id="query" type="search" autocomplete="off" spellcheck="false" placeholder="주제와 기록에서 찾기" aria-label="주제와 기록에서 찾기" />
+        <input id="query" type="search" autocomplete="off" spellcheck="false" placeholder="대화와 기록에서 찾기" aria-label="대화와 기록에서 찾기" />
         <button class="button icon primary" id="new-topic" type="button" aria-label="새 대화" title="새 대화" data-icon="new"></button>
       </div>
       <p class="guest" id="guest" hidden></p>
-      <ol class="topics" id="topics" aria-label="주제 목록"></ol>
+      <ol class="topics" id="topics" aria-label="대화 목록"></ol>
+      <button class="button small more" id="topics-more" type="button" hidden>더 보기</button>
       <p class="none" id="topics-none" hidden></p>
       <div class="rail-foot">
         <button class="wiki-item" id="open-wiki" type="button" aria-pressed="false">
@@ -23,28 +24,38 @@
       </div>
     </aside>
 
+    <section class="ask-pin" id="ask-pin" hidden></section>
+
     <main class="main" id="topic-view">
       <header class="head">
         <div class="title">
           <h1 id="title"></h1>
           <form id="rename-form" class="rename" hidden>
-            <input id="rename" type="text" maxlength="60" autocomplete="off" spellcheck="false" aria-label="주제 이름" />
+            <input id="rename" type="text" maxlength="60" autocomplete="off" spellcheck="false" aria-label="대화 이름" />
             <button class="button small primary" type="submit">바꾸기</button>
             <button class="button small" id="rename-cancel" type="button">그만두기</button>
           </form>
         </div>
         <span class="chip" id="ai-chip"></span>
-        <span class="chip" id="state-chip" hidden></span>
+        <span class="chip" id="state-chip" role="status" aria-live="polite" hidden></span>
         <span class="grow"></span>
-        <button class="button small" id="rename-open" type="button" hidden data-icon="rename">이름 바꾸기</button>
-        <button class="button small" id="remove-topic" type="button" hidden data-icon="delete">지우기</button>
+        <button class="button small" id="rename-open" type="button" hidden data-icon="rename" aria-label="이름 바꾸기" title="이름 바꾸기"><span class="t">이름 바꾸기</span></button>
+        <button class="button small" id="remove-topic" type="button" hidden data-icon="delete" aria-label="지우기" title="지우기"><span class="t">지우기</span></button>
         <button class="button small stop" id="stop" type="button" hidden data-icon="stop">멈추기</button>
       </header>
-      <div class="log" id="log" aria-live="polite"></div>
+      <div class="log" id="log">
+        <div class="col" id="col">
+          <div id="banner"></div>
+          <div id="turns"></div>
+          <div id="live"></div>
+        </div>
+        <div class="empty" id="empty" hidden></div>
+        <button class="button small to-bottom" id="to-bottom" type="button" hidden>아래로 가기</button>
+      </div>
       <form class="input" id="composer">
         <ul class="attached" id="attached" aria-label="붙인 그림" hidden></ul>
         <div class="bar-row">
-          <button class="model" id="model" type="button" aria-haspopup="menu" aria-expanded="false" title="AI와 모델 고르기"><i class="orb" aria-hidden="true"></i><span id="model-name"></span><svg class="caret" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4" /></svg></button>
+          <button class="model" id="model" type="button" aria-haspopup="menu" aria-expanded="false" title="AI와 모델 고르기" aria-label="AI와 모델 고르기"><i class="orb" aria-hidden="true"></i><span id="model-name"></span><svg class="caret" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4" /></svg></button>
           <textarea id="text" rows="1" maxlength="4000" placeholder="" aria-label="부탁할 일"></textarea>
           <button class="button icon" id="add-image" type="button" aria-label="그림 붙이기" title="그림 붙이기 (붙여 넣거나 끌어다 놓아도 돼요)" data-icon="image"></button>
           <button class="button icon" id="mic" type="button" aria-label="말하기" title="말하기" data-icon="mic"></button>
@@ -61,20 +72,35 @@
       <header class="head">
         <div class="title"><h1>LLM 위키</h1></div>
         <span class="grow"></span>
-        <button class="button small" id="wiki-tidy" type="button" data-icon="tidy">지금 정리하기</button>
-        <button class="button small" data-call="wiki-open" type="button" data-icon="folder">폴더 열기</button>
-        <button class="button small" id="wiki-clear" type="button" data-icon="delete">모두 휴지통으로</button>
+        <button class="button small" id="wiki-tidy" type="button" data-icon="tidy" aria-label="지금 정리하기" title="지금 정리하기"><span class="t">지금 정리하기</span></button>
+        <button class="button small" data-call="wiki-open" type="button" data-icon="folder" aria-label="폴더 열기" title="폴더 열기"><span class="t">폴더 열기</span></button>
+        <button class="button small" id="wiki-clear" type="button" data-icon="delete" aria-label="모두 휴지통으로" title="모두 휴지통으로"><span class="t">모두 휴지통으로</span></button>
       </header>
       <div class="wiki-body">
+        <section class="work" id="work" aria-label="업무 폴더로 위키 만들기">
+          <div class="work-words">
+            <b id="work-title"></b>
+            <span id="work-about"></span>
+            <span class="work-path" id="work-path" hidden></span>
+          </div>
+          <div class="work-buttons">
+            <button class="button" id="work-folder" type="button" data-icon="folder" hidden>폴더 바꾸기</button>
+            <button class="button primary" id="work-go" type="button" data-icon="wiki"></button>
+            <button class="button" id="work-stop" type="button" hidden>멈추기</button>
+          </div>
+          <progress id="work-bar" max="1" hidden></progress>
+          <p class="work-message" id="work-message" aria-live="polite" hidden></p>
+          <p class="hint" id="work-hint"></p>
+        </section>
         <div class="map">
           <div id="wiki-map" class="wiki-map" role="group" aria-label="위키 그래프"></div>
           <p class="hint" id="map-about"></p>
         </div>
         <p class="hint" id="wiki-message" aria-live="polite"></p>
-        <p class="hint">지난 대화에서 앞으로도 쓸 내용만 골라 AI가 주제별로 적어 둬요. 마크다운 파일이라 열어서 고칠 수 있고, 고친 내용은 다음 부탁부터 따라요.</p>
+        <p class="hint">쓰면 쓸수록 쌓여요. 대화가 10개쯤 모일 때마다 앞으로도 쓸 내용만 골라 AI가 더하고 고쳐요. 이 컴퓨터의 폴더에 쪽마다 파일로 있어서 열어 고칠 수 있고, 고친 내용은 다음 부탁부터 따라요.</p>
         <article class="page-card" id="wiki-card" aria-live="polite" hidden></article>
         <ul class="pages" id="wiki-list"></ul>
-        <p class="none" id="wiki-none" hidden>아직 적어 둔 것이 없어요. 대화가 10개쯤 쌓이거나 "기억해 줘"라고 하면 정리해요.</p>
+        <p class="none" id="wiki-none" hidden>아직 적어 둔 것이 없어요. 위에서 업무 폴더를 고르면 바로 만들고, 대화가 10개쯤 쌓이거나 "기억해 줘"라고 해도 정리해요.</p>
         <div class="danger-zone">
           <span>지난 대화를 모두 지워요. 위키는 그대로 둬요.</span>
           <button class="button small" id="past-clear" type="button" data-icon="delete">지난 대화 모두 지우기</button>

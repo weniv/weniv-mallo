@@ -205,7 +205,8 @@ const createLocal = ({ fetch, places = PLACES }) => {
     };
 
     return {
-      addUser: (content) => messages.push({ role: "user", content }),
+      // 그림을 볼 수 있는 모델인지는 처음 물을 때 고른 뒤에야 안다. 그때 모양을 바꾼다
+      addUser: (content, images = []) => messages.push(images.length ? { role: "user", content, pictures: images } : { role: "user", content }),
       addResults(results) {
         for (const { id, name, text } of results) messages.push(chosen.kind === "ollama" ? { role: "tool", tool_name: name, content: text } : { role: "tool", tool_call_id: id, content: text });
         for (const { image } of results) {
@@ -221,6 +222,14 @@ const createLocal = ({ fetch, places = PLACES }) => {
       crowded: () => Math.max(tokens, guess()) > context - ROOM - ANSWER,
       async next({ signal, onText, onRedo, plain } = {}) {
         if (!chosen) await pick(signal);
+        for (const message of messages) {
+          if (!message.pictures) continue;
+          const { pictures, content } = message;
+          delete message.pictures;
+          if (!chosen.vision) message.content = `${content}\n(사용자가 그림 ${pictures.length}장을 붙였지만 이 모델은 그림을 볼 수 없다. 그림을 못 봤다고 말한다.)`;
+          else if (chosen.kind === "ollama") message.images = pictures.map((image) => image.data);
+          else message.content = [{ type: "text", text: content }, ...pictures.map((image) => ({ type: "image_url", image_url: { url: `data:${image.mime};base64,${image.data}` } }))];
+        }
         let out = hideThinking(onText);
         let result;
         const run = (again = false) => (chosen.kind === "ollama" ? viaOllama : viaOpenAI)({ signal, plain, out, again });

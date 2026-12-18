@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self' file:; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'" />
+    <title>weniv mallo 대화</title>
+    <link rel="stylesheet" href="talk.css" />
+  </head>
+  <body>
+    <aside class="rail" aria-label="주제">
+      <div class="find">
+        <input id="query" type="search" autocomplete="off" spellcheck="false" placeholder="주제와 기록에서 찾기" aria-label="주제와 기록에서 찾기" />
+        <button class="button icon primary" id="new-topic" type="button" aria-label="새 대화" title="새 대화"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg></button>
+      </div>
+      <p class="guest" id="guest" hidden></p>
+      <ol class="topics" id="topics" aria-label="주제 목록"></ol>
+      <p class="none" id="topics-none" hidden></p>
+      <div class="rail-foot">
+        <button class="wiki-item" id="open-wiki" type="button" aria-pressed="false">
+          <svg viewBox="0 0 34 34" aria-hidden="true"><g class="lines"><path d="M8 10L17 17L27 9M17 17L11 27M17 17L26 24" /></g><g class="dots"><circle cx="17" cy="17" r="3.4" /><circle cx="8" cy="10" r="2.2" /><circle cx="27" cy="9" r="2.2" /><circle cx="11" cy="27" r="2.2" /><circle cx="26" cy="24" r="2.2" /></g></svg>
+          <span><b>LLM 위키</b><small id="wiki-count"></small></span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main" id="topic-view">
+      <header class="head">
+        <div class="title">
+          <h1 id="title"></h1>
+          <form id="rename-form" class="rename" hidden>
+            <input id="rename" type="text" maxlength="60" autocomplete="off" spellcheck="false" aria-label="주제 이름" />
+            <button class="button small primary" type="submit">바꾸기</button>
+            <button class="button small" id="rename-cancel" type="button">그만두기</button>
+          </form>
+        </div>
+        <span class="chip" id="ai-chip"></span>
+        <span class="chip" id="state-chip" hidden></span>
+        <span class="grow"></span>
+        <button class="button small" id="rename-open" type="button" hidden>이름 바꾸기</button>
+        <button class="button small" id="remove-topic" type="button" hidden>지우기</button>
+        <button class="button small stop" id="stop" type="button" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5.5" y="5.5" width="9" height="9" rx="1.5" /></svg>멈추기</button>
+      </header>
+      <div class="log" id="log" aria-live="polite"></div>
+      <form class="input" id="composer">
+        <ul class="attached" id="attached" aria-label="붙인 그림" hidden></ul>
+        <textarea id="text" rows="2" maxlength="4000" placeholder="" aria-label="부탁할 일"></textarea>
+        <div class="input-foot">
+          <span class="hint" id="input-hint"></span>
+          <span class="grow"></span>
+          <button class="button small" id="add-image" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2" /><circle cx="8" cy="8.5" r="1.5" /><path d="M3.5 14l4-4 3 3 2-2 4 4" /></svg>그림 붙이기</button>
+          <button class="button small primary" id="send" type="submit">보내기 <kbd>Enter</kbd></button>
+        </div>
+        <input id="image-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
+      </form>
+    </main>
+
+    <main class="main wiki" id="wiki-view" hidden>
+      <header class="head">
+        <div class="title"><h1>LLM 위키</h1></div>
+        <span class="grow"></span>
+        <button class="button small" id="wiki-tidy" type="button">지금 정리하기</button>
+        <button class="button small" data-call="wiki-open" type="button">폴더 열기</button>
+        <button class="button small" id="wiki-clear" type="button">모두 휴지통으로</button>
+      </header>
+      <div class="wiki-body">
+        <p class="hint">지난 대화에서 앞으로도 쓸 내용만 골라 AI가 주제별로 적어 둬요. 마크다운 파일이라 열어서 고칠 수 있고, 고친 내용은 다음 부탁부터 따라요.</p>
+        <p class="hint" id="wiki-message" aria-live="polite"></p>
+        <div class="map">
+          <svg id="wiki-map" class="wiki-map" viewBox="0 0 400 270" role="group" aria-label="위키 그래프"></svg>
+          <p class="hint" id="map-about"></p>
+        </div>
+        <article class="page-card" id="wiki-card" aria-live="polite" hidden></article>
+        <ul class="pages" id="wiki-list"></ul>
+        <p class="none" id="wiki-none" hidden>아직 적어 둔 것이 없어요. 대화가 10개쯤 쌓이거나 "기억해 줘"라고 하면 정리해요.</p>
+        <div class="danger-zone">
+          <span>지난 대화를 모두 지워요. 위키는 그대로 둬요.</span>
+          <button class="button small" id="past-clear" type="button">지난 대화 모두 지우기</button>
+        </div>
+      </div>
+    </main>
+
+    <script src="graph.js"></script>
+    <script src="talk.js"></script>
+  </body>
+</html>

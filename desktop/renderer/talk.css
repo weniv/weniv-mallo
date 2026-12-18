@@ -1,0 +1,756 @@
+@font-face {
+  font-family: Pretendard;
+  src: url("../fonts/PretendardVariable.ttf");
+  font-weight: 45 920;
+}
+
+/* 대화 창. 위젯(style.css)과 같은 색을 쓰되, 오래 보는 창이라 비치지 않는 바탕에 둔다 */
+:root {
+  color-scheme: dark;
+  --bg: #15171d;
+  --rail: #1a1d24;
+  --raised: #1f222a;
+  --line: #2a2e38;
+  --lineStrong: #3a3f4b;
+  --ink: #e7e9ee;
+  --bright: #f3f4f7;
+  --sub: #8a90a0;
+  --dim: #6b7181;
+  --primary: #2e6ff2;
+  --primaryHover: #4a84ff;
+  --primaryA11y: #9dbdff;
+  --run: #4a84ff;
+  --wait: #f0b44c;
+  --done: #5d6372;
+  --fail: #ff8d85;
+  --ok: #7fd1a8;
+  --surface: #f6f7fa;
+  --ink-rgb: 22 24 32;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, Pretendard, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+html,
+body {
+  height: 100%;
+}
+body {
+  display: grid;
+  grid-template-columns: 290px 1fr;
+  margin: 0;
+  color: var(--ink);
+  background: var(--bg);
+  font: 14px/1.5 Pretendard, "Malgun Gothic", sans-serif;
+  word-break: keep-all;
+  overflow: hidden;
+}
+button,
+input,
+textarea {
+  color: inherit;
+  font: inherit;
+}
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+[hidden] {
+  display: none !important;
+}
+:focus-visible {
+  outline: 2px solid var(--primaryA11y);
+  outline-offset: 2px;
+}
+::-webkit-scrollbar {
+  width: 12px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 22%);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 6px;
+}
+.grow {
+  flex: 1;
+}
+.hint {
+  margin: 0;
+  color: var(--sub);
+  font-size: 13px;
+}
+kbd {
+  padding: 0 5px;
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: 4px;
+  font: 11px Pretendard, sans-serif;
+  opacity: 0.85;
+}
+
+/* 단추: 링크처럼 보이는 글자 단추는 쓰지 않는다 */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: none;
+  height: 34px;
+  padding: 0 14px;
+  color: var(--ink);
+  background: rgb(255 255 255 / 6%);
+  border: 1px solid var(--lineStrong);
+  border-radius: 8px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 12%);
+  border-color: #4b5160;
+}
+.button:active:not(:disabled) {
+  background: rgb(255 255 255 / 17%);
+}
+.button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.button.small {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+.button.primary {
+  color: #fff;
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.button.primary:hover:not(:disabled) {
+  background: var(--primaryHover);
+  border-color: var(--primaryHover);
+}
+.button.danger {
+  color: #fff;
+  background: #d63c36;
+  border-color: #d63c36;
+}
+.button.icon {
+  width: 34px;
+  padding: 0;
+}
+.button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.button.icon svg {
+  width: 18px;
+  height: 18px;
+}
+.button.stop svg rect {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* ── 왼쪽: 주제 ── */
+.rail {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--rail);
+  border-right: 1px solid var(--line);
+}
+.find {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+}
+.find input {
+  flex: 1;
+  height: 34px;
+  padding: 0 12px;
+  background: #23262f;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.find input:focus {
+  border-color: var(--lineStrong);
+  outline: none;
+}
+.guest {
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  color: var(--primaryA11y);
+  background: rgb(74 132 255 / 12%);
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+.topics {
+  flex: 1;
+  margin: 0;
+  padding: 0 0 8px;
+  list-style: none;
+  overflow-y: auto;
+}
+.group {
+  padding: 12px 16px 4px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.topic {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  gap: 1px 8px;
+  width: 100%;
+  padding: 9px 14px 9px 13px;
+  text-align: left;
+  border-left: 3px solid transparent;
+}
+.topic:hover {
+  background: rgb(255 255 255 / 4%);
+}
+.topic[aria-current="true"] {
+  background: #252a35;
+  border-left-color: var(--primary);
+}
+.topic b {
+  overflow: hidden;
+  font-weight: 550;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.topic time {
+  padding-top: 1px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.topic em {
+  grid-column: 2 / 4;
+  overflow: hidden;
+  color: var(--sub);
+  font-size: 12px;
+  font-style: normal;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dot {
+  width: 9px;
+  height: 9px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--done);
+}
+.dot.running {
+  background: var(--run);
+  box-shadow: 0 0 0 3px rgb(74 132 255 / 25%);
+}
+.dot.asking {
+  background: var(--wait);
+  box-shadow: 0 0 0 3px rgb(240 180 76 / 22%);
+}
+.dot.queued {
+  background: transparent;
+  border: 2px solid var(--run);
+}
+.dot.stopped,
+.dot.failed {
+  background: var(--fail);
+}
+.dot.draft {
+  background: transparent;
+  border: 2px dashed var(--sub);
+}
+.none {
+  margin: 8px 16px;
+  color: var(--sub);
+  font-size: 13px;
+}
+.rail-foot {
+  padding: 10px;
+  border-top: 1px solid var(--line);
+}
+.wiki-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 10px;
+}
+.wiki-item:hover {
+  background: rgb(255 255 255 / 5%);
+}
+.wiki-item[aria-pressed="true"] {
+  background: #252a35;
+  border-color: var(--lineStrong);
+}
+.wiki-item svg {
+  flex: none;
+  width: 34px;
+  height: 34px;
+}
+.wiki-item .lines path {
+  fill: none;
+  stroke: #4a5164;
+  stroke-width: 1.2;
+}
+.wiki-item .dots circle {
+  fill: var(--primaryA11y);
+}
+.wiki-item span {
+  display: grid;
+}
+.wiki-item small {
+  color: var(--sub);
+  font-size: 12px;
+}
+
+/* ── 오른쪽: 기록 ── */
+.main {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;
+  padding: 10px 16px 10px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.title {
+  min-width: 0;
+}
+.head h1 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rename {
+  display: flex;
+  gap: 6px;
+}
+.rename input {
+  width: 260px;
+  height: 30px;
+  padding: 0 10px;
+  background: #23262f;
+  border: 1px solid var(--lineStrong);
+  border-radius: 8px;
+}
+.chip {
+  flex: none;
+  padding: 3px 10px;
+  color: #b3b8c4;
+  background: #262a33;
+  border-radius: 999px;
+  font-size: 12px;
+}
+.chip.running {
+  color: var(--primaryA11y);
+  background: rgb(74 132 255 / 18%);
+}
+.chip.asking {
+  color: var(--wait);
+  background: rgb(240 180 76 / 15%);
+}
+.chip.queued {
+  color: var(--primaryA11y);
+  background: transparent;
+  border: 1px solid rgb(74 132 255 / 45%);
+}
+.chip.stopped,
+.chip.failed {
+  color: var(--fail);
+  background: rgb(255 141 133 / 12%);
+}
+.log {
+  flex: 1;
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 1.75;
+}
+/* 시각과 표시만 고정폭으로 줄을 맞춘다. 한글은 고정폭 글꼴에 없어 넓게 벌어진다 */
+.line time,
+.line .mark {
+  font: 12.5px/1.95 var(--mono);
+}
+.turn + .turn {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+.line {
+  display: grid;
+  grid-template-columns: 46px 18px 1fr;
+  gap: 4px;
+}
+.line time {
+  color: var(--dim);
+}
+.line .mark {
+  color: var(--dim);
+}
+.line .text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.line.me .mark {
+  color: var(--primaryA11y);
+}
+.line.me .text {
+  color: var(--bright);
+  font-weight: 600;
+}
+.line.note .text {
+  color: var(--bright);
+}
+.tag {
+  margin-left: 8px;
+  padding: 1px 7px;
+  color: var(--primaryA11y);
+  background: rgb(74 132 255 / 18%);
+  border-radius: 6px;
+  font: 11.5px Pretendard, sans-serif;
+  white-space: nowrap;
+}
+.line.step .text {
+  color: #b3b8c4;
+}
+.line.now .text::after {
+  content: "▍";
+  color: var(--run);
+}
+.answer {
+  margin: 6px 0 0 68px;
+  padding: 10px 14px;
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: 14px/1.6 Pretendard, sans-serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.answer.stopped,
+.answer.failed {
+  color: #c9ccd4;
+  border-color: rgb(255 141 133 / 35%);
+}
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0 68px;
+}
+.file {
+  padding: 2px 9px;
+  color: #c9ccd4;
+  background: #23262f;
+  border-radius: 6px;
+  font: 12px Pretendard, sans-serif;
+}
+.pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 2px 68px;
+}
+.pictures img {
+  max-width: 180px;
+  max-height: 120px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  object-fit: cover;
+}
+.ask {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0 68px;
+  padding: 12px 14px;
+  background: rgb(240 180 76 / 9%);
+  border: 1px solid rgb(240 180 76 / 40%);
+  border-radius: 10px;
+  font-family: Pretendard, sans-serif;
+}
+.ask b {
+  color: var(--bright);
+}
+.ask dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+.ask dt {
+  color: var(--sub);
+}
+.ask dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.ask .buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.later {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 0 68px;
+  padding: 8px 12px;
+  border: 1px dashed rgb(74 132 255 / 45%);
+  border-radius: 10px;
+  font-family: Pretendard, sans-serif;
+}
+.later span {
+  flex: 1;
+}
+.later small {
+  color: var(--primaryA11y);
+}
+.empty {
+  display: grid;
+  place-content: center;
+  gap: 6px;
+  height: 100%;
+  color: var(--sub);
+  text-align: center;
+  font-family: Pretendard, sans-serif;
+}
+.empty b {
+  color: var(--ink);
+  font-size: 16px;
+}
+
+/* 입력 */
+.input {
+  margin: 0 16px 16px;
+  padding: 10px 12px;
+  background: var(--raised);
+  border: 1px solid #333845;
+  border-radius: 14px;
+}
+.input:focus-within {
+  border-color: #4b5160;
+}
+.input.drop {
+  border-color: var(--primary);
+  border-style: dashed;
+}
+.input textarea {
+  display: block;
+  width: 100%;
+  max-height: 200px;
+  padding: 2px 2px 6px;
+  resize: none;
+  background: none;
+  border: 0;
+  outline: none;
+  line-height: 1.55;
+}
+.input textarea::placeholder {
+  color: var(--sub);
+}
+.input-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.attached {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.attached li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 4px;
+  background: #2a2e38;
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+.attached img {
+  width: 40px;
+  height: 30px;
+  border-radius: 5px;
+  object-fit: cover;
+}
+.attached .button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+/* ── 위키 ── */
+.wiki-body {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 16px 20px 24px;
+  overflow-y: auto;
+}
+.map {
+  display: grid;
+  gap: 6px;
+  max-width: 620px;
+}
+.wiki-map {
+  display: block;
+  width: 100%;
+  background: #181b22;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  touch-action: none;
+}
+.wiki-map line {
+  stroke: rgb(255 255 255 / 45%);
+  stroke-width: 1.2;
+}
+.wiki-map .mine {
+  stroke: rgb(255 255 255 / 22%);
+}
+.wiki-map line.lit {
+  stroke: var(--primaryA11y);
+  stroke-width: 2;
+}
+.wiki-map circle {
+  fill: var(--primary);
+}
+.wiki-map .me circle {
+  fill: var(--surface);
+}
+.wiki-map text {
+  fill: var(--surface);
+  stroke: rgb(var(--ink-rgb));
+  stroke-width: 4;
+  paint-order: stroke;
+  font-size: 12px;
+  text-anchor: middle;
+  pointer-events: none;
+}
+.wiki-map .me text {
+  fill: rgb(var(--ink-rgb));
+  stroke: none;
+  font-weight: 700;
+}
+.wiki-map .quiet {
+  visibility: hidden;
+}
+.wiki-map g:hover .quiet,
+.wiki-map g:focus-visible .quiet,
+.wiki-map .on .quiet {
+  visibility: visible;
+}
+.wiki-map g[role="button"] {
+  cursor: pointer;
+}
+.wiki-map .on circle {
+  fill: var(--primaryHover);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.wiki-map .dim {
+  opacity: 0.3;
+}
+.wiki-map g:focus {
+  outline: none;
+}
+.wiki-map g:focus-visible circle {
+  stroke: var(--surface);
+  stroke-width: 3;
+}
+.wiki-map.ghost g:not(.me) circle {
+  fill: none;
+  stroke: rgb(255 255 255 / 50%);
+  stroke-dasharray: 3 3;
+}
+.wiki-map.ghost line {
+  stroke-dasharray: 4 4;
+}
+.wiki-map.ghost g:not(.me) text {
+  fill: #b3b8c4;
+}
+.pages {
+  display: grid;
+  gap: 10px;
+  max-width: 760px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pages li,
+.page-card {
+  padding: 12px 14px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.page-card {
+  max-width: 760px;
+  border-color: rgb(74 132 255 / 45%);
+}
+.page-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.page-head b {
+  flex: 1;
+  font-size: 15px;
+}
+.page-text {
+  margin: 0;
+  color: #c9ccd4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.page-text .link {
+  padding: 0 4px;
+  color: var(--primaryA11y);
+  background: rgb(74 132 255 / 14%);
+  border-radius: 4px;
+}
+.danger-zone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 760px;
+  margin-top: 8px;
+  padding: 12px 14px;
+  color: var(--sub);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

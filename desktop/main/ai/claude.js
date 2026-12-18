@@ -69,8 +69,9 @@ const createClaude = ({ fetch, getKey }) => {
     };
 
     return {
-      addUser(text) {
-        messages.push({ role: "user", content: text });
+      /** images: 사용자가 붙인 그림 [{ mime, data(base64) }] */
+      addUser(text, images = []) {
+        messages.push({ role: "user", content: images.length ? [...images.map((image) => ({ type: "image", source: { type: "base64", media_type: image.mime, data: image.data } })), { type: "text", text }] : text });
       },
       addResults(results) {
         messages.push({

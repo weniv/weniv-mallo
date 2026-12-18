@@ -1,0 +1,559 @@
+// 대화 창: 왼쪽에 주제와 상태, 오른쪽에 그 주제의 기록. 일하는 중에도 적을 수 있고 그림을 붙인다.
+// 위젯과 같은 앱 본체(window.mallo)를 쓴다. 기록은 본체가 잠가 둔 지난 대화에서 읽는다.
+const $ = (selector) => document.querySelector(selector);
+const call = (name, ...args) => window.mallo.call(name, ...args);
+const node = (tag, props = {}, ...children) => {
+  const item = Object.assign(document.createElement(tag), props);
+  item.append(...children.filter((child) => child !== null && child !== undefined && child !== false));
+  return item;
+};
+const button = (text, className = "button small") => node("button", { type: "button", className, textContent: text });
+const calmly = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+const AI = { chatgpt: "ChatGPT", claude: "Claude", local: "내 컴퓨터 AI" };
+const STATES = { running: "일하는 중", asking: "물어보는 중", queued: "차례 기다림", done: "끝남", stopped: "멈춤", failed: "안 됨", draft: "새 대화" };
+const NOTE = "› "; // 한 일 목록 속의 사용자가 더 한 말
+const MORE = /\n\(일하는 동안 더 한 말\) [\s\S]*$/; // 기억한 부탁 끝에 붙인 더 한 말 (기록에는 한 일 사이에 따로 보인다)
+const MAX_SIDE = 1600; // 붙이는 그림의 긴 변
+const MAX_BYTES = 1_500_000;
+
+let state = null;
+let view = location.hash === "#wiki" ? "wiki" : "topic";
+let selected = null; // 보고 있는 주제 번호. 0은 아직 부탁하지 않은 새 대화
+let topics = [];
+let shown = null; // 오른쪽에 그린 주제 { id, title, turns }
+let listKey = "";
+let topicKey = "";
+let attached = []; // [{ mime, data, url, name }]
+
+const pad = (value) => String(value).padStart(2, "0");
+const hm = (at) => {
+  const date = new Date(at);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+const dayOf = (at) => {
+  const date = new Date(at);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+};
+const groupOf = (topic) => {
+  if (["running", "asking", "queued"].includes(topic.state) || topic.id === state?.topic) return "지금";
+  const today = dayOf(Date.now());
+  const day = dayOf(topic.at);
+  if (day === today) return "오늘";
+  if (day === today - 86_400_000) return "어제";
+  const date = new Date(topic.at);
+  return `${date.getMonth() + 1}월 ${date.getDate()}일`;
+};
+const timeOf = (topic) => (dayOf(topic.at) === dayOf(Date.now()) || groupOf(topic) === "어제" ? hm(topic.at) : "");
+const subOf = (topic) => {
+  if (topic.state === "running") return `일하는 중 · ${state?.step || "생각하고 있어요"}`;
+  if (topic.state === "asking") return `물어보는 중 · ${state?.ask?.title || ""}`;
+  if (topic.state === "queued") return "차례 기다림 · 지금 하는 일 다음에 해요";
+  if (topic.state === "stopped") return "멈춤 · 이어서 적으면 다시 해요";
+  if (topic.state === "failed") return "안 됨 · 이어서 적으면 다시 해요";
+  if (topic.files?.length) return `끝남 · ${topic.files.map((file) => file.split(/[\\/]/).pop()).join(", ")}`;
+  return topic.answer || topic.last || "";
+};
+const connected = () => !!state && state[state.settings.ai]?.connected;
+
+// ── 주제 목록 ──
+const loadTopics = async () => {
+  const query = $("#query").value.trim();
+  const found = await call("topics", { query });
+  topics = found.topics;
+  if (selected === null) selected = state?.run?.topic || found.current || 0;
+  drawTopics();
+  drawHead();
+  drawInput();
+};
+const drawTopics = () => {
+  const list = $("#topics");
+  const rows = [];
+  // 아직 부탁하지 않은 새 대화도 목록에 보인다
+  const items = selected === 0 && !$("#query").value.trim() ? [{ id: 0, title: "새 대화", at: Date.now(), state: "draft" }, ...topics] : topics;
+  let group = "";
+  for (const topic of items) {
+    const name = topic.id === 0 ? "지금" : groupOf(topic);
+    if (name !== group) {
+      group = name;
+      rows.push(node("li", { className: "group", textContent: name }));
+    }
+    const item = node(
+      "button",
+      { type: "button", className: "topic" },
+      node("i", { className: `dot ${topic.state}`, title: STATES[topic.state] || "" }),
+      node("b", { textContent: topic.title }),
+      node("time", { textContent: topic.id ? timeOf(topic) : "" }),
+      node("em", { textContent: topic.id ? subOf(topic) : "부탁을 적으면 새 주제가 돼요" }),
+    );
+    item.setAttribute("aria-current", String(view === "topic" && topic.id === selected));
+    item.setAttribute("aria-label", `${topic.title}, ${STATES[topic.state] || ""}`);
+    item.addEventListener("click", () => pick(topic.id));
+    rows.push(node("li", {}, item));
+  }
+  list.replaceChildren(...rows);
+  const none = !items.length;
+  toggle($("#topics-none"), none);
+  $("#topics-none").textContent = $("#query").value.trim() ? "찾는 대화가 없어요." : "아직 지난 대화가 없어요.";
+};
+const toggle = (item, visible) => {
+  item.hidden = !visible;
+};
+
+const pick = (id) => {
+  selected = id;
+  view = "topic";
+  shown = null;
+  topicKey = "";
+  editing(false);
+  drawView();
+  drawTopics();
+  loadTopic();
+  $("#text").focus();
+};
+
+// ── 한 주제의 기록 ──
+const loadTopic = async () => {
+  if (!selected) {
+    shown = { id: 0, title: "", turns: [] };
+  } else {
+    const id = selected;
+    const found = await call("topic", id);
+    if (id !== selected) return;
+    shown = found;
+  }
+  drawHead();
+  drawLog();
+};
+const topicNow = () => topics.find((topic) => topic.id === selected) || null;
+const stateOf = () => (selected ? topicNow()?.state || "done" : "draft");
+
+const drawHead = () => {
+  if (!state) return;
+  const topic = topicNow();
+  const now = stateOf();
+  $("#title").textContent = selected ? shown?.title || topic?.title || "" : "새 대화";
+  $("#ai-chip").textContent = AI[state.settings.ai] || "";
+  const live = ["running", "asking", "queued", "stopped", "failed"].includes(now);
+  toggle($("#state-chip"), live);
+  $("#state-chip").className = `chip ${now}`;
+  $("#state-chip").textContent = now === "running" && state.run?.steps ? `${STATES.running} · ${state.run.steps.filter((step) => !step.startsWith(NOTE)).length}단계` : STATES[now] || "";
+  const working = now === "running" || now === "asking";
+  toggle($("#stop"), working);
+  toggle($("#rename-open"), !!selected && !working && !$("#title").hidden);
+  toggle($("#remove-topic"), !!selected && !working && !$("#title").hidden);
+};
+
+const stepLine = (text, at = "") => {
+  const note = text.startsWith(NOTE);
+  return node(
+    "div",
+    { className: `line ${note ? "note" : "step"}` },
+    node("time", { textContent: at }),
+    node("span", { className: "mark", textContent: note ? "›" : "·" }),
+    node("span", { className: "text" }, note ? text.slice(NOTE.length) : text, note ? node("span", { className: "tag", textContent: "일하는 중에 적음" }) : null),
+  );
+};
+const meLine = (text, at) =>
+  node("div", { className: "line me" }, node("time", { textContent: at ? hm(at) : "" }), node("span", { className: "mark", textContent: "›" }), node("span", { className: "text", textContent: text }));
+
+const pictures = (names) => {
+  if (!names?.length) return null;
+  const box = node("div", { className: "pictures" });
+  for (const name of names) {
+    const img = node("img", { alt: "붙인 그림" });
+    call("image", name).then((url) => {
+      if (url) img.src = url;
+      else img.replaceWith(node("span", { className: "file", textContent: "그림 (지워졌어요)" }));
+    });
+    box.append(img);
+  }
+  return box;
+};
+const files = (list) => (list?.length ? node("div", { className: "files" }, ...list.map((file) => node("span", { className: "file", title: file, textContent: file.split(/[\\/]/).pop() }))) : null);
+
+const turnBlock = (turn) =>
+  node(
+    "section",
+    { className: "turn" },
+    meLine(turn.user.replace(MORE, ""), turn.at),
+    pictures(turn.images),
+    ...(turn.steps || []).map((step) => stepLine(step)),
+    node("div", { className: `answer ${turn.end}`, textContent: turn.ai || "" }),
+    files(turn.files),
+  );
+
+/** 지금 하고 있는 부탁. 아직 지난 대화에 남지 않았으니 본체가 보내 주는 상태로 그린다 */
+const liveBlock = () => {
+  const { run } = state;
+  const block = node("section", { className: "turn live" }, meLine(run.text, run.at));
+  if (run.images.length) block.append(pictures(run.images));
+  else if (run.count) block.append(node("div", { className: "files" }, node("span", { className: "file", textContent: `그림 ${run.count}장 붙임` })));
+  const lines = run.steps.map((step) => stepLine(step));
+  block.append(...lines);
+  // 지금 쓰고 있는 답
+  const last = state.messages[state.messages.length - 1];
+  if (last?.role === "ai" && last.text) block.append(node("div", { className: "answer", textContent: last.text }));
+  if (state.ask) {
+    const { ask } = state;
+    const yes = button(ask.yes, `button small ${ask.careful ? "danger" : "primary"}`);
+    const no = button("안 하기");
+    yes.addEventListener("click", () => call("answer", ask.id, true));
+    no.addEventListener("click", () => call("answer", ask.id, false));
+    block.append(
+      node(
+        "div",
+        { className: "ask", role: "alertdialog", "aria-label": ask.title },
+        node("b", { textContent: ask.title }),
+        ask.reason ? node("p", { className: "hint", textContent: ask.reason }) : null,
+        node("dl", {}, ...ask.rows.flatMap(({ name, value }) => [node("dt", { textContent: name }), node("dd", { textContent: value })])),
+        node("div", { className: "buttons" }, no, yes),
+      ),
+    );
+  } else if (state.step && state.step === run.steps.at(-1) && lines.length) {
+    // 지금 하는 단계는 마지막 줄이다
+    lines.at(-1).classList.add("now");
+  } else {
+    block.append(node("div", { className: "line step now" }, node("time"), node("span", { className: "mark", textContent: "·" }), node("span", { className: "text", textContent: state.step || "생각하고 있어요" })));
+  }
+  return block;
+};
+const laterBlocks = () =>
+  state.later
+    .filter((item) => item.topic === selected)
+    .map((item) => {
+      const remove = button("빼기");
+      remove.setAttribute("aria-label", `차례 기다리는 부탁 빼기: ${item.text}`);
+      remove.addEventListener("click", () => call("later-remove", item.key));
+      return node("div", { className: "later" }, node("span", {}, node("small", { textContent: "차례 기다림 · " }), item.text, item.count ? ` (그림 ${item.count}장)` : ""), remove);
+    });
+
+const drawLog = () => {
+  if (!state || !shown) return;
+  const log = $("#log");
+  const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 40;
+  const blocks = (shown.turns || []).map(turnBlock);
+  if (state.run && state.run.topic === selected) blocks.push(liveBlock());
+  blocks.push(...laterBlocks());
+  if (!blocks.length) {
+    const ai = AI[state.settings.ai];
+    log.replaceChildren(
+      node(
+        "div",
+        { className: "empty" },
+        node("b", { textContent: selected ? "기록이 없어요" : "무엇을 해 드릴까요?" }),
+        node("span", { textContent: selected ? "" : `아래에 적고 Enter를 누르면 ${ai}${/[가-힣]$/.test(ai) ? "가" : "이"} 이 컴퓨터에서 일해요.` }),
+      ),
+    );
+    return;
+  }
+  log.replaceChildren(...blocks);
+  if (stick) log.scrollTop = log.scrollHeight;
+};
+
+// ── 이름 바꾸기·지우기·멈추기 ──
+const editing = (on) => {
+  toggle($("#rename-form"), on);
+  toggle($("#title"), !on);
+  if (on) {
+    $("#rename").value = $("#title").textContent;
+    $("#rename").focus();
+    $("#rename").select();
+  }
+  drawHead();
+};
+$("#rename-open").addEventListener("click", () => editing(true));
+$("#rename-cancel").addEventListener("click", () => editing(false));
+$("#rename-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await call("topic-rename", selected, $("#rename").value);
+  shown.title = $("#rename").value.trim();
+  editing(false);
+  loadTopics();
+});
+$("#rename").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") editing(false);
+});
+/** 지우는 것은 한 번 더 눌러야 한다 */
+const sure = (item, ask, done) => {
+  const name = item.textContent;
+  let timer = null;
+  const calm = () => {
+    clearTimeout(timer);
+    timer = null;
+    item.textContent = name;
+    item.classList.remove("danger");
+  };
+  item.addEventListener("click", async () => {
+    if (!timer) {
+      item.textContent = ask;
+      item.classList.add("danger");
+      timer = setTimeout(calm, 4000);
+      return;
+    }
+    calm();
+    await done();
+  });
+};
+sure($("#remove-topic"), "한 번 더 누르면 지워요", async () => {
+  if (await call("topic-remove", selected)) pick(0);
+});
+sure($("#past-clear"), "한 번 더 누르면 모두 지워요", async () => {
+  await call("past-clear");
+  selected = 0;
+  loadTopics();
+});
+sure($("#wiki-clear"), "한 번 더 누르면 모두 휴지통으로", async () => {
+  await call("wiki-clear");
+  loadWiki();
+});
+$("#stop").addEventListener("click", () => call("stop"));
+$("#new-topic").addEventListener("click", () => pick(0));
+let searching = null;
+$("#query").addEventListener("input", () => {
+  clearTimeout(searching);
+  searching = setTimeout(loadTopics, 200);
+});
+
+// ── 적기 ──
+const text = $("#text");
+const grow = () => {
+  text.style.height = "";
+  text.style.height = `${Math.min(text.scrollHeight, 200)}px`;
+};
+const drawInput = () => {
+  if (!state) return;
+  const ai = state.settings.ai;
+  const ok = connected();
+  const now = stateOf();
+  const viaApp = ai === "claude" && !ok && (state.apps.desktop || state.apps.code);
+  text.placeholder = !ok ? (viaApp ? "Claude 앱(Desktop·Code)에서 부탁해 주세요. 이 창에서 쓰려면 Claude API 키가 필요해요" : "먼저 위젯에서 AI를 연결해 주세요") : now === "running" || now === "asking" ? "이어서 적으면 하던 일에 바로 반영해요" : state.busy || state.guest ? "적어 두면 지금 하는 일 다음에 해요" : "부탁할 일을 적으세요";
+  text.disabled = !ok;
+  $("#send").disabled = !ok;
+  $("#add-image").disabled = !ok;
+  $("#input-hint").textContent = !ok ? "" : now === "running" || now === "asking" ? "같은 주제에 적은 말은 다음 단계 전에 AI가 읽어요" : attached.length ? `그림 ${attached.length}장을 함께 보내요` : "그림은 붙여 넣거나(Ctrl+V) 끌어다 놓아요";
+};
+const send = async () => {
+  const words = text.value.trim();
+  if (!words || !connected()) return;
+  const images = attached.map(({ mime, data }) => ({ mime, data }));
+  text.value = "";
+  attached = [];
+  drawAttached();
+  grow();
+  const result = await call("talk-send", { text: words, topic: selected, images });
+  if (result?.topic) selected = result.topic;
+  topicKey = "";
+  await loadTopics();
+  loadTopic();
+};
+$("#composer").addEventListener("submit", (event) => {
+  event.preventDefault();
+  send();
+});
+text.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    send();
+  }
+});
+text.addEventListener("input", grow);
+
+// 그림 붙이기: 너무 크면 줄인다
+const readImage = (file) =>
+  new Promise((resolve) => {
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) return resolve(null);
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+      let out = null;
+      if (scale < 1 || file.size > MAX_BYTES) {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.naturalWidth * scale);
+        canvas.height = Math.round(img.naturalHeight * scale);
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        out = canvas.toDataURL("image/jpeg", 0.86);
+      }
+      URL.revokeObjectURL(url);
+      if (out) return resolve({ mime: "image/jpeg", data: out.split(",")[1], url: out, name: file.name || "그림" });
+      const reader = new FileReader();
+      reader.onload = () => resolve({ mime: file.type, data: String(reader.result).split(",")[1], url: String(reader.result), name: file.name || "그림" });
+      reader.readAsDataURL(file);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
+const addImages = async (list) => {
+  for (const file of list) {
+    if (attached.length >= 6) break;
+    const image = await readImage(file);
+    if (image) attached.push(image);
+  }
+  drawAttached();
+};
+const drawAttached = () => {
+  const box = $("#attached");
+  box.replaceChildren(
+    ...attached.map((image, index) => {
+      const remove = node("button", { type: "button", className: "button small", title: "빼기", ariaLabel: `${image.name} 빼기` });
+      remove.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8" /></svg>';
+      remove.addEventListener("click", () => {
+        attached.splice(index, 1);
+        drawAttached();
+      });
+      return node("li", {}, node("img", { src: image.url, alt: "" }), node("span", { textContent: image.name.length > 18 ? `${image.name.slice(0, 16)}…` : image.name }), remove);
+    }),
+  );
+  toggle(box, attached.length > 0);
+  drawInput();
+};
+text.addEventListener("paste", (event) => {
+  const images = [...event.clipboardData.files].filter((file) => file.type.startsWith("image/"));
+  if (!images.length) return;
+  event.preventDefault();
+  addImages(images);
+});
+$("#add-image").addEventListener("click", () => $("#image-file").click());
+$("#image-file").addEventListener("change", (event) => {
+  addImages([...event.target.files]);
+  event.target.value = "";
+});
+const composer = $("#composer");
+for (const name of ["dragenter", "dragover"]) composer.addEventListener(name, (event) => {
+  if (![...event.dataTransfer.items].some((item) => item.type.startsWith("image/"))) return;
+  event.preventDefault();
+  composer.classList.add("drop");
+});
+for (const name of ["dragleave", "drop"]) composer.addEventListener(name, () => composer.classList.remove("drop"));
+composer.addEventListener("drop", (event) => {
+  const images = [...event.dataTransfer.files].filter((file) => file.type.startsWith("image/"));
+  if (!images.length || !connected()) return;
+  event.preventDefault();
+  addImages(images);
+});
+// 창 밖에 떨어뜨린 파일을 브라우저처럼 열지 않는다
+for (const name of ["dragover", "drop"]) window.addEventListener(name, (event) => event.preventDefault());
+
+// ── 위키 ──
+let wikiPages = [];
+const graph = createGraph({ svg: $("#wiki-map"), onPick: (title) => goPage(title), calm: () => calmly.matches });
+/** 글 속의 [[쪽 이름]]은 누르면 그 쪽으로 간다 */
+const linked = (body, titles) =>
+  body.split(/(\[\[[^\]]+\]\])/).map((part) => {
+    const name = /^\[\[([^\]|#]+)/.exec(part)?.[1].trim();
+    if (!name) return part;
+    if (!titles.includes(name)) return name;
+    const link = node("button", { type: "button", className: "link", textContent: name });
+    link.addEventListener("click", () => goPage(name));
+    return link;
+  });
+const pageRows = ({ title, text: body }, ...more) => {
+  const edit = button("고치기");
+  const remove = button("지우기");
+  edit.setAttribute("aria-label", `${title} 고치기`);
+  remove.setAttribute("aria-label", `${title} 지우기`);
+  edit.addEventListener("click", () => call("wiki-open", title));
+  remove.addEventListener("click", async () => {
+    await call("wiki-remove", title);
+    loadWiki();
+  });
+  const content = node("p", { className: "page-text" });
+  content.append(...linked(body.trim(), wikiPages.map((page) => page.title)));
+  return [node("div", { className: "page-head" }, node("b", { textContent: title }), edit, remove, ...more), content];
+};
+const goPage = (title) => {
+  const card = $("#wiki-card");
+  const found = wikiPages.find((item) => item.title === title);
+  graph.pick(found ? title : "");
+  toggle(card, !!found);
+  if (found) {
+    const close = button("닫기");
+    close.addEventListener("click", () => goPage(""));
+    card.replaceChildren(...pageRows(found, close));
+    requestAnimationFrame(() => card.scrollIntoView({ block: "nearest", behavior: calmly.matches ? "auto" : "smooth" }));
+  }
+};
+const loadWiki = async () => {
+  wikiPages = await call("wiki");
+  if (view === "wiki") graph.draw(wikiPages);
+  $("#wiki-count").textContent = wikiPages.length ? `쪽 ${wikiPages.length}개` : "아직 비어 있어요";
+  $("#map-about").textContent = wikiPages.length ? "점은 AI가 적어 둔 쪽이에요. 누르면 내용이 나오고, 끌면 움직여요." : "아직 적어 둔 것이 없어요. 부탁이 쌓이면 이런 내용을 골라 적고 서로 이어요.";
+  $("#wiki-list").replaceChildren(...wikiPages.map((item) => node("li", {}, ...pageRows(item))));
+  const open = $("#wiki-card .page-head b")?.textContent;
+  if (!$("#wiki-card").hidden) {
+    if (wikiPages.some((item) => item.title === open)) goPage(open);
+    else toggle($("#wiki-card"), false);
+  }
+  toggle($("#wiki-none"), !wikiPages.length);
+  $("#wiki-clear").disabled = !wikiPages.length;
+};
+$("#open-wiki").addEventListener("click", () => {
+  view = view === "wiki" ? "topic" : "wiki";
+  drawView();
+  drawTopics();
+  if (view === "wiki") loadWiki();
+});
+$("#wiki-tidy").addEventListener("click", () => call("wiki-tidy"));
+document.addEventListener("click", (event) => {
+  const target = event.target.closest("[data-call]");
+  if (target) call(target.dataset.call);
+});
+const drawView = () => {
+  toggle($("#topic-view"), view === "topic");
+  toggle($("#wiki-view"), view === "wiki");
+  $("#open-wiki").setAttribute("aria-pressed", String(view === "wiki"));
+  if (view === "wiki") graph.draw(wikiPages);
+};
+const drawWikiState = () => {
+  const { memory } = state;
+  $("#wiki-message").textContent = memory.tidying ? "정리하고 있어요…" : memory.message || "";
+  $("#wiki-tidy").disabled = memory.tidying;
+};
+window.mallo.on("go", async ({ wiki } = {}) => {
+  view = "wiki";
+  drawView();
+  drawTopics();
+  await loadWiki();
+  if (wiki?.length === 1) goPage(wiki[0]);
+  else if (wiki?.length) graph.light(wiki);
+});
+// 편집기에서 고치고 돌아오면 고친 글을 보여 준다
+window.addEventListener("focus", () => view === "wiki" && loadWiki());
+
+// ── 본체의 상태 ──
+const drawGuest = () => {
+  toggle($("#guest"), !!state.guest);
+  $("#guest").textContent = state.guest ? `Claude 앱이 이 컴퓨터에서 일하는 중 · ${state.step || ""}` : "";
+};
+const onState = (next) => {
+  const before = state;
+  state = next;
+  const key = `${next.topicsRev}|${!!next.ask}|${next.later.length}`;
+  if (key !== listKey) {
+    listKey = key;
+    loadTopics();
+  }
+  // 부탁이 시작되거나 끝나 지난 대화가 바뀌었으면 기록을 다시 읽는다. 하는 중인 부탁은 상태로 그린다
+  if (String(next.topicsRev) !== topicKey) {
+    topicKey = String(next.topicsRev);
+    loadTopic();
+  } else drawLog();
+  drawTopics();
+  drawHead();
+  drawInput();
+  drawGuest();
+  drawWikiState();
+  if (before && before.memory.pages !== next.memory.pages) loadWiki();
+};
+window.mallo.on("state", onState);
+call("ready").then((first) => {
+  onState(first);
+  loadWiki();
+  drawView();
+  if (!selected) loadTopic();
+  text.focus();
+});

@@ -377,15 +377,44 @@ kbd {
 
 /* 단추 */
 .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
   height: 32px;
   padding: 0 12px;
+  color: #eef0f5;
+  background: rgb(255 255 255 / 6%);
   border: 1px solid var(--grayLv2);
   border-radius: 8px;
   font-weight: 500;
   white-space: nowrap;
 }
-.button:hover {
-  background: var(--grayLv1);
+.button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 13%);
+  border-color: rgb(255 255 255 / 28%);
+}
+.button:active:not(:disabled) {
+  background: rgb(255 255 255 / 18%);
+}
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.button svg {
+  width: 16px;
+  height: 16px;
+  margin-left: -3px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.button.wide {
+  width: 100%;
+  height: 40px;
 }
 .button.primary {
   color: #fff;
@@ -542,8 +571,8 @@ kbd {
 .way .hint:empty {
   display: none;
 }
-.start-claude > .text-button {
-  align-self: center;
+.start-claude > .back {
+  margin-bottom: 2px;
 }
 .slogan {
   margin-bottom: 12px;
@@ -703,7 +732,12 @@ kbd {
   width: 100%;
 }
 .back {
-  margin-left: -6px;
+  align-self: flex-start;
+  padding-left: 8px;
+}
+.row .buttons {
+  display: flex;
+  gap: 6px;
 }
 .row {
   display: flex;

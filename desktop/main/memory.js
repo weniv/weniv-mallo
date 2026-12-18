@@ -11,6 +11,10 @@ const BUDGET = 40_000;
 const PAGES = 60;
 const PAGE_SIZE = 6000;
 const TIDY_EVERY = 10;
+const GAP = 30 * 60_000; // 주제 번호가 없던 대화(0.4.0까지)는 이만큼 쉬었으면 다른 주제로 본다
+const TOPIC_TURNS = 30; // 이어 가는 주제의 대화는 이만큼까지 함께 준다
+const IMAGE_NAME = /^\d+-[a-z0-9]{6}\.(png|jpg|webp|gif)$/;
+const IMAGE_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 
 const clip = (text, length) => (text.length > length ? `${text.slice(0, length)}…` : text);
 
@@ -42,6 +46,48 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
     }
   }
   let begun = turns.length ? turns[turns.length - 1].id : 0; // 이 뒤의 것이 이번에 켠 동안의 대화다
+
+  // 주제: 대화마다 topic 번호가 있다. 0.4.0까지의 대화는 번호가 없어서, 한동안 쉰 자리에서 나눈다
+  let guessed = null;
+  const guess = () => {
+    if (guessed) return guessed;
+    guessed = new Map();
+    let group = 0;
+    let last = 0;
+    for (const turn of turns) {
+      if (turn.topic) group = 0;
+      else {
+        if (!group || turn.at - last > GAP) group = turn.id;
+        guessed.set(turn.id, group);
+      }
+      last = turn.at;
+    }
+    return guessed;
+  };
+  const topicOf = (turn) => turn.topic || guess().get(turn.id) || turn.id;
+
+  // 주제 이름을 고친 것. 대화처럼 잠가 둔다
+  const namesFile = `${file}.topics`;
+  let names = {};
+  try {
+    if (fs.existsSync(namesFile) && canLock()) names = JSON.parse(safeStorage.decryptString(fs.readFileSync(namesFile))) || {};
+  } catch {
+    names = {};
+  }
+  const saveNames = () => {
+    if (!canLock()) return;
+    if (!Object.keys(names).length) return fs.rmSync(namesFile, { force: true });
+    fs.mkdirSync(path.dirname(namesFile), { recursive: true });
+    const temp = `${namesFile}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, safeStorage.encryptString(JSON.stringify(names)), { mode: 0o600 });
+    fs.renameSync(temp, namesFile);
+  };
+
+  // 붙인 그림. 한 장에 파일 하나로 잠가 둔다 (지난 대화 파일은 켤 때마다 다 읽으므로 그림을 넣지 않는다)
+  const imageFolder = path.join(path.dirname(file), "images");
+  const dropImages = (gone) => {
+    for (const turn of gone) for (const name of turn.images || []) if (IMAGE_NAME.test(name)) fs.rmSync(path.join(imageFolder, name), { force: true });
+  };
   const rewrite = () => {
     const saved = turns.filter((turn) => !turn.brief);
     if (!canLock()) return; // 잠긴 글을 읽지 못한 채로 다시 쓰면 앞의 대화를 잃는다
@@ -67,14 +113,27 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
 
   return {
     /** save가 거짓이면 켜 둔 동안만 기억한다 */
-    add({ user, ai, files = [] }, { save = true } = {}) {
+    add({ user, ai, files = [], topic = 0, steps = [], images = [], end = "" }, { save = true } = {}) {
       const at = now();
-      const turn = { id: Math.max(at, (turns[turns.length - 1]?.id || 0) + 1), at, user: scrub(user), ai: scrub(ai), ...(files.length ? { files } : {}) };
+      const id = Math.max(at, (turns[turns.length - 1]?.id || 0) + 1);
+      const turn = {
+        id,
+        at,
+        topic: Number(topic) || id,
+        user: scrub(user),
+        ai: scrub(ai),
+        ...(files.length ? { files } : {}),
+        ...(steps.length ? { steps: steps.slice(-40).map((step) => clip(scrub(step), 160)) } : {}),
+        ...(images.length ? { images: images.filter((name) => IMAGE_NAME.test(name)) } : {}),
+        ...(end && end !== "done" ? { end } : {}),
+      };
       if (!save || !canLock()) turn.brief = true;
       turns.push(turn);
       if (turn.brief) return turn;
       if (turns.length > KEEP) {
+        dropImages(turns.slice(0, turns.length - KEEP));
         turns = turns.slice(-KEEP);
+        guessed = null;
         rewrite();
       } else {
         fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -83,9 +142,15 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
       return turn;
     },
     /** AI에게 줄 최근 대화. 늘 50개 이상(59개까지)이고, 너무 길면 오래된 것부터 뺀다 */
-    recent({ sessionOnly = false, budget = BUDGET } = {}) {
-      const list = sessionOnly ? turns.filter((turn) => turn.id > begun) : turns;
-      const out = list.slice(Math.max(0, Math.floor((list.length - RECENT) / STEP) * STEP)).map(({ at, user, ai, files = [] }) => ({
+    recent({ sessionOnly = false, budget = BUDGET, topic = 0 } = {}) {
+      let list = sessionOnly ? turns.filter((turn) => turn.id > begun) : turns;
+      // 이어 가는 주제의 대화는 다른 대화 뒤, 맨 끝에 둔다 (바로 앞 대화가 그 주제의 마지막 대화가 되게)
+      let mine = [];
+      if (topic) {
+        mine = list.filter((turn) => topicOf(turn) === topic).slice(-TOPIC_TURNS);
+        list = list.filter((turn) => topicOf(turn) !== topic);
+      }
+      const out = [...list.slice(Math.max(0, Math.floor((list.length - RECENT) / STEP) * STEP)), ...mine].map(({ at, user, ai, files = [] }) => ({
         user: `(${stamp(at)}) ${clip(user, 1000)}`,
         ai: `${clip(ai, 1200) || "(답 없음)"}${files.length ? `\n(만든 파일: ${files.join(", ")})` : ""}`,
       }));
@@ -103,6 +168,65 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
       return { turns: hits.slice(-count).reverse(), more: hits.length > count };
     },
     /** 새 대화: '기억하기'가 꺼져 있으면 여기서부터만 AI에게 준다 */
+    /** 주제 목록. 새것부터. 고른 주제를 다시 열 때 쓰는 번호(id)와 마지막 상태를 함께 준다 */
+    topics({ query = "", count = 150 } = {}) {
+      const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
+      const groups = new Map();
+      for (const turn of turns) {
+        const id = topicOf(turn);
+        let group = groups.get(id);
+        if (!group) groups.set(id, (group = { id, first: turn.user, start: turn.at, count: 0, hay: "" }));
+        Object.assign(group, { at: turn.at, end: turn.end || "done", files: turn.files || [], last: turn.user, answer: turn.ai });
+        group.count += 1;
+        if (words.length) group.hay += `${turn.user}\n${turn.ai}\n${(turn.files || []).join("\n")}\n`;
+      }
+      const found = [...groups.values()]
+        .map((group) => ({ ...group, title: names[group.id] || clip(String(group.first).split("\n")[0].replace(/\s+/g, " ").trim(), 40) || "이름 없는 대화" }))
+        .filter((group) => words.every((word) => `${group.title}\n${group.hay}`.toLowerCase().includes(word)))
+        .sort((a, b) => b.at - a.at)
+        .map(({ hay, first, ...group }) => ({ ...group, last: clip(String(group.last).split("\n")[0], 80), answer: clip(String(group.answer).replace(/\s+/g, " "), 80) }));
+      return { topics: found.slice(0, count), more: found.length > count };
+    },
+    /** 한 주제의 대화. 오래된 것부터 */
+    topic: (id) => turns.filter((turn) => topicOf(turn) === Number(id)).map(({ id: turnId, at, user, ai, files = [], steps = [], images = [], end = "done" }) => ({ id: turnId, at, user, ai, files, steps, images, end })),
+    topicOf: (id) => {
+      const turn = turns.find((item) => item.id === Number(id));
+      return turn ? topicOf(turn) : 0;
+    },
+    titleOf: (id) => names[id] || "",
+    rename(id, title) {
+      const name = clip(String(title || "").replace(/\s+/g, " ").trim(), 60);
+      if (name) names[id] = name;
+      else delete names[id];
+      saveNames();
+    },
+    removeTopic(id) {
+      const gone = turns.filter((turn) => topicOf(turn) === Number(id));
+      if (!gone.length) return;
+      dropImages(gone);
+      turns = turns.filter((turn) => topicOf(turn) !== Number(id));
+      delete names[id];
+      saveNames();
+      guessed = null;
+      rewrite();
+    },
+    /** 붙인 그림을 잠가 두고 이름을 돌려준다. 잠글 수 없으면 남기지 않는다 */
+    saveImage({ mime, data }) {
+      const kind = IMAGE_TYPES[mime];
+      if (!kind || !canLock() || typeof data !== "string") return "";
+      const name = `${now()}-${Math.random().toString(36).slice(2, 8).padEnd(6, "0")}.${kind}`;
+      fs.mkdirSync(imageFolder, { recursive: true });
+      fs.writeFileSync(path.join(imageFolder, name), safeStorage.encryptString(JSON.stringify({ mime, data })), { mode: 0o600 });
+      return name;
+    },
+    readImage(name) {
+      if (!IMAGE_NAME.test(String(name)) || !canLock()) return null;
+      try {
+        return JSON.parse(safeStorage.decryptString(fs.readFileSync(path.join(imageFolder, name))));
+      } catch {
+        return null;
+      }
+    },
     begin() {
       begun = turns.length ? turns[turns.length - 1].id : 0;
     },
@@ -110,13 +234,19 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
     requests: () => turns.filter((turn) => !turn.brief).slice(-150).map((turn) => turn.user),
     count: () => turns.length,
     remove(id) {
+      dropImages(turns.filter((turn) => turn.id === id));
       turns = turns.filter((turn) => turn.id !== id);
+      guessed = null;
       rewrite();
     },
     clear() {
       turns = [];
       odd.length = 0;
+      names = {};
+      guessed = null;
       fs.rmSync(file, { force: true });
+      fs.rmSync(namesFile, { force: true });
+      fs.rmSync(imageFolder, { recursive: true, force: true });
     },
   };
 };

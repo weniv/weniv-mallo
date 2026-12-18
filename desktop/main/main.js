@@ -130,6 +130,10 @@ function start() {
     messages: [],
     step: "",
     busy: false,
+    topic: 0, // 지금 대화의 주제 번호. 0이면 다음 부탁이 새 주제를 연다
+    run: null, // 지금 하는 부탁: { topic, text, notes, steps, images, at }. 대화 창이 기록으로 보여 준다
+    later: [], // 차례를 기다리는 부탁 (대화 창에서 다른 주제에 적은 것): { key, topic, text, at, images }
+    topicsRev: 0, // 주제 목록이 바뀌면 늘린다. 대화 창이 보고 목록을 다시 읽는다
     guest: false, // Claude 앱이 mallo를 쓰는 중 (도구와 도구 사이도 포함)
     listening: false,
     hearing: false,
@@ -160,12 +164,14 @@ function start() {
   let tray = null;
   let quitting = false;
   let sending = null;
+  let talk = null; // 대화 창
   const push = () => {
     phone?.changed();
     if (sending) return;
     sending = setTimeout(() => {
       sending = null;
       if (panel && !panel.isDestroyed()) panel.webContents.send("state", state);
+      if (talk && !talk.isDestroyed()) talk.webContents.send("state", state);
     }, 30);
   };
   let phone = null;
@@ -178,6 +184,12 @@ function start() {
   };
   const setStep = (text) => {
     state.step = text;
+    // 한 일은 대화 창의 기록으로 남긴다. 생각하는 중이라는 말은 빼고, 같은 말이 이어지면 한 번만
+    const steps = state.run && !state.guest ? state.run.steps : null;
+    if (steps && text && !/생각하고 있어요/.test(text) && steps.at(-1) !== text) {
+      steps.push(text);
+      if (steps.length > 60) steps.shift();
+    }
     push();
   };
 
@@ -328,10 +340,14 @@ function start() {
     // 로컬 AI는 한 번에 읽는 길이가 짧아 함께 주는 글을 줄인다
     recall: (request) => {
       const small = settings.get("ai") === "local";
-      return { history: past.recent({ sessionOnly: !settings.get("remember"), ...(small ? { budget: 6000 } : {}) }), index: settings.get("remember") ? wiki.index(small ? 1500 : undefined) : "", pages: settings.get("remember") ? wiki.matching(request) : "", skills: skills.index(), skill: small ? skills.fitting(request) : "" };
+      return { history: past.recent({ sessionOnly: !settings.get("remember"), topic: state.topic, ...(small ? { budget: 6000 } : {}) }), index: settings.get("remember") ? wiki.index(small ? 1500 : undefined) : "", pages: settings.get("remember") ? wiki.matching(request) : "", skills: skills.index(), skill: small ? skills.fitting(request) : "" };
     },
     onEvent: (event) => {
-      if (event.type === "thinking") {
+      if (event.type === "heard") {
+        // 일하는 동안 더 한 말을 AI가 읽었다
+        state.run?.steps.push("더 적으신 말을 읽고 이어서 해요");
+        push();
+      } else if (event.type === "thinking") {
         reply = null;
         setStep(THINKING);
         clearTimeout(warming);
@@ -375,9 +391,10 @@ function start() {
     Object.assign(state.memory, { turns: past.count(), pages: wiki.count() }, message === undefined ? {} : { message });
     push();
   };
-  const remember = (user, ai) => {
+  const remember = (user, ai, extra = {}) => {
     try {
-      past.add({ user, ai, files: family.takeFresh() }, { save: settings.get("remember") });
+      past.add({ user, ai, files: family.takeFresh(), ...extra }, { save: settings.get("remember") });
+      state.topicsRev += 1;
       if (settings.get("remember") && !settings.get("told")) {
         settings.set({ told: true });
         say("note", "부탁과 답은 이 컴퓨터에 기억해 두고 다음 부탁 때 참고해요. 위의 시계 단추에서 보고 지울 수 있고, 설정에서 끌 수 있어요.", { onPhone: "부탁과 답은 컴퓨터에 기억해 두고 다음 부탁 때 참고해요. 컴퓨터의 weniv mallo에서 보고 지우거나 끌 수 있어요. 이 휴대폰에는 남지 않아요." });
@@ -440,6 +457,22 @@ function start() {
     hand.stop();
   };
 
+  let lastTopic = 0;
+  const newTopic = () => (lastTopic = Math.max(Date.now(), lastTopic + 1));
+  /** 한 주제의 지난 대화를 위젯의 말풍선으로 */
+  const messagesOf = (topic) =>
+    past.topic(topic).slice(-20).flatMap((turn) => [
+      { id: (lastMessage += 1), role: "user", text: turn.user },
+      { id: (lastMessage += 1), role: "ai", text: turn.ai },
+    ]);
+  /** 다른 주제로 옮긴다. 위젯도 그 주제의 대화를 보여 준다 */
+  const enter = (topic) => {
+    if (topic === state.topic) return;
+    state.topic = topic;
+    state.messages = messagesOf(topic);
+  };
+  const laterImages = new Map(); // 차례를 기다리는 부탁의 그림 (화면에 보내는 state에는 넣지 않는다)
+
   const run = async (request, from = {}) => {
     const text = String(request || "").trim().slice(0, 4000);
     if (!text) return;
@@ -447,7 +480,14 @@ function start() {
       say("note", "지금 하는 일이 끝나면 다시 부탁해 주세요. 멈추려면 멈추기를 누르세요.");
       return;
     }
-    say("user", text, from.phone ? { phone: true, rid: from.rid } : {});
+    const topic = Number(from.topic) || state.topic || newTopic();
+    enter(topic);
+    const images = Array.isArray(from.images) ? from.images.slice(0, 6) : [];
+    // 기억하기를 켰으면 그림도 대화와 함께 잠가 둔다
+    const imageNames = settings.get("remember") ? images.map((image) => past.saveImage(image)).filter(Boolean) : [];
+    state.run = { topic, text, notes: [], pending: [], steps: [], images: imageNames, count: images.length, at: Date.now() };
+    state.topicsRev += 1;
+    say("user", text, { ...(from.phone ? { phone: true, rid: from.rid } : {}), ...(images.length ? { images: images.length } : {}) });
     // 로컬 AI 프로그램은 부탁하는 사이에 켜지거나 꺼질 수 있다
     if (settings.get("ai") === "local") {
       state.busy = true; // 찾는 사이에 다른 부탁이 들어오지 않게
@@ -458,12 +498,16 @@ function start() {
       stopper = null;
       if (signal.aborted) {
         say("note", "멈췄어요.");
+        state.run = null;
+        state.topicsRev += 1;
         nextFromPhone();
         return;
       }
     }
     if (!provider().connected) {
-      say("error", { claude: "설정에서 Claude API 키를 먼저 넣어 주세요.", local: "이 컴퓨터의 AI 프로그램(Ollama·LM Studio)을 먼저 켜 주세요." }[settings.get("ai")] || "먼저 ChatGPT에 연결해 주세요.");
+      say("error", { claude: state.apps.desktop || state.apps.code ? "Claude 앱(Desktop·Code)에서 부탁해 주세요. 이 창에서 바로 쓰려면 설정에서 Claude API 키를 넣어 주세요." : "설정에서 Claude API 키를 먼저 넣어 주세요.", local: "이 컴퓨터의 AI 프로그램(Ollama·LM Studio)을 먼저 켜 주세요." }[settings.get("ai")] || "먼저 ChatGPT에 연결해 주세요.");
+      state.run = null;
+      state.topicsRev += 1;
       push();
       nextFromPhone();
       return;
@@ -483,11 +527,11 @@ function start() {
     used = [];
     log.add({ type: "request", length: text.length, ai: settings.get("ai"), phone: byPhone });
     try {
-      const result = await agent.run(text, stopper.signal);
+      const result = await agent.run(text, stopper.signal, { images, inbox: () => state.run.pending.splice(0) });
       const answer = state.messages.findLast((message) => message.role === "ai");
       if (answer && used.length) answer.wiki = [...used];
       if (settings.get("speak")) panel?.webContents.send("speak", result.text);
-      remember(text, plain(result.text));
+      remember(said(text), plain(result.text), turnOf("done"));
       log.add({ type: "done", steps: result.steps });
     } catch (error) {
       if (stopper.signal.aborted || error.code === "STOPPED") say("note", "멈췄어요.");
@@ -495,11 +539,14 @@ function start() {
         say("error", error.message, error.manageUrl ? { link: "usage", linkText: "사용량 관리" } : {});
         if (error.code === "SIGNED_OUT") refreshAccounts();
       }
-      remember(text, stopper.signal.aborted || error.code === "STOPPED" ? "(사용자가 중간에 멈췄다)" : "(문제가 생겨 끝내지 못했다)");
+      const stopped = stopper.signal.aborted || error.code === "STOPPED";
+      remember(said(text), stopped ? "(사용자가 중간에 멈췄다)" : `(문제가 생겨 끝내지 못했다: ${String(error.message || "").slice(0, 120)})`, turnOf(stopped ? "stopped" : "failed"));
       log.add(stopper.signal.aborted ? { type: "stopped" } : { type: "failed", code: error.code || "ERROR" });
     } finally {
       reply = null;
       stopper = null;
+      state.run = null;
+      state.topicsRev += 1;
       runAi = "";
       byPhone = false;
       state.busy = false;
@@ -510,17 +557,77 @@ function start() {
     }
   };
 
+  /** 기억할 부탁: 일하는 동안 더 한 말도 붙인다 */
+  const said = (text) => (state.run?.notes.length ? `${text}\n(일하는 동안 더 한 말) ${state.run.notes.join(" / ")}` : text);
+  const turnOf = (end) => ({ topic: state.run?.topic, steps: state.run?.steps || [], images: state.run?.images || [], end });
+
+  // ── 대화 창에서 적은 말 ──
+  /** 같은 주제를 하는 중이면 하던 일에 넣고, 아니면 차례를 기다린다 */
+  const talkSend = ({ text, topic, images } = {}) => {
+    const words = String(text || "").trim().slice(0, 4000);
+    const pictures = (Array.isArray(images) ? images : []).filter((image) => image && /^image\/(png|jpeg|webp|gif)$/.test(image.mime) && typeof image.data === "string" && image.data.length < 8_000_000).slice(0, 6);
+    if (!words) return { how: "empty" };
+    const id = Number(topic) || newTopic();
+    if (state.run && !state.guest && id === state.run.topic && !pictures.length) {
+      say("user", words, { note: true });
+      state.run.notes.push(words);
+      state.run.pending.push(words);
+      state.run.steps.push(`› ${words.replace(/\s+/g, " ").slice(0, 150)}`); // 기록에서 한 일 사이에 보인다
+      push();
+      return { topic: id, how: "note" };
+    }
+    if (state.busy || state.guest) {
+      const key = newTopic();
+      state.later.push({ key, topic: id, text: words, at: Date.now(), count: pictures.length });
+      if (pictures.length) laterImages.set(key, pictures);
+      state.topicsRev += 1;
+      push();
+      return { topic: id, how: "later" };
+    }
+    void run(words, { topic: id, images: pictures });
+    return { topic: id, how: "run" };
+  };
+
+  const titleFrom = (text) => String(text || "").replace(/\s+/g, " ").trim().slice(0, 40);
+  /** 대화 창의 주제 목록: 저장한 주제에 지금 하는 일과 차례를 기다리는 일의 상태를 붙인다 */
+  const topicList = (query) => {
+    const { topics, more } = past.topics({ query });
+    const live = (id) => (state.run?.topic === id ? (state.ask ? "asking" : "running") : state.later.some((item) => item.topic === id) ? "queued" : "");
+    const list = topics.map((topic) => ({ ...topic, state: live(topic.id) || topic.end }));
+    const known = new Set(list.map((topic) => topic.id));
+    const fresh = [];
+    // 아직 저장한 대화가 없는 주제 (처음 부탁을 하고 있거나 차례를 기다린다)
+    if (!query) {
+      for (const item of [...(state.run ? [state.run] : []), ...state.later]) {
+        if (known.has(item.topic)) continue;
+        known.add(item.topic);
+        fresh.push({ id: item.topic, title: past.titleOf(item.topic) || titleFrom(item.text), at: item.at, count: 0, last: titleFrom(item.text), files: [], state: live(item.topic) });
+      }
+    }
+    return { topics: [...fresh, ...list], more, current: state.topic };
+  };
+
   // ── 휴대폰에서 쓰기 ──
   // 컴퓨터가 꺼져 있는 동안 온 부탁이 여럿일 수 있어 하나씩 차례로 한다
   let fromPhone = [];
   const nextFromPhone = () => {
-    if (state.busy || !fromPhone.length) return;
-    const { text, rid } = fromPhone.shift();
-    void run(text, { phone: true, rid });
+    if (state.busy || state.guest) return;
+    if (fromPhone.length) {
+      const { text, rid } = fromPhone.shift();
+      void run(text, { phone: true, rid });
+      return;
+    }
+    // 대화 창에서 차례를 기다리던 부탁
+    const next = state.later.shift();
+    if (!next) return;
+    const images = laterImages.get(next.key) || [];
+    laterImages.delete(next.key);
+    void run(next.text, { topic: next.topic, images });
   };
   const newChat = () => {
     if (state.busy) return;
     past.begin();
+    state.topic = 0;
     state.messages = [];
     push();
   };
@@ -723,6 +830,40 @@ function start() {
       panel.hide();
     });
   };
+  /** 대화 창: 왼쪽에 주제, 오른쪽에 기록. 위젯과 같은 앱 본체를 쓴다 */
+  const openTalk = (options = {}) => {
+    if (talk && !talk.isDestroyed()) {
+      if (talk.isMinimized()) talk.restore();
+      talk.show();
+      talk.focus();
+      if (options.wiki) talk.webContents.send("go", { wiki: options.wiki });
+      return;
+    }
+    const area = screen.getPrimaryDisplay().workArea;
+    talk = new BrowserWindow({
+      width: Math.min(1040, area.width - 40),
+      height: Math.min(680, area.height - 40),
+      minWidth: 720,
+      minHeight: 460,
+      show: false,
+      title: "weniv mallo 대화",
+      backgroundColor: "#15171d",
+      icon: path.join(ROOT, "desktop/build/icon.png"),
+      webPreferences: { preload: path.join(__dirname, "../preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, webviewTag: false },
+    });
+    talk.setMenu(null);
+    talk.loadFile(path.join(ROOT, "desktop/renderer/talk.html"), options.wiki ? { hash: "wiki" } : {});
+    talk.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    talk.webContents.on("will-navigate", (event) => event.preventDefault());
+    talk.webContents.on("did-finish-load", () => {
+      push();
+      if (options.wiki) talk.webContents.send("go", { wiki: options.wiki });
+    });
+    talk.once("ready-to-show", () => talk.show());
+    talk.on("closed", () => {
+      talk = null;
+    });
+  };
   for (const name of ["display-added", "display-removed", "display-metrics-changed"]) screen.on(name, () => panel?.isVisible() && place());
 
   // 화면(렌더러)은 앱 안의 파일만 읽는다. 인터넷으로 나가는 요청은 모두 막는다
@@ -760,6 +901,7 @@ function start() {
     tray?.setContextMenu(
       Menu.buildFromTemplate([
         { label: "열기", click: () => showPanel() },
+        { label: "대화 창", click: () => openTalk() },
         { label: state.listening ? "그만 듣기" : "말하기", enabled: !state.busy, click: listen },
         { label: "멈추기", enabled: state.busy, click: stop },
         { type: "separator" },
@@ -770,7 +912,7 @@ function start() {
 
   // ── 화면이 부탁하는 것 ──
   const guarded = (handler) => async (event, ...args) => {
-    if (event.sender !== panel?.webContents) throw new Error("허락하지 않은 화면이에요.");
+    if (event.sender !== panel?.webContents && event.sender !== talk?.webContents) throw new Error("허락하지 않은 화면이에요.");
     return handler(...args);
   };
   const on = (channel, handler) => ipcMain.handle(channel, guarded(handler));
@@ -1025,8 +1167,55 @@ function start() {
     tidying?.abort();
     past.clear();
     settings.set({ jobsPicked: "" });
+    if (!state.busy) {
+      state.topic = 0;
+      state.messages = [];
+    }
+    state.topicsRev += 1;
     refreshJobs();
     refreshMemory();
+  });
+  // 대화 창: 주제 목록과 한 주제의 기록
+  on("open-talk", (options = {}) => openTalk(options));
+  on("talk-send", (item) => talkSend(item || {}));
+  on("topics", (options = {}) => topicList(String(options.query || "").slice(0, 100)));
+  on("topic", (id) => ({ id: Number(id), title: past.titleOf(Number(id)), turns: past.topic(Number(id)) }));
+  on("topic-rename", (id, title) => {
+    past.rename(Number(id), String(title || ""));
+    state.topicsRev += 1;
+    push();
+  });
+  on("topic-remove", (id) => {
+    const topic = Number(id);
+    if (state.run?.topic === topic) return false; // 하고 있는 주제는 멈춘 뒤에 지운다
+    tidying?.abort();
+    past.removeTopic(topic);
+    state.later = state.later.filter((item) => item.topic !== topic);
+    if (state.topic === topic && !state.busy) {
+      state.topic = 0;
+      state.messages = [];
+    }
+    state.topicsRev += 1;
+    refreshMemory();
+    return true;
+  });
+  on("later-remove", (key) => {
+    state.later = state.later.filter((item) => item.key !== Number(key));
+    laterImages.delete(Number(key));
+    state.topicsRev += 1;
+    push();
+  });
+  /** 위젯도 이 주제를 이어 가게 한다 */
+  on("topic-enter", (id) => {
+    if (state.busy) return false;
+    if (Number(id)) enter(Number(id));
+    else newChat();
+    push();
+    return true;
+  });
+  on("image", (name) => {
+    const image = past.readImage(String(name));
+    return image ? `data:${image.mime};base64,${image.data}` : "";
   });
   on("wiki", () => wiki.list());
   on("wiki-open", (title) => shell.openPath(title ? wiki.fileOf(String(title)) : (fs.mkdirSync(wiki.folder, { recursive: true }), wiki.folder)));

@@ -128,8 +128,8 @@ const createChatGPT = ({ fetch, auth }) => {
     };
 
     return {
-      addUser(text) {
-        input.push({ role: "user", content: [{ type: "input_text", text }] });
+      addUser(text, images = []) {
+        input.push({ role: "user", content: [{ type: "input_text", text }, ...images.map((image) => ({ type: "input_image", image_url: `data:${image.mime};base64,${image.data}` }))] });
       },
       addResults(results) {
         for (const result of results) {

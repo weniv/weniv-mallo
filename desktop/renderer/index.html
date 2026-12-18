@@ -12,7 +12,7 @@
     <header class="bar">
       <h1 class="bar-title">weniv mallo</h1>
       <button class="icon-button" id="new-chat" type="button" aria-label="새 대화" title="새 대화 (화면을 비워요)"><svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" /></svg></button>
-      <button class="icon-button" id="open-past" type="button" aria-label="지난 대화" title="지난 대화"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" /><path d="M10 6v4.2l2.8 1.8" /></svg></button>
+      <button class="icon-button" id="open-past" type="button" aria-label="대화 창 열기" title="대화 창 (지난 대화·위키)"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" /><path d="M10 6v4.2l2.8 1.8" /></svg></button>
       <button class="icon-button" id="open-settings" type="button" aria-label="설정" title="설정"><svg viewBox="0 0 20 20"><path d="M3 6h7M14 6h3M3 14h3M10 14h7" /><circle cx="12" cy="6" r="2" /><circle cx="8" cy="14" r="2" /></svg></button>
       <button class="icon-button" id="fold" type="button" aria-label="최소화" title="최소화"><svg viewBox="0 0 20 20"><path d="M5 8l5 5 5-5" /></svg></button>
       <button class="icon-button" id="hide" type="button" aria-label="숨기기" title="숨기기 (알림 영역에서 다시 열어요)"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15" /></svg></button>
@@ -30,6 +30,7 @@
         <p class="hint error" data-text="chatgptError"></p>
       </section>
       <section id="start-claude" class="start-claude" hidden>
+        <button class="button small back" id="claude-back" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5" /></svg>AI 다시 고르기</button>
         <h2>Claude로 계속하기</h2>
         <div class="way">
           <h3>쓰던 Claude 구독으로</h3>
@@ -40,34 +41,37 @@
         </div>
         <div class="way">
           <h3>API 키로</h3>
-          <p class="hint">이 위젯에서 바로 부탁해요. 쓴 만큼 Anthropic이 청구해요. <button class="text-button" data-link="claudeKey" type="button">API 키 만들기</button></p>
+          <p class="hint">이 위젯에서 바로 부탁해요. 쓴 만큼 Anthropic이 청구해요.</p>
           <form class="row claude-form">
             <input type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Claude API 키" />
             <button class="button small primary" type="submit">넣기</button>
           </form>
           <p class="hint error" data-text="claudeError"></p>
+          <p class="row"><span></span><button class="button small" data-link="claudeKey" type="button">API 키 만들기</button></p>
         </div>
-        <button class="text-button" data-ai="chatgpt" type="button">다른 AI 고르기</button>
       </section>
       <section id="start-app" class="start-claude" hidden>
+        <button class="button small back" data-ai="chatgpt" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5" /></svg>AI 다시 고르기</button>
         <h2>Claude 앱과 연결했어요</h2>
         <div class="way">
           <p class="hint">이제 Claude 앱에서 부탁하면 weniv mallo가 이 컴퓨터에서 일해요. 쓰던 Claude 구독 그대로예요.</p>
-          <p class="row" data-app="desktop"><span>Claude Desktop</span><button class="button small primary" data-call="open-claude" type="button">열기</button></p>
+          <p class="row"><span>Claude Desktop</span><span class="buttons"><button class="button small primary" data-call="open-claude" data-app="desktop" type="button">열기</button><button class="button small" data-claude-app="desktop" type="button"></button></span></p>
           <p class="hint" data-app="desktop">방금 연결했다면 Claude Desktop을 알림 영역에서 끝냈다가 다시 켜야 weniv mallo가 보여요.</p>
-          <p class="row" data-app="code"><span>Claude Code</span><span class="hint">터미널에서 claude를 새로 켜요</span></p>
+          <p class="row"><span>Claude Code</span><button class="button small" data-claude-app="code" type="button"></button></p>
+          <p class="hint" data-app="code">터미널에서 claude를 새로 켜고 부탁해요.</p>
+          <p class="hint" data-text="appsMessage"></p>
           <p class="hint">예: "weniv mallo로 카톡 나와의 채팅에 오늘 할 일 정리해 줘"</p>
         </div>
-        <button class="text-button" id="claude-ways" type="button">이 위젯에서 바로 쓰기 (API 키)</button>
-        <button class="text-button" data-ai="chatgpt" type="button">다른 AI 고르기</button>
+        <button class="button wide" id="claude-ways" type="button">이 위젯에서 바로 쓰기 (API 키)</button>
       </section>
       <section id="start-local" class="start-claude" hidden>
+        <button class="button small back" data-ai="chatgpt" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5" /></svg>AI 다시 고르기</button>
         <h2>내 컴퓨터 AI로 계속하기</h2>
         <div class="way">
           <p class="hint">Ollama나 LM Studio로 받은 AI를 써요. 부탁한 말과 화면 글을 밖의 AI에 보내지 않아요. ChatGPT나 Claude보다 느리고 실수가 많을 수 있어요.</p>
           <p class="hint" data-text="localState" aria-live="polite"></p>
           <label class="row" data-when="local-on">모델<select class="local-model"></select></label>
-          <p class="row"><button class="button small" data-call="find-local" type="button">다시 찾기</button><span><button class="text-button" data-link="ollama" type="button">Ollama 받기</button><button class="text-button" data-link="lmstudio" type="button">LM Studio 받기</button></span></p>
+          <p class="row"><button class="button small" data-call="find-local" type="button">다시 찾기</button><span class="buttons"><button class="button small" data-link="ollama" type="button">Ollama 받기</button><button class="button small" data-link="lmstudio" type="button">LM Studio 받기</button></span></p>
           <details class="local-more">
             <summary>다른 프로그램의 주소 넣기</summary>
             <form class="row local-form">
@@ -77,7 +81,6 @@
             <p class="hint">OpenAI 호환 주소예요. 이 컴퓨터 안의 주소만 쓸 수 있어요.</p>
           </details>
         </div>
-        <button class="text-button" data-ai="chatgpt" type="button">다른 AI 고르기</button>
       </section>
       <section id="empty" class="empty" hidden>
         <h2>무엇을 해 드릴까요?</h2>
@@ -102,38 +105,8 @@
       <p id="plan" class="plan"></p>
     </main>
 
-    <main id="past" class="page settings past" hidden>
-      <button class="text-button back" id="close-past" type="button">← 돌아가기</button>
-      <section class="map">
-        <svg id="wiki-map" class="wiki-map" viewBox="0 0 400 270" role="group" aria-label="위키 그래프"></svg>
-        <p class="hint" id="map-about"></p>
-        <div id="wiki-card" class="wiki-card" aria-live="polite" hidden></div>
-      </section>
-      <div class="choice" role="radiogroup" aria-label="볼 것">
-        <button type="button" role="radio" data-past="talk">지난 대화</button>
-        <button type="button" role="radio" data-past="wiki">위키</button>
-      </div>
-      <section id="past-talk">
-        <input id="past-query" type="search" autocomplete="off" spellcheck="false" placeholder="대화에서 찾기" aria-label="대화에서 찾기" />
-        <p class="hint">최근 50개는 부탁할 때마다 AI가 함께 봐요. 암호화해 이 컴퓨터에만 둬요.</p>
-        <ol id="past-list" class="past-list"></ol>
-        <p class="hint" id="past-none" hidden></p>
-        <p class="card-buttons"><button class="text-button" id="past-more" type="button" hidden>더 보기</button></p>
-        <p class="row" id="past-clear-row"><span>지난 대화 모두</span><button class="text-button" data-sure="past-clear" type="button">지우기</button></p>
-      </section>
-      <section id="past-wiki" hidden>
-        <p class="hint">지난 대화에서 앞으로도 쓸 내용만 골라 AI가 주제별로 적어 둬요. 마크다운 파일이라 열어서 고칠 수 있고, 고친 내용은 다음 부탁부터 따라요.</p>
-        <ul id="wiki-list" class="past-list"></ul>
-        <p class="hint" id="wiki-none" hidden>아직 적어 둔 것이 없어요. 대화가 10개쯤 쌓이거나 "기억해 줘"라고 하면 정리해요.</p>
-        <p class="hint" data-text="memoryMessage" aria-live="polite"></p>
-        <p class="row"><span>새 대화 정리하기</span><button class="text-button" id="wiki-tidy" type="button">지금 하기</button></p>
-        <p class="row"><span>위키 폴더</span><button class="text-button" data-call="wiki-open" type="button">열기</button></p>
-        <p class="row" id="wiki-clear-row"><span>위키 모두</span><button class="text-button" data-sure="wiki-clear" type="button">휴지통으로</button></p>
-      </section>
-    </main>
-
     <main id="settings" class="page settings" hidden>
-      <button class="text-button back" id="close-settings" type="button">← 돌아가기</button>
+      <button class="button small back" id="close-settings" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5" /></svg>돌아가기</button>
 
       <section>
         <h2>AI</h2>
@@ -150,7 +123,7 @@
           <div data-when="chatgpt-on">
             <p class="row"><span data-text="chatgptEmail"></span><button class="button small" data-action="chatgpt-disconnect" type="button">연결 끊기</button></p>
             <label class="row">모델<select id="chatgpt-model"></select></label>
-            <p class="row"><span>요금제 사용량</span><button class="text-button" data-link="usage" type="button">사용량 관리</button></p>
+            <p class="row"><span>요금제 사용량</span><button class="button small" data-link="usage" type="button">사용량 관리</button></p>
           </div>
           <p class="hint error" data-text="chatgptError"></p>
         </div>
@@ -165,13 +138,13 @@
             <label class="row">모델<select id="claude-model"></select></label>
           </div>
           <p class="hint error" data-text="claudeError"></p>
-          <button class="text-button" data-link="claudeKey" type="button">API 키 만들기</button>
+          <button class="button small" data-link="claudeKey" type="button">API 키 만들기</button>
         </div>
         <div data-for="local">
           <p class="hint">Ollama나 LM Studio로 받은 AI를 써요. 부탁한 말과 화면 글을 밖의 AI에 보내지 않아요. ChatGPT나 Claude보다 느리고 실수가 많을 수 있어요.</p>
           <p class="hint" data-text="localState" aria-live="polite"></p>
           <label class="row" data-when="local-on">모델<select class="local-model"></select></label>
-          <p class="row"><button class="button small" data-call="find-local" type="button">다시 찾기</button><span><button class="text-button" data-link="ollama" type="button">Ollama 받기</button><button class="text-button" data-link="lmstudio" type="button">LM Studio 받기</button></span></p>
+          <p class="row"><button class="button small" data-call="find-local" type="button">다시 찾기</button><span class="buttons"><button class="button small" data-link="ollama" type="button">Ollama 받기</button><button class="button small" data-link="lmstudio" type="button">LM Studio 받기</button></span></p>
           <details class="local-more">
             <summary>다른 프로그램의 주소 넣기</summary>
             <form class="row local-form">
@@ -207,7 +180,7 @@
             </ol>
             <svg id="phone-qr" class="qr" role="img" aria-label="휴대폰 연결 QR 코드" shape-rendering="crispEdges"><path /></svg>
             <p class="hint">5분 동안 한 번만 쓸 수 있어요. 다른 사람에게 보여 주지 마세요.</p>
-            <p class="card-buttons"><button class="text-button" id="phone-copy" type="button">연결 주소 복사</button><button class="text-button" id="phone-cancel" type="button">그만두기</button></p>
+            <p class="card-buttons buttons"><button class="button small" id="phone-copy" type="button">연결 주소 복사</button><button class="button small" id="phone-cancel" type="button">그만두기</button></p>
           </div>
           <div id="phone-check" class="card" role="alertdialog" aria-labelledby="phone-check-title" hidden>
             <p id="phone-check-title"><b data-text="phoneName"></b>에 이 숫자가 보이나요?</p>
@@ -252,7 +225,7 @@
         <h2>기억</h2>
         <label class="row">지난 대화를 기억하기<input id="remember" type="checkbox" /></label>
         <p class="hint">부탁과 답을 이 컴퓨터에 두고, 부탁할 때 최근 50개와 위키를 지금 고른 AI가 함께 봐요. 일하며 읽은 화면은 남기지 않아요. 끄면 켜 둔 동안의 대화만 이어져요.</p>
-        <p class="row"><span data-text="memoryCount"></span><button class="text-button" id="see-past" type="button">보기</button></p>
+        <p class="row"><span data-text="memoryCount"></span><button class="button small" id="see-past" type="button">보기</button></p>
       </section>
 
       <section>
@@ -260,7 +233,7 @@
         <p class="hint">어떤 일을 어떤 순서로 할지 적은 글이에요. 부탁과 맞으면 mallo가 읽고 따라요. Claude에서 쓰던 스킬 파일(SKILL.md, .skill, .zip)도 넣을 수 있어요.</p>
         <ul id="skills" class="logins"></ul>
         <p class="hint" data-text="skillMessage" aria-live="polite"></p>
-        <p class="row"><button class="button small" data-call="skill-add" type="button">스킬 넣기</button><button class="text-button" data-call="skill-open" type="button">폴더 열기</button></p>
+        <p class="row"><button class="button small" data-call="skill-add" type="button">스킬 넣기</button><button class="button small" data-call="skill-open" type="button">폴더 열기</button></p>
         <p class="hint">일을 마친 뒤 "방금 한 일을 스킬로 만들어 줘"라고 부탁해도 돼요. 스킬에 든 프로그램은 실행하지 않지만, 믿을 수 있는 곳에서 받은 것만 넣으세요.</p>
       </section>
 
@@ -289,13 +262,13 @@
         <label class="row">투명도<span class="range"><input id="clear" type="range" min="0" max="60" step="5" /><output id="clear-value"></output></span></label>
         <label class="row">일하는 자리를 커서로 보여 주기<input id="show-cursors" type="checkbox" /></label>
         <p class="hint">누르고 쓰는 자리에 파란 커서가 나타나요. 보여 주기만 해서 내 마우스는 그대로 쓸 수 있어요.</p>
-        <p class="row"><span>위젯 자리</span><button class="text-button" data-call="reset-spot" type="button">처음 자리로</button></p>
+        <p class="row"><span>위젯 자리</span><button class="button small" data-call="reset-spot" type="button">처음 자리로</button></p>
       </section>
 
       <section>
         <h2>앱</h2>
         <label class="row">컴퓨터를 켤 때 함께 켜기<input id="auto-start" type="checkbox" /></label>
-        <p class="row"><span>프로그램마다 쓰는 법 더하기</span><button class="text-button" data-call="open-hints" type="button">폴더 열기</button></p>
+        <p class="row"><span>프로그램마다 쓰는 법 더하기</span><button class="button small" data-call="open-hints" type="button">폴더 열기</button></p>
       </section>
 
       <section>
@@ -305,12 +278,12 @@
           <summary>켠 뒤로 밖에 보낸 곳 보기</summary>
           <ol></ol>
         </details>
-        <p class="row"><span>한 일 기록 (30일)</span><span><button class="text-button" data-call="open-logs" type="button">열기</button><button class="text-button" id="clear-logs" type="button">지우기</button></span></p>
+        <p class="row"><span>한 일 기록 (30일)</span><span class="buttons"><button class="button small" data-call="open-logs" type="button">열기</button><button class="button small" id="clear-logs" type="button">지우기</button></span></p>
       </section>
 
       <section>
         <h2>정보</h2>
-        <p class="row"><span>weniv mallo <span data-text="version"></span> · MIT</span><span><button class="text-button" data-link="source" type="button">소스</button><button class="text-button" data-link="store" type="button">새 판 보기</button></span></p>
+        <p class="row"><span>weniv mallo <span data-text="version"></span> · MIT</span><span class="buttons"><button class="button small" data-link="source" type="button">소스</button><button class="button small" data-link="store" type="button">새 판 보기</button></span></p>
         <button class="button" data-call="quit" type="button">weniv mallo 끝내기</button>
       </section>
     </main>
@@ -336,11 +309,10 @@
       <h2>내 ChatGPT 요금제를 쓰고 있어요</h2>
       <p>weniv mallo에 부탁한 일은 ChatGPT 요금제의 사용량으로 움직여요. 사용량은 ChatGPT 설정에서 보고 바꿀 수 있어요.</p>
       <button class="button primary" id="welcome-done" type="button">알겠어요</button>
-      <button class="text-button" data-link="usage" type="button">사용량 관리</button>
+      <button class="button small" data-link="usage" type="button">사용량 관리</button>
     </dialog>
 
     <script src="voice.js"></script>
-    <script src="graph.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

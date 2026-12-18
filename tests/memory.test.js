@@ -225,3 +225,89 @@ test("아무 말 없이 끝내면 한 번 되묻고, 또 비면 그대로 끝낸
   const silent = createAgent({ desk: fakeDesk(), createConversation: scripted([look, { text: "" }, { text: " " }], []) });
   assert.match((await silent.run("뭐라고 왔는지 알려 줘")).text.trim(), /^(끝났어요\.)?$/);
 });
+
+test("주제: 대화마다 주제 번호가 있고, 번호 없던 옛 대화는 쉰 자리에서 나눈다", () => {
+  const file = path.join(folder(), "history.bin");
+  let clock = 1_000_000;
+  const past = createHistory({ file, safeStorage, now: () => clock });
+  // 0.4.0처럼 주제 번호 없이 적힌 대화
+  for (const [user, gap] of [["옛 부탁 1", 0], ["옛 부탁 2", 60_000], ["한참 뒤 부탁", 3 * 60 * 60_000]]) {
+    clock += gap;
+    fs.appendFileSync(file, `${safeStorage.encryptString(JSON.stringify({ id: clock, at: clock, user, ai: "답" })).toString("base64")}\n`);
+  }
+  const again = createHistory({ file, safeStorage, now: () => (clock += 1000) });
+  const old = again.topics().topics;
+  assert.deepEqual(old.map((topic) => [topic.title, topic.count]), [["한참 뒤 부탁", 1], ["옛 부탁 1", 2]]);
+  // 새 대화는 주제 번호를 가지고, 같은 주제로 이어진다
+  again.add({ user: "견적서 만들어 줘\n바다물산", ai: "만들었어요", topic: 42, steps: ["카카오톡 창을 읽고 있어요", "› 단가는 지난달 것"], files: ["C:\\문서\\견적서.xlsx"] });
+  again.add({ user: "보내 줘", ai: "보냈어요", topic: 42, end: "stopped" });
+  const [first] = again.topics().topics;
+  assert.equal(first.id, 42);
+  assert.equal(first.title, "견적서 만들어 줘");
+  assert.equal(first.state, undefined);
+  assert.equal(first.end, "stopped");
+  const turns = again.topic(42);
+  assert.deepEqual(turns.map((turn) => turn.user), ["견적서 만들어 줘\n바다물산", "보내 줘"]);
+  assert.deepEqual(turns[0].steps, ["카카오톡 창을 읽고 있어요", "› 단가는 지난달 것"]);
+  assert.equal(turns[1].end, "stopped");
+  // 이어 가는 주제의 대화는 맨 끝에 둔다
+  again.add({ user: "다른 일", ai: "했어요", topic: 7 });
+  assert.match(again.recent({ topic: 42 }).at(-1).user, /보내 줘$/);
+  assert.match(again.recent().at(-1).user, /다른 일$/);
+  // 찾기·이름 바꾸기·지우기는 다시 켜도 남는다
+  assert.deepEqual(again.topics({ query: "바다물산" }).topics.map((topic) => topic.id), [42]);
+  again.rename(42, "바다물산 견적");
+  const third = createHistory({ file, safeStorage });
+  assert.equal(third.topics().topics.find((topic) => topic.id === 42).title, "바다물산 견적");
+  assert.ok(!fs.readFileSync(`${file}.topics`).includes("바다물산"), "주제 이름을 암호화하지 않았다");
+  third.removeTopic(42);
+  assert.equal(third.topic(42).length, 0);
+  assert.equal(createHistory({ file, safeStorage }).topics().topics.some((topic) => topic.id === 42), false);
+});
+
+test("붙인 그림은 잠가 두고, 대화를 지우면 함께 지운다", () => {
+  const file = path.join(folder(), "history.bin");
+  const past = createHistory({ file, safeStorage });
+  const name = past.saveImage({ mime: "image/png", data: Buffer.from("그림").toString("base64") });
+  assert.match(name, /\.png$/);
+  assert.equal(past.saveImage({ mime: "text/html", data: "eA==" }), "");
+  const stored = path.join(path.dirname(file), "images", name);
+  assert.ok(!fs.readFileSync(stored).includes("image/png"), "그림을 암호화하지 않았다");
+  assert.equal(past.readImage("../history.bin"), null);
+  past.add({ user: "이 양식대로", ai: "네", topic: 5, images: [name, "../나쁜.png"] });
+  assert.deepEqual(past.topic(5)[0].images, [name]);
+  assert.deepEqual(past.readImage(name), { mime: "image/png", data: Buffer.from("그림").toString("base64") });
+  past.removeTopic(5);
+  assert.ok(!fs.existsSync(stored));
+});
+
+test("일하는 동안 더 한 말은 다음 물음 앞에 넣고, 끝내려던 참이면 그 말까지 하고 끝낸다", async () => {
+  const seen = [];
+  const said = [["단가는 지난달 것"], [], ["받는 사람은 김 과장"]];
+  const agent = createAgent({ desk: fakeDesk(), createConversation: scripted([{ calls: [{ id: "1", name: "look", args: { window: 1 } }] }, { text: "다 했어요" }, { text: "김 과장에게 보낼게요" }], seen) });
+  const result = await agent.run("견적서 만들어 줘", undefined, { inbox: () => said.shift() || [] });
+  assert.equal(result.text, "김 과장에게 보낼게요");
+  assert.deepEqual(result.heard, ["단가는 지난달 것", "받는 사람은 김 과장"]);
+  const notes = seen[0].sent.filter((item) => typeof item === "string" && item.startsWith("[일하는 동안"));
+  assert.equal(notes.length, 2);
+  assert.match(notes[0], /단가는 지난달 것/);
+});
+
+test("붙인 그림은 첫 물음에만 함께 보낸다", async () => {
+  const pictures = [];
+  const createConversation = scripted([{ text: "봤어요" }]);
+  const agent = createAgent({
+    desk: fakeDesk(),
+    createConversation: (options) => {
+      const conversation = createConversation(options);
+      const addUser = conversation.addUser;
+      conversation.addUser = (text, images = []) => {
+        pictures.push(images.length);
+        return addUser(text);
+      };
+      return conversation;
+    },
+  });
+  await agent.run("이 양식대로", undefined, { images: [{ mime: "image/png", data: "eA==" }] });
+  assert.deepEqual(pictures, [1]);
+});

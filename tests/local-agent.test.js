@@ -67,10 +67,12 @@ test("로컬 AI: 글 속의 JSON이나 우리 도구가 아닌 이름은 도구 
   const tools = [{ name: "look" }];
   assert.deepEqual(lift('{"name":"look","arguments":{"a":1}}', tools), { name: "look", args: { a: 1 } });
   assert.deepEqual(lift('<tool_call>\n{"name":"look","parameters":{}}\n</tool_call>', tools), { name: "look", args: {} });
-  assert.equal(lift('{"name":"rm_rf","arguments":{}}', tools), null);
+  assert.deepEqual(lift('{"name":"rm_rf","arguments":{}}', tools), { name: "rm_rf", args: {} }); // 없는 도구: 검사가 돌려보낸다
+  assert.equal(lift('{"name":"look"}', tools), null);
   assert.equal(lift('이렇게 부르면 돼요: {"name":"look","arguments":{}}', tools), null);
   assert.equal(lift("{ 깨진", tools), null);
   assert.equal(lift('{"name":"look","arguments":3}', tools), null);
+  assert.equal(lift('{"title":"보고서","parameters":{}}', tools), null);
 });
 
 test("로컬 AI: 모델이 값을 깨뜨려 보내면 AI에게 다시 부르라고 알리고, 프로그램이 꺼지면 쉬운 말로 끝낸다", async () => {
@@ -137,4 +139,39 @@ test("로컬 AI: 글을 받는 도중 AI 프로그램이 꺼지면 멈추지 않
     server.closeAllConnections();
     server.close();
   }
+});
+
+test("로컬 AI: 생각만 하는 모델(템플릿이 <think>를 미리 열어 둔 것)은 생각을 따로 받고, 닫는 </think>만 오는 글은 걸러 낸다", async () => {
+  const { hideThinking } = require("../desktop/main/ai/local");
+  const sent = [];
+  const fetch = async (url, init) => {
+    const target = String(url);
+    if (target.endsWith("/api/tags")) return json({ models: [{ name: "think-only" }, { name: "hybrid" }] });
+    if (target.endsWith("/api/show")) {
+      const name = JSON.parse(init.body).model;
+      return json({ capabilities: ["completion", "tools", "thinking"], template: name === "think-only" ? '<|im_start|>assistant\n<think>\n{{ end }}\n{{- end }}' : '<|im_start|>assistant\n{{ if and $.IsThinkSet (not $.Think) -}}\n<think>\n\n</think>\n\n{{ end -}}' });
+    }
+    sent.push(JSON.parse(init.body));
+    return say("답");
+  };
+  const local = createLocal({ fetch, places: ["http://127.0.0.1:11434"] });
+  const models = await local.listModels();
+  for (const model of models) {
+    const conversation = local.createConversation({ system: "s", tools: TOOLS, model: model.id });
+    conversation.addUser("안녕");
+    await conversation.next();
+  }
+  assert.deepEqual(sent.map((body) => body.think), [true, false]);
+  const hide = hideThinking();
+  hide.add("Okay, let's see.\n");
+  hide.add("</think>\n\n391입니다.");
+  assert.equal(hide.text(), "391입니다.");
+});
+
+test("로컬 AI: 없는 도구를 글로 부르면 '모르는 도구'라고 돌려보내 AI가 다시 고르게 한다", async () => {
+  const calls = [];
+  const { result, sent } = await work([() => say('{"name": "send_message", "parameters": {"text": "늦어요"}}'), () => call("list_windows", {}), () => say("창이 세 개 있어요.")], "열려 있는 창을 알려 줘", calls);
+  assert.deepEqual(calls, ["list_windows"]);
+  assert.equal(result.text, "창이 세 개 있어요.");
+  assert.ok(sent[1].messages.some((message) => /모르는 도구예요: send_message/.test(message.content || "")));
 });

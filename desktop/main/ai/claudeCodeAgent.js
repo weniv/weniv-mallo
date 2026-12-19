@@ -21,6 +21,7 @@ const cleanEnv = () => {
 
 const stopped = () => Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
 const NO_SESSION = /no conversation found/i;
+const OLD_CLI = /unknown option|unrecognized (?:option|argument)|unexpected argument|no such option/i;
 const SIGNED_OUT_TEXT = "Claude Code에 로그인되어 있지 않아요. 연결 화면에서 로그인해 주세요.";
 /** 끝나지 못한 까닭을 쉬운 한국어 오류로 만든다. 영어 원문은 보이지 않는다 */
 const failure = (why, session = "") => {
@@ -29,7 +30,9 @@ const failure = (why, session = "") => {
     ? new AIError("이어 가던 Claude Code 대화를 찾지 못했어요.", "NO_SESSION")
     : SIGNED_OUT.test(raw)
       ? new AIError(SIGNED_OUT_TEXT, "SIGNED_OUT")
-      : new AIError(`Claude Code가 끝내지 못했어요. ${reasonOf(raw)}`, "CLAUDE_CODE");
+      : OLD_CLI.test(raw)
+        ? new AIError("Claude Code가 오래된 판이에요. 새 판으로 바꿔 주세요.", "OLD")
+        : new AIError(`Claude Code가 끝내지 못했어요. ${reasonOf(raw)}`, "CLAUDE_CODE");
   error.session = error.code === "NO_SESSION" ? "" : session;
   return error;
 };

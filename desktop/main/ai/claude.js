@@ -2,6 +2,7 @@
 // Claude 구독(claude.ai 로그인)은 다른 앱이 대신 받을 수 없어 쓰지 않는다. 구독자는 Claude Desktop·Claude Code에 weniv mallo를 연결해 쓴다 (desktop/mcp).
 const Anthropic = require("@anthropic-ai/sdk").default;
 const { AIError } = require("./chatgpt");
+const { plainWhy } = require("./steps");
 
 const MODELS = [
   { id: "claude-opus-5-5", name: "Claude Opus 5.5" },
@@ -16,7 +17,10 @@ const toError = (error) => {
   if (error instanceof Anthropic.PermissionDeniedError) return new AIError("이 Claude API 키로는 고른 모델을 쓸 수 없어요.", "PERMISSION");
   if (error instanceof Anthropic.RateLimitError) return new AIError("Claude가 지금은 더 받지 않아요. 잠시 뒤 다시 해 주세요.", "RATE");
   if (error instanceof Anthropic.APIConnectionError) return new AIError("Claude에 연결하지 못했어요. 인터넷을 확인해 주세요.", "NETWORK");
-  if (error instanceof Anthropic.APIError) return new AIError(`Claude가 답하지 못했어요 (${error.status ?? "끊김"}). ${error.message}`, "CLAUDE", { status: error.status });
+  // 영어 오류 글은 보이지 않고, 쉬운 말로 바꾼다 (원문은 error.detail에 둔다)
+  if (error instanceof Anthropic.APIError) return new AIError(`Claude가 답하지 못했어요 (${error.status ?? "끊김"}). ${plainWhy(error.message, error.status)}`, "CLAUDE", { status: error.status, detail: error.message });
+  // 받던 답이 깨졌다 (SDK가 영어 구문 오류를 낸다)
+  if (error instanceof Error && /JSON|stream|parse/i.test(error.message)) return new AIError("Claude의 답이 중간에 깨져서 왔어요. 다시 해 주세요.", "INTERRUPTED", { detail: error.message });
   return error;
 };
 

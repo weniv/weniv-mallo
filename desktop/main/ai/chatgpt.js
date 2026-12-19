@@ -21,13 +21,24 @@ const MESSAGES = {
   subscription_sharing_unsupported_capability: "고른 모델이 이 일을 할 수 없어요. 설정에서 다른 모델을 골라 주세요.",
 };
 
+const { plainWhy } = require("./steps");
+
 const toError = (status, body, requestId) => {
   const error = body?.error && typeof body.error === "object" ? body.error : {};
   const code = error.code || "";
   const detail = error.message || (typeof body?.detail === "string" ? body.detail : "");
   const param = error.param ? ` [${error.param}]` : "";
-  const message = MESSAGES[code] || (status === 401 ? "ChatGPT 연결이 풀렸어요. 설정에서 다시 연결해 주세요." : status === 429 ? "ChatGPT가 지금은 더 받지 않아요. 잠시 뒤 다시 해 주세요." : `ChatGPT가 답하지 못했어요 (${status || "중간에 끊김"}). ${detail}${param}`.trim());
+  const message = MESSAGES[code] || (status === 401 ? "ChatGPT 연결이 풀렸어요. 설정에서 다시 연결해 주세요." : status === 429 ? "ChatGPT가 지금은 더 받지 않아요. 잠시 뒤 다시 해 주세요." : `ChatGPT가 답하지 못했어요 (${status || "중간에 끊김"}). ${plainWhy(detail, status)}`);
   return new AIError(message, code || `HTTP_${status}`, { status, requestId, manageUrl: /usage_limit/.test(code) ? USAGE_URL : undefined, detail: `${detail}${param}` });
+};
+
+/** 깨진 JSON이 오면 영어 구문 오류 대신 쉬운 말로 알린다 (처음부터 다시 받으면 대개 된다) */
+const parseEvent = (data) => {
+  try {
+    return JSON.parse(data);
+  } catch {
+    throw new AIError("AI의 답이 중간에 깨져서 왔어요. 다시 해 주세요.", "INTERRUPTED");
+  }
 };
 
 /** 서버가 흘려보내는 글(SSE)을 사건 하나씩으로 나눈다 */
@@ -41,7 +52,7 @@ async function* readEvents(body) {
       const block = buffer.slice(0, match.index);
       buffer = buffer.slice(match.index + match[0].length);
       const data = block.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
-      if (data && data !== "[DONE]") yield JSON.parse(data);
+      if (data && data !== "[DONE]") yield parseEvent(data);
       match = /\r?\n\r?\n/.exec(buffer);
     }
   }
@@ -168,7 +179,9 @@ const createChatGPT = ({ fetch, auth }) => {
             break;
           } catch (error) {
             const temporary = error.status === 503 || error.status === 502 || error.status === 500 || /usage_unavailable|user_unavailable|server_error|INTERRUPTED|NETWORK/.test(error.code || "");
-            if (signal?.aborted || !temporary || error.started || attempt >= 2) throw error;
+            // 멈춘 것은 다른 연결(Claude·로컬)과 같이 STOPPED로 알린다
+            if (signal?.aborted) throw Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
+            if (!temporary || error.started || attempt >= 2) throw error;
             await sleep(1500 * 2 ** attempt, signal);
           }
         }

@@ -99,6 +99,7 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
       const coach = createCoach(wish, request);
       const scout = createScout(wish);
       let acts = 0; // 읽기 말고 실제로 한 일의 수
+      const record = []; // 이 부탁에서 부른 도구와 성공 여부. 작은 AI가 한 일을 말하면 이것과 견준다
       let wrote = false;
       const ask = async (options) => {
         const answer = await own.next({ signal, ...options });
@@ -136,7 +137,7 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
           continue;
         }
         if (!answer.calls.length && own.small && !refused) {
-          const advice = coach({ text: answer.text, steps: step, calls: trail.filter((line) => !/^- read_(wiki|skill)/.test(line)).length, looked: trail.some((line) => line.startsWith("- look")), opened: trail.some((line) => /^- open_(url|app)/.test(line)), acts, wrote, left: desk.left?.(), gap: scout.gap() });
+          const advice = coach({ text: answer.text, steps: step, calls: trail.filter((line) => !/^- read_(wiki|skill)/.test(line)).length, looked: trail.some((line) => line.startsWith("- look")), opened: trail.some((line) => /^- open_(url|app)/.test(line)), acts, wrote, left: desk.left?.(), gap: scout.gap(), record });
           if (advice?.again) {
             // 하려다 만 답을 지우고 이어서 하게 한다
             onEvent({ type: "redo" });
@@ -162,6 +163,7 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
           scout.saw(call.name, String(result.text || ""));
           if (result.refused) refused = 1;
           if (!wrong && !READS.has(call.name) && !result.error && result.ok !== false) acts += 1;
+          record.push({ name: call.name, key: JSON.stringify({ ...call.args, ...(Array.isArray(call.args?.keys) ? { keys: call.args.keys.join("+") } : {}) }).toLowerCase(), ok: !wrong && !early && !result.error && result.ok !== false && !result.refused });
           if (WRITES.has(call.name) && !early) wrote = true;
           const { label, title, app, tool, name: what, url, text: typed, keys } = call.args || {};
           trail.push(`- ${call.name} ${[app, tool, what, title, label, url, keys, typed].filter((value) => typeof value === "string").map((value) => value.slice(0, 60)).join(" · ")}${result.error ? " (안 됨)" : ""}`);

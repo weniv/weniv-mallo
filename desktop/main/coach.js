@@ -2,6 +2,8 @@
 // ChatGPT와 Claude에는 쓰지 않는다. 맞는 답을 잘못 되돌리는 손해가 더 크다.
 
 /** 부탁을 되물을 일이 아닌, 글로만 답하면 되는 물음 */
+const { unproven } = require("./claims");
+
 const TALK = /어떻게|방법|왜|뜻|설명|번역|중국어|일본어|영어|한자/;
 const SECRET = /비밀\s*번호|비번|인증\s*번호|카드/;
 const last = (text) => text.trim().replace(/(?<=[?.!~])\s*\([^()\n]*\)$/, "").split(/\n+|(?<=[.!?~])\s+/).pop() || "";
@@ -84,6 +86,7 @@ const GO_AHEAD = "사용자는 네가 물은 것에 이미 그러라고 했다. 
 const createCoach = (request, said = request) => {
   let again = 0;
   let doubted = 0;
+  let proved = 0;
   const retry = (text) => { again += 1; return { again: text }; };
   const doubt = (text) => { doubted += 1; return { again: text }; };
   /**
@@ -91,7 +94,7 @@ const createCoach = (request, said = request) => {
    * @param {{ text: string, steps: number, calls: number, acts: number, wrote: boolean, left?: number }} now calls: 부른 도구, acts: 읽기 말고 한 일, wrote: 글을 넣었나, left: 밖으로 나갔을 일의 수
    * @returns {{ again?: string, say?: string } | null} again: 되돌리며 할 말, say: 답 대신 전할 말
    */
-  return ({ text, steps, calls, acts, wrote, left, looked = true, opened = false, gap = "" }) => {
+  return ({ text, steps, calls, acts, wrote, left, looked = true, opened = false, gap = "", record }) => {
     const short = text.length < 160;
     if (!calls && again < 2 && text.length < 500 && CANNOT_EN.test(text) && !SECRET.test(request + text)) return retry(CAN);
     if (!calls && again < 2 && (short || isOrder(request)) && text.length < 500 && CANNOT.test(text) && !TALK.test(request) && !SECRET.test(request + text)) return retry(CAN);
@@ -122,6 +125,15 @@ const createCoach = (request, said = request) => {
     // 아무것도 안 했으면 한 번 더 다그친다. 무엇을 한 뒤라면 두 번 보내게 될 수 있어 거기서 그친다
     if (doubted === 1 && (unsent || idle) && !acts) return doubt(STILL);
     if (unsent) return { say: acts ? text + NO_RECORD : FALSE_CLAIM };
+    // 했다고 말한 일에 맞는 도구가 성공한 기록이 없다: 한 번 되돌려 실제로 하게 하고, 그래도 같으면 사실대로 덧붙인다
+    const claim = record ? unproven(text, record, left ?? 0) : null;
+    if (claim) {
+      if (!proved) {
+        proved += 1;
+        return { again: `"${claim.line}"라고 했지만, 이 부탁에서 ${claim.label} 일에 맞는 도구를 성공시킨 기록이 없다. 하지 않은 일을 했다고 말하지 않는다. 지금 도구로 실제로 하고, 할 수 없으면 못 했다고 사실대로 말한다.` };
+      }
+      return { say: `${text.trim()}\n\n(앱 기록에는 ${claim.label} 일이 남아 있지 않아요. 실제로 됐는지 한 번 확인해 주세요.)` };
+    }
     return null;
   };
 };

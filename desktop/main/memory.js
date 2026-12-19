@@ -278,7 +278,7 @@ const rowsOf = (text) => String(text || "").split(/\r?\n/).map((line) => line.tr
 const same = (line) => line.replace(/^[-*•]\s+/, "").replace(/\s+/g, " ").trim().toLowerCase();
 
 /** 쪽 첫 부분의 '다른 이름: 하늘, HN상사' 줄 */
-const ALIAS_LINE = /^\s*(?:[-*]\s*)?다른\s*이름\s*[:：]\s*(.+)$/;
+const ALIAS_LINE = /(?:^|\s)다른\s*이름\s*[:：]\s*(.+)$/; // 작은 AI는 첫 문장 뒤에 이어 적기도 한다
 /** 별칭으로 쓰면 엉뚱한 쪽이 끌려 오는 흔한 낱말 */
 const COMMON = new Set("회사 거래처 사람 업체 고객 담당 담당자 팀장 문서 보고서 파일 메일 카톡 오늘 내일 어제 일 나 우리 사무실 집 학교 병원 은행 서비스 프로그램 사이트 대표 사장 교육 강의 이것 그것 저것 여기 거기 이름 주소 전화 연락 자료 내용 부탁 지금 요즘 아까 다음 이번 지난 하나 전부 모두".split(" "));
 const JOSA_AFTER = "에서|에게|한테|부터|까지|이랑|하고|처럼|께서|의|은|는|이|가|을|를|에|와|과|도|로|랑|만";
@@ -325,7 +325,7 @@ const createWiki = ({ folder }) => {
   const read = (title) => {
     try { return fs.readFileSync(fileOf(title), "utf8"); } catch { return null; }
   };
-  const summaryOf = (text) => clip((text || "").split(/\r?\n/).map((line) => line.replace(/^[-*>\s]+/, "").trim()).find((line) => line && !/^(#|---)/.test(line) && !ALIAS_LINE.test(line)) || "", 100);
+  const summaryOf = (text) => clip((text || "").split(/\r?\n/).map((line) => line.replace(/^[-*>\s]+/, "").trim()).map((line) => line.replace(ALIAS_LINE, "").trim()).find((line) => line && !/^(#|---)/.test(line)) || "", 100);
   /** 덮어쓰거나 지우기 전의 글 한 벌은 남겨 둔다 */
   const keepOld = (title) => {
     const text = read(title);
@@ -465,7 +465,7 @@ const TIDY = `너는 weniv mallo(사용자의 컴퓨터 일을 대신 하는 비
 - 사용자가 직접 고쳐 적은 줄은 지우거나 바꾸지 않는다 (빼고 쓰면 거절당한다). 그 줄은 그대로 두고, 바뀐 내용은 그 아래에 새 줄로 더한다. 사용자가 고친 쪽은 지울 수 없다.
 - 앞의 내용과 다르면 새것으로 고치고 날짜를 적는다 (예: 2026-12-18부터).
 - 근거: 줄마다 어느 날 대화에서 나온 것인지 끝에 짧게 적는다 (예: (12-18 대화)). 대화에서 확인되지 않은 줄은 쓰지 않는다.
-- 거래처·사람 쪽에 사용자가 그 대상을 다르게 부른 말이 대화에 실제로 나왔을 때만, 첫 문장 아래에 "다른 이름: 하늘, HN상사" 한 줄을 둔다 (찾기에 쓰인다). 짐작해서 만들지 않고, 한 글자나 '회사'·'거래처' 같은 흔한 낱말은 적지 않는다.
+- 거래처·사람 쪽에 사용자가 그 대상을 다르게 부른 말이 대화에 실제로 나왔을 때만, 첫 문장 아래에 따로 한 줄로 "다른 이름: (나온 이름), (나온 이름)"을 둔다 (찾기에 쓰인다). 짐작해서 만들지 않고, 한 글자나 '회사'·'거래처' 같은 흔한 낱말은 적지 않는다.
 - 정리가 끝나면 없는 쪽을 가리키는 [[링크]]나 이름만 다른 쪽이 있는지 점검해 알려 준다. 알려 주면 한 번 고친다.
 - 한 쪽은 짧은 목록으로 1500자 안쪽.
 - 관련된 쪽이 있으면 글 안에서 [[쪽 이름]]으로 잇는다 (예: 하늘상사에는 [[결과보고서 쓰는 법]]대로 보낸다). 실제로 관련이 있을 때만 잇는다.
@@ -544,7 +544,18 @@ const tidyWiki = async ({ wiki, turns = [], requests = [], onJobs = () => {}, on
       const strangeOld = (line) => (line.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+|\b(https?:\/\/|www\.)[\x21-\x28\x2a-\x3b\x3d\x3f-\x5c\x5e-\x7e]+/gi) || []).some((address) => !known.includes(address.toLowerCase().replace(/[.,;:!?'"*_`]+$/, "")));
       // 사용자가 직접 적은 줄은 걸러 내지 않는다 (빠뜨리면 write가 거절한다)
       const mine = new Set(wiki.userLines(title).map(same));
-      const text = draft.split("\n").filter((line) => mine.has(same(line)) || (!BYPASS.test(line) && !strange(line))).join("\n");
+      // '다른 이름'은 대화·문서에 실제로 나온 이름만 둔다 (AI가 짐작해 지어내거나 예시를 따라 쓴 이름은 뺀다)
+      const heard = [title, ...(typeof wiki.titles === "function" ? wiki.titles() : []), known, prompt].join("\n").toLowerCase().replace(/\s+/g, "");
+      const real = (line) => {
+        if (mine.has(same(line))) return line;
+        const hit = ALIAS_LINE.exec(line);
+        if (!hit) return line;
+        const names = hit[1].split(/[,，、/]/).map((name) => name.trim().replace(/[.。]$/, "")).filter(Boolean);
+        const kept = names.filter((name) => name.replace(/\s+/g, "") !== title.replace(/\s+/g, "") && heard.includes(name.toLowerCase().replace(/\s+/g, "")));
+        const front = line.slice(0, hit.index);
+        return kept.length ? `${front}${hit.index ? " " : ""}다른 이름: ${kept.join(", ")}` : front;
+      };
+      const text = draft.split("\n").map(real).filter((line) => mine.has(same(line)) || (!BYPASS.test(line) && !strange(line))).join("\n");
       if (wiki.read(title) !== null && !seen.has(path.basename(wiki.fileOf(title)))) throw new Error("이미 있는 쪽이에요. 먼저 read_page로 읽고, 남길 글까지 적으세요.");
       changed(title);
       wiki.write(title, text);

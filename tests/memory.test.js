@@ -428,3 +428,19 @@ test("점검: AI가 못 고친 끊긴 링크는 코드가 괄호를 풀고, 사�
   assert.doesNotMatch(text, /\[\[없는 쪽\]\]/);
   assert.match(text, /내가 적은 \[\[나중에 만들 쪽\]\] 메모/);
 });
+
+test("다른 이름: 대화에 나오지 않은 이름(짐작·예시를 따라 쓴 것)은 빼고, 첫 문장 뒤에 이어 적어도 읽는다", async (t) => {
+  const wiki = tempWiki(t);
+  const { run } = tidyWith(wiki, [
+    call("1", "write_page", { title: "하늘상사", text: "거래처 하늘상사. 다른 이름: 하늘, HN상사\n- 카톡방이 있다" }),
+    call("2", "write_page", { title: "바다물산", text: "거래처 바다물산.\n다른 이름: 바다, 바다상회\n- 견적은 PDF" }),
+    { text: "끝" },
+  ], { requests: ["하늘 카톡방에 일정 알려 줘", "바다 쪽 견적 보내 줘"], turns: [{ id: 1, at: Date.now(), user: "우리는 하늘상사를 하늘이라고 불러", ai: "네" }] });
+  await run;
+  assert.deepEqual(wiki.aliases("하늘상사"), ["하늘"]);
+  assert.deepEqual(wiki.aliases("바다물산"), ["바다"]);
+  await tidyWith(wiki, [call("0", "read_page", { title: "바다물산" }), call("1", "write_page", { title: "바다물산", text: "거래처\n다른 이름: 바다물산\n- 견적은 PDF" }), { text: "끝" }], { requests: ["바다물산 견적"] }).run;
+  assert.deepEqual(wiki.aliases("바다물산"), [], "쪽 이름과 같은 이름은 다른 이름이 아니다");
+  assert.match(wiki.index(), /- 하늘상사 \(다른 이름: 하늘\): 거래처 하늘상사\./);
+  assert.match(wiki.matching("하늘에 알려 줘"), /^\[하늘상사\]/);
+});

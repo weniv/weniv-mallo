@@ -104,19 +104,29 @@ const createEar = ({ file, engineDir, model, spawnImpl = spawn, idleMs = 30_000 
     // 느린 컴퓨터에서 하던 것을 그만두게 하려면 귀를 다시 켜는 편이 빠르다
     if (own?.slow && own.waiting.size) close();
     const ear = open();
+    // 켜는 동안과 글로 바꾸는 동안에는 쉬는 시간을 세지 않는다. 느린 컴퓨터에서 한 번이 쉬는 시간보다 길어도 중간에 끊지 않는다
     clearTimeout(ear.idle);
-    ear.idle = setTimeout(close, idleMs);
+    ear.idle = setTimeout(close, idleMs * 2);
     await ear.ready;
     if (signal?.aborted || own !== ear) throw new SttError("그만뒀어요.", "ABORT");
+    clearTimeout(ear.idle);
     const begun = Date.now();
-    const text = await new Promise((resolve, reject) => {
-      const id = ++ear.next;
-      ear.waiting.set(id, { resolve, reject });
-      ear.child.stdin.write(`${JSON.stringify({ id, bytes: pcm.length, threads: THREADS, prompt: PROMPT })}\n`);
-      ear.child.stdin.write(pcm);
-    });
-    ear.slow = Date.now() - begun > 1500;
-    return text;
+    try {
+      const text = await new Promise((resolve, reject) => {
+        const id = ++ear.next;
+        ear.waiting.set(id, { resolve, reject });
+        ear.child.stdin.write(`${JSON.stringify({ id, bytes: pcm.length, threads: THREADS, prompt: PROMPT })}\n`);
+        ear.child.stdin.write(pcm);
+      });
+      ear.slow = Date.now() - begun > 1500;
+      return text;
+    } finally {
+      // 다 바꾸면 그때부터 쉬는 시간을 센다 (다른 것이 아직 바꾸는 중이면 그것이 끝날 때)
+      if (own === ear && !ear.waiting.size) {
+        clearTimeout(ear.idle);
+        ear.idle = setTimeout(close, idleMs);
+      }
+    }
   };
 
   return { hear, close, works: () => !broken, warm: () => { if (!broken) { const ear = open(); clearTimeout(ear.idle); ear.idle = setTimeout(close, idleMs * 4); } } };

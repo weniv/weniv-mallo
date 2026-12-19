@@ -170,7 +170,7 @@ test("Codex: 멈추면 하던 일을 끊는다", async () => {
 /** Claude Code 흉내: 명령 하나를 허락받고 답한다 */
 const claudeChild = ({ seen }) =>
   fakeChild((message, send) => {
-    if (message.type === "control_request") send({ type: "control_response", response: { subtype: "success", request_id: message.request_id } });
+    if (message.type === "control_request") send({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: { hooks_applied: true } } });
     if (message.type === "user") {
       send({ type: "system", subtype: "init", session_id: "ses-1" });
       send({ type: "assistant", message: { content: [{ type: "text", text: "확인해 볼게요." }, { type: "tool_use", name: "Bash", input: { command: "del a.txt", description: "파일 지우기" } }] } });

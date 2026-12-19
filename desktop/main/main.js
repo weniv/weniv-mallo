@@ -17,7 +17,7 @@ if (process.env.MALLO_USER_DATA) app.setPath("userData", process.env.MALLO_USER_
 for (const name of ["disable-background-networking", "disable-component-update", "disable-domain-reliability", "no-pings"]) app.commandLine.appendSwitch(name);
 app.commandLine.appendSwitch("disable-features", "OptimizationHints,MediaRouter,DnsOverHttps,AutofillServerCommunication,CertificateTransparencyComponentUpdater");
 
-const { createAgent } = require("./agent");
+const { createAgent, wishOf } = require("./agent");
 const { createApps } = require("./apps");
 const { wordAsk } = require("./asks");
 const { startBridge } = require("./bridge");
@@ -757,7 +757,8 @@ function start() {
     const clipText = (value, size) => String(value || "").replace(/\s+/g, " ").slice(0, size);
     const withPast = before.length ? `[이 주제의 앞 대화]\n${before.slice(-4).map((turn) => `사용자: ${clipText(turn.user, 400)}\nAI: ${clipText(turn.ai, 600)}`).join("\n")}\n\n[이번 부탁]\n${request}` : request;
     const token = crypto.randomBytes(12).toString("hex");
-    external = { token, desk: newDesk(), begun: false, request, line: Promise.resolve() };
+    const wish = wishOf(request, before.at(-1)); // '응'만 답했으면 앞의 부탁과 이어서 본다
+    external = { token, desk: newDesk(), begun: false, request: wish, joined: wish !== request, line: Promise.resolve() };
     const entry = connectionEntry();
     // 일이 오래 걸려도 새 단계 글이 없으면 멈춘 것처럼 보이지 않게 기다리는 중이라고 알린다
     const ticker = setInterval(() => {
@@ -1006,7 +1007,7 @@ function start() {
           if (stopper?.signal.aborted) return { text: "사용자가 멈췄어요. 더 하지 말고 끝내세요.", error: true };
           if (!external.begun) {
             external.begun = true;
-            external.desk.begin(stopper?.signal, external.request);
+            external.desk.begin(stopper?.signal, external.request, { joined: external.joined });
           } else external.desk.resume(stopper?.signal);
           // Codex·Claude Code는 도구를 한꺼번에 여러 개 부르기도 한다. 손은 하나라 차례로 한다
           const job = external;

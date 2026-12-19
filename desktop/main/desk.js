@@ -262,6 +262,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
   let left = 0;
   /** 이번 부탁의 글과, 부탁에 없는 보내기를 한 번 돌려보냈는지 (AI 앱이 시킬 때는 부탁을 모른다) */
   let wish = "";
+  let short = false; // 부탁이 "응" 같은 짧은 대답에 앞의 부탁을 이은 것이다
   const strayed = new Set(); // 부탁한 사람과 이름이 달라 한 번 돌려보낸 창, 부탁에 없어 한 번 돌려보낸 일의 종류
   let nameless = false; // 메일 주소 없이 보내려 해 한 번 돌려보냈다
   let held = false;
@@ -620,7 +621,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       return { stop: { ok: false, text: `하지 않았어요. 부탁한 받는 사람은 '${person}'인데 이 창은 '${win.title}'예요. 목록에서 그 사람을 다시 찾으세요. 없으면 보내지 말고, 찾지 못했다고 말하고 끝내세요. 이름은 달라도 그 사람이 있는 방이 맞으면 한 번 더 하세요.` } };
     }
     const twins = win && [...alike].find(([name]) => sameTitle(name, win.title))?.[1];
-    return { note: `${forbidden ? "부탁에 보내지 말라는 말이 있었어요. " : unasked ? "부탁에는 보내 달라는 말이 없었어요. " : ""}${person ? `부탁한 사람(${person})과 이 창의 이름이 달라요. ` : ""}${twins ? `이름이 비슷한 대화방이 또 있어요: ${twins.filter((name) => !sameTitle(name, win.title)).join(", ")}. ` : ""}` };
+    return { note: `${short ? "짧은 대답으로 이어진 부탁이에요. " : ""}${forbidden ? "부탁에 보내지 말라는 말이 있었어요. " : unasked ? "부탁에는 보내 달라는 말이 없었어요. " : ""}${person ? `부탁한 사람(${person})과 이 창의 이름이 달라요. ` : ""}${twins ? `이름이 비슷한 대화방이 또 있어요: ${twins.filter((name) => !sameTitle(name, win.title)).join(", ")}. ` : ""}` };
   };
 
   /** 사람인지 확인하는 칸은 사용자에게 부탁하고 기다린다. 끝나면 새 화면을 주어 이어서 하게 한다 */
@@ -1512,8 +1513,9 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     pressAllow,
     left: () => left,
     /** 새 부탁을 시작할 때 */
-    begin(nextSignal, request = "") {
+    begin(nextSignal, request = "", { joined = false } = {}) {
       wish = request;
+      short = joined;
       held = false;
       nameless = false;
       strayed.clear();

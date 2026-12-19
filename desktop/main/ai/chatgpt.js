@@ -47,6 +47,13 @@ async function* readEvents(body) {
   }
 }
 
+/** 인터넷이 끊기면 fetch는 영어 TypeError("fetch failed"·"terminated")를 던진다. 쉬운 말로 바꾸고, 글이 나오기 전이면 다시 해 볼 수 있게 한다 */
+const netError = (error, signal, started) => {
+  if (signal?.aborted || error instanceof AIError || error?.name === "AbortError") return error;
+  if (error?.name === "TypeError" || error?.name === "SyntaxError" || error?.cause) return new AIError("ChatGPT에 연결하지 못했어요. 인터넷을 확인하고 다시 해 주세요.", "NETWORK", { started });
+  return error;
+};
+
 const sleep = (ms, signal) =>
   new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
@@ -92,6 +99,15 @@ const createChatGPT = ({ fetch, auth }) => {
     }];
 
     const once = async ({ signal, onText, plain }) => {
+      let started = false;
+      try {
+        return await receive({ signal, onText, plain }, () => { started = true; });
+      } catch (error) {
+        throw netError(error, signal, started);
+      }
+    };
+    const receive = async ({ signal, onText, plain }, begin) => {
+      let started = false;
       const response = await request("/responses", {
         method: "POST",
         signal,
@@ -112,10 +128,10 @@ const createChatGPT = ({ fetch, auth }) => {
       if (!response.ok) throw await fail(response);
       const items = [];
       let completed = null;
-      let started = false;
       for await (const event of readEvents(response.body)) {
         if (event.type === "response.output_text.delta") {
           started = true;
+          begin();
           onText?.(event.delta);
         } else if (event.type === "response.output_item.done") items[event.output_index ?? items.length] = event.item;
         else if (event.type === "response.failed") throw Object.assign(toError(0, event.response), { started });
@@ -147,7 +163,7 @@ const createChatGPT = ({ fetch, auth }) => {
             output = await once({ signal, onText, plain });
             break;
           } catch (error) {
-            const temporary = error.status === 503 || error.status === 502 || error.status === 500 || /usage_unavailable|user_unavailable|server_error|INTERRUPTED/.test(error.code || "");
+            const temporary = error.status === 503 || error.status === 502 || error.status === 500 || /usage_unavailable|user_unavailable|server_error|INTERRUPTED|NETWORK/.test(error.code || "");
             if (signal?.aborted || !temporary || error.started || attempt >= 2) throw error;
             await sleep(1500 * 2 ** attempt, signal);
           }

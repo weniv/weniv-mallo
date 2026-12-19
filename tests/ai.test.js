@@ -227,3 +227,15 @@ test("설정은 아는 것만 받고, 기록은 오래되면 지운다", () => {
   assert.equal(fs.readdirSync(path.join(folder, "logs")).length, 1);
   fs.rmSync(folder, { recursive: true });
 });
+
+test("ChatGPT: 인터넷이 잠깐 끊기면 영어 오류 대신 다시 해 보고, 계속 끊기면 쉬운 말로 알린다", async () => {
+  const done = { type: "response.output_item.done", output_index: 0, item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "됐어요" }] } };
+  const ok = chatgpt([() => { throw new TypeError("fetch failed"); }, stream([done, { type: "response.completed", response: {} }])]);
+  ok.conversation.addUser("안녕");
+  assert.equal((await ok.conversation.next()).text, "됐어요");
+  // 답이 오다 끊긴 것(terminated)도 같다. 글이 나오기 전이면 다시 한다
+  const cut = () => new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('data: {"type":"response.created"}\n\n')); controller.error(new TypeError("terminated")); } }), { status: 200 });
+  const down = chatgpt([cut, cut, cut]);
+  down.conversation.addUser("안녕");
+  await assert.rejects(() => down.conversation.next(), (error) => error.code === "NETWORK" && /인터넷/.test(error.message) && !/terminated|fetch failed/.test(error.message));
+});

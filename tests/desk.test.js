@@ -589,6 +589,9 @@ test("부탁한 이름과 맞는 대화방이 여럿이면 열기 전에 알리�
   const openRoom = (element) => desk.call("click", { window: 2, element, label: "방", double: true });
   await start("김대리한테 내일 회의 10시라고 카톡 보내 줘");
   assert.match((await openRoom(0)).text, /하늘상사 김대리, 누리건설 김대리[\s\S]*묻고 끝내세요/);
+  // 앞 대화에서 "첫번째"처럼 이미 골랐으면 그 방을 한 번 더 누르게 알린다
+  await start("김대리한테 내일 회의 10시라고 카톡 보내 줘");
+  assert.match((await openRoom(0)).text, /이미 고른 쪽이면[\s\S]*한 번 더 누르세요/);
   assert.match((await openRoom(0)).text, /눌렀어요/);
   await desk.call("look", { window: 3 });
   await desk.call("click", { window: 3, element: 1, label: "전송" });
@@ -614,6 +617,8 @@ test("할 일·문서 부탁에는 빠뜨리기 쉬운 것을 한 줄 함께 준
   assert.match(await sent("카톡 온 거 뭐 있어?"), /대화방은 열지 않는다/);
   assert.doesNotMatch(await sent("카톡 온 거 읽고 답장 써 줘"), /지킬 것/);
   assert.doesNotMatch(await sent("가족방에 늦는다고 보내 줘"), /지킬 것/);
+  assert.match(await sent("PowerShell로 다운로드 폴더 파일 목록 뽑아 줘"), /할 수 없다고 하지 않는다/);
+  assert.doesNotMatch(await sent("PowerShell이 뭐야?"), /지킬 것/);
 });
 
 test("도구를 쓰지 않고 했다고 답하면 다시 시키고, 그래도 그러면 하지 못했다고 말한다", async () => {
@@ -879,6 +884,19 @@ test("설정 앱: 켜짐과 꺼짐이 보이고, 숨은 '시스템' 메뉴와 �
   await desk.call("type_text", { window: 1, element: 2, text: "30" });
   assert.equal(asked[0].kind, "change");
   assert.deepEqual(hand.acts().map(([tool, args]) => [tool, args.element_token.split(":")[1], args.value]), [["click", "1", undefined], ["set_value", "2", "30"]]);
+});
+
+test("캘린더에 적어 달라는 부탁이면 일정 양식의 '저장'을 돌려보내지 않고 바로 묻는다", async () => {
+  const save = async (wish) => {
+    const { desk, asked } = setup([{ id: 1, app: "chrome.exe", title: "일정 만들기 - Google Calendar - Chrome", elements: [{ role: "Edit", label: "제목 추가", value: "" }, { role: "Button", label: "저장" }] }], { answer: true });
+    desk.begin(null, wish);
+    await desk.call("look", { window: 1 });
+    await desk.call("type_text", { window: 1, element: 0, text: "병원 예약" });
+    const { text } = await desk.call("click", { window: 1, element: 1, label: "저장" });
+    return [/달라고 하지 않았어요/.test(text), asked.length];
+  };
+  for (const wish of ["모레 오후 세시 반에 병원 예약 있다고 캘린더에 적어 줘", "캘린더에 다음 주 화요일 치과 넣어 줘", "내 일정에 병원 추가해 줘", "구글 캘린더에 회의 잡아 줘"]) assert.deepEqual(await save(wish), [false, 1], wish);
+  assert.equal((await save("이 페이지 요약해 줘"))[0], true);
 });
 
 test("부탁에 없던 지우기나 결제는 한 번 돌려보내고, 그래도 하려 하면 알리며 묻는다", async () => {

@@ -110,7 +110,7 @@ const createCoach = (request, said = request) => {
       if (looked && (!acts || (opened && acts === 1)) && !MORE.test(end) && !/나머지|다른/.test(end) && !DID.test(text) && isOrder(request) && SEEN_THERE.test(request) && repeats(request, end)) return retry(ALREADY);
       if (text.length < 400 && !TALK.test(request) && !/\bhow (do|can|to)\b/i.test(request) && YOU_OPEN.test(text) && !SECRET.test(request + text) && !/로그인|log ?in|sign ?in|설치|install/i.test(text)) return retry(I_OPEN);
       if (isOrder(request) && ALL.test(request) && REST.test(text)) return retry(GO_ON);
-      if ((PROMISE.test(end) || (!calls && isOrder(request) && WILL.test(end))) && !WAITS.test(end)) return retry(DO);
+      if ((PROMISE.test(end) || (isOrder(request) && WILL.test(end) && (!calls || steps <= 2))) && !WAITS.test(end)) return retry(DO);
       if (foreign(request, text)) return retry("같은 내용을 한국어로 다시 답한다.");
       if (/\p{L}{3}/u.test(request) && !/[가-힣]|korean|hangul|translat/i.test(request) && (text.match(/[가-힣]/g) || []).length > text.length / 3) return retry("Give the same answer in the language of the request, not in Korean.");
     }

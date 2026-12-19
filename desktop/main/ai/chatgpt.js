@@ -21,13 +21,24 @@ const MESSAGES = {
   subscription_sharing_unsupported_capability: "고른 모델이 이 일을 할 수 없어요. 설정에서 다른 모델을 골라 주세요.",
 };
 
+const { plainWhy } = require("./steps");
+
 const toError = (status, body, requestId) => {
   const error = body?.error && typeof body.error === "object" ? body.error : {};
   const code = error.code || "";
   const detail = error.message || (typeof body?.detail === "string" ? body.detail : "");
   const param = error.param ? ` [${error.param}]` : "";
-  const message = MESSAGES[code] || (status === 401 ? "ChatGPT 연결이 풀렸어요. 설정에서 다시 연결해 주세요." : status === 429 ? "ChatGPT가 지금은 더 받지 않아요. 잠시 뒤 다시 해 주세요." : `ChatGPT가 답하지 못했어요 (${status || "중간에 끊김"}). ${detail}${param}`.trim());
+  const message = MESSAGES[code] || (status === 401 ? "ChatGPT 연결이 풀렸어요. 설정에서 다시 연결해 주세요." : status === 429 ? "ChatGPT가 지금은 더 받지 않아요. 잠시 뒤 다시 해 주세요." : `ChatGPT가 답하지 못했어요 (${status || "중간에 끊김"}). ${plainWhy(detail, status)}`);
   return new AIError(message, code || `HTTP_${status}`, { status, requestId, manageUrl: /usage_limit/.test(code) ? USAGE_URL : undefined, detail: `${detail}${param}` });
+};
+
+/** 깨진 JSON이 오면 영어 구문 오류 대신 쉬운 말로 알린다 (처음부터 다시 받으면 대개 된다) */
+const parseEvent = (data) => {
+  try {
+    return JSON.parse(data);
+  } catch {
+    throw new AIError("AI의 답이 중간에 깨져서 왔어요. 다시 해 주세요.", "INTERRUPTED");
+  }
 };
 
 /** 서버가 흘려보내는 글(SSE)을 사건 하나씩으로 나눈다 */
@@ -41,7 +52,7 @@ async function* readEvents(body) {
       const block = buffer.slice(0, match.index);
       buffer = buffer.slice(match.index + match[0].length);
       const data = block.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
-      if (data && data !== "[DONE]") yield JSON.parse(data);
+      if (data && data !== "[DONE]") yield parseEvent(data);
       match = /\r?\n\r?\n/.exec(buffer);
     }
   }
@@ -55,7 +66,16 @@ const sleep = (ms, signal) =>
 
 const createChatGPT = ({ fetch, auth }) => {
   const request = async (path, init = {}) => {
-    const send = async (force) => fetch(`${BASE}${path}`, { ...init, headers: { ...init.headers, Authorization: `Bearer ${await auth.accessToken({ force })}` } });
+    const send = async (force) => {
+      const headers = { ...init.headers, Authorization: `Bearer ${await auth.accessToken({ force })}` };
+      try {
+        return await fetch(`${BASE}${path}`, { ...init, headers });
+      } catch (error) {
+        // 인터넷이 끊기면 영어 오류("fetch failed") 대신 쉬운 말로. 사용자가 멈춘 것은 그대로 올린다
+        if (init.signal?.aborted || error instanceof AIError || error.name === "AbortError") throw error;
+        throw new AIError("ChatGPT에 연결하지 못했어요. 인터넷을 확인해 주세요.", "NETWORK");
+      }
+    };
     const response = await send(false);
     // 열쇠가 막 만료된 때만 한 번 새로 받아 다시 보낸다
     return response.status === 401 ? send(true) : response;
@@ -113,15 +133,21 @@ const createChatGPT = ({ fetch, auth }) => {
       const items = [];
       let completed = null;
       let started = false;
-      for await (const event of readEvents(response.body)) {
-        if (event.type === "response.output_text.delta") {
-          started = true;
-          onText?.(event.delta);
-        } else if (event.type === "response.output_item.done") items[event.output_index ?? items.length] = event.item;
-        else if (event.type === "response.failed") throw Object.assign(toError(0, event.response), { started });
-        else if (event.type === "response.incomplete") throw new AIError(`답이 중간에 끊겼어요 (${event.response?.incomplete_details?.reason || "이유 모름"}).`, "INCOMPLETE");
-        else if (event.type === "error") throw Object.assign(toError(0, { error: event.error || event }), { started });
-        else if (event.type === "response.completed") completed = event.response;
+      try {
+        for await (const event of readEvents(response.body)) {
+          if (event.type === "response.output_text.delta") {
+            started = true;
+            onText?.(event.delta);
+          } else if (event.type === "response.output_item.done") items[event.output_index ?? items.length] = event.item;
+          else if (event.type === "response.failed") throw Object.assign(toError(0, event.response), { started });
+          else if (event.type === "response.incomplete") throw new AIError(`답이 중간에 끊겼어요 (${event.response?.incomplete_details?.reason || "이유 모름"}).`, "INCOMPLETE");
+          else if (event.type === "error") throw Object.assign(toError(0, { error: event.error || event }), { started });
+          else if (event.type === "response.completed") completed = event.response;
+        }
+      } catch (error) {
+        // 받는 도중 인터넷이 끊겼다 (사용자가 멈춘 것과 이미 쉬운 말인 오류는 그대로)
+        if (signal?.aborted || error instanceof AIError || error.name === "AbortError") throw Object.assign(error, { started: error.started ?? started });
+        throw new AIError("ChatGPT에 연결하지 못했어요. 인터넷을 확인해 주세요.", "NETWORK", { started });
       }
       if (!completed) throw new AIError("ChatGPT의 답이 중간에 끊겼어요. 다시 해 주세요.", "INTERRUPTED", { started });
       return items.filter(Boolean).length ? items.filter(Boolean) : completed.output || [];
@@ -147,8 +173,10 @@ const createChatGPT = ({ fetch, auth }) => {
             output = await once({ signal, onText, plain });
             break;
           } catch (error) {
-            const temporary = error.status === 503 || error.status === 502 || error.status === 500 || /usage_unavailable|user_unavailable|server_error|INTERRUPTED/.test(error.code || "");
-            if (signal?.aborted || !temporary || error.started || attempt >= 2) throw error;
+            const temporary = error.status === 503 || error.status === 502 || error.status === 500 || /usage_unavailable|user_unavailable|server_error|INTERRUPTED|NETWORK/.test(error.code || "");
+            // 멈춘 것은 다른 연결(Claude·로컬)과 같이 STOPPED로 알린다
+            if (signal?.aborted) throw Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
+            if (!temporary || error.started || attempt >= 2) throw error;
             await sleep(1500 * 2 ** attempt, signal);
           }
         }

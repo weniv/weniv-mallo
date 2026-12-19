@@ -206,11 +206,12 @@ const waitingStep = (seconds) => (seconds >= 60 ? `아직 일하고 있어요. $
 /** Codex·Claude Code가 영어로 알려 준 까닭을 쉬운 한국어 한 줄로 */
 const WHYS = [
   [/no conversation found|session.*not found|thread.*not found/i, "이어 가던 대화를 찾지 못했어요. 새 대화로 다시 해 볼게요"],
-  [/rate.?limit|usage limit|quota|too many requests|\b429\b|limit reached|exceeded/i, "사용 한도에 닿았어요. 잠시 뒤나 한도가 풀린 뒤에 다시 부탁해 주세요"],
-  [/overloaded|\b529\b|\b50[023]\b|temporarily unavailable|server error/i, "AI 쪽이 지금 바빠요. 잠시 뒤 다시 부탁해 주세요"],
-  [/issue with the selected model|model.*(?:not (?:found|available|exist)|unavailable)|unknown model|invalid model/i, "고른 모델을 쓸 수 없어요. 설정에서 모델을 '알아서'로 바꿔 보세요"],
-  [/network|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|fetch failed|socket|offline|timed? ?out/i, "인터넷에 닿지 못했어요. 연결을 확인하고 다시 부탁해 주세요"],
+  [/unknown option|unrecognized (?:option|argument|subcommand)|unexpected argument|invalid option|no such option/i, "이 프로그램이 오래된 판이라 weniv mallo가 시키는 일을 알아듣지 못해요. 새 판으로 바꿔 주세요"],
   [/context.*(?:length|window)|too long|prompt is too long/i, "대화가 너무 길어졌어요. 새 대화로 다시 부탁해 주세요"],
+  [/rate.?limit|usage.?limit|quota|too many requests|\b429\b|limit reached|exceeded/i, "사용 한도에 닿았어요. 잠시 뒤나 한도가 풀린 뒤에 다시 부탁해 주세요"],
+  [/overloaded|\b529\b|\b50[0234]\b|temporarily unavailable|server ?error|bad gateway|service unavailable/i, "AI 쪽이 지금 바빠요. 잠시 뒤 다시 부탁해 주세요"],
+  [/issue with the selected model|model.*(?:not (?:found|available|exist|supported)|unavailable)|unknown model|invalid model|model_?not_?found/i, "고른 모델을 쓸 수 없어요. 설정에서 모델을 '알아서'로 바꿔 보세요"],
+  [/network|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|fetch failed|socket|offline|timed? ?out|connection ?(?:failed|refused|reset)|failed to connect|error sending request|stream disconnected|discovery failed/i, "인터넷에 닿지 못했어요. 연결을 확인하고 다시 부탁해 주세요"],
   [/credit|billing|payment|balance/i, "사용 요금이나 결제 문제로 막혔어요. 계정을 확인해 주세요"],
 ];
 /** 로그인이 풀린 것으로 보이는 말 (일 내용이 아니라 프로그램이 한 말에만 쓴다) */
@@ -224,4 +225,14 @@ const reasonOf = (raw, fallback = "이유를 알려 주지 않았어요. 잠시 
   return fallback;
 };
 
-module.exports = { claudeStep, codexStep, claudeAskRows, commandAsk, shortCommand, readOnlyCommand, waitingStep, reasonOf, SIGNED_OUT, clip, SELF };
+/** 서버가 영어로 돌려준 까닭(상태 번호와 함께)을 쉬운 한국어 한 줄로. 모르면 상태 번호로 짐작한다 */
+const plainWhy = (detail, status = 0) => {
+  const found = WHYS.find(([pattern]) => pattern.test(String(detail || "")));
+  if (found) return found[1].replace("설정에서 모델을 '알아서'로 바꿔 보세요", "설정에서 다른 모델을 골라 주세요");
+  if (status === 404) return "고른 모델을 쓸 수 없어요. 설정에서 다른 모델을 골라 주세요";
+  if (status >= 500) return "AI 쪽이 지금 바빠요. 잠시 뒤 다시 부탁해 주세요";
+  if (/[가-힣]/.test(String(detail || ""))) return clip(detail, 120);
+  return "잠시 뒤 다시 부탁해 주세요. 계속되면 설정에서 다른 모델을 골라 보세요";
+};
+
+module.exports = { plainWhy, claudeStep, codexStep, claudeAskRows, commandAsk, shortCommand, readOnlyCommand, waitingStep, reasonOf, SIGNED_OUT, clip, SELF };

@@ -1,6 +1,7 @@
 // 이 컴퓨터에서 도는 AI에게 묻기. Ollama는 자기 방식(/api)으로, LM Studio·llama.cpp 등은 OpenAI 호환 방식(/v1)으로 이야기한다.
 // 이 컴퓨터 안의 주소(127.0.0.1)로만 보낸다 (net.js). Ollama의 클라우드 모델은 밖으로 나가므로 목록에서 뺀다.
 const { AIError, readEvents } = require("./chatgpt");
+const { plainWhy } = require("./steps");
 
 const PLACES = ["http://127.0.0.1:11434", "http://127.0.0.1:1234"]; // Ollama, LM Studio
 const CONTEXT = 32768; // 한 번에 읽는 길이. Ollama의 기본값(4096)으로는 지시문과 화면 하나도 다 들어가지 않고 말없이 잘린다
@@ -43,6 +44,23 @@ const straighten = (args, tool) => {
     }
   }
   return args;
+};
+
+/**
+ * 작은 모델은 도구를 부르는 대신 부르는 모양을 글로 적을 때가 있다: {"name": "look", "arguments": {}} (코드 블록·<tool_call>로 감싸기도 한다).
+ * 글 전체가 그것뿐이고 이름이 우리 도구일 때만 도구 호출로 되살린다. 설명 글 속의 JSON은 건드리지 않는다
+ */
+const lift = (text, tools) => {
+  const body = String(text || "").trim().replace(/^```(?:json)?\s*|\s*```$/g, "").replace(/^<tool_call>\s*|\s*<\/tool_call>$/g, "").trim();
+  if (!body.startsWith("{") || !body.endsWith("}")) return null;
+  try {
+    const call = JSON.parse(body);
+    const name = call.name || call.function?.name;
+    const args = call.arguments ?? call.parameters ?? call.function?.arguments ?? {};
+    return tools.some((tool) => tool.name === name) && args && typeof args !== "number" ? { name, args } : null;
+  } catch {
+    return null;
+  }
 };
 
 /** 작은 AI는 같은 말을 끝없이 되풀이할 때가 있다. 같은 글이 잇달아 여섯 번 넘게 나오면 멈춘다 */
@@ -95,7 +113,9 @@ const createLocal = ({ fetch, places = PLACES }) => {
     }
     if (/context|n_ctx|too long/i.test(detail)) throw new AIError("한 번에 읽을 수 있는 길이를 넘었어요. 부탁을 나누거나, AI 프로그램에서 문맥 길이를 늘려 주세요.", "LOCAL_CONTEXT");
     if (/memory|allocate|vram/i.test(detail)) throw new AIError("메모리가 모자라 이 모델을 켜지 못했어요. 더 작은 모델을 골라 주세요.", "LOCAL_MEMORY");
-    throw new AIError(`이 컴퓨터의 AI가 답하지 못했어요 (${response.status}). ${detail.slice(0, 200)}`, "LOCAL", { status: response.status });
+    if (response.status === 404 || /model.*not found|try pulling it/i.test(detail)) throw new AIError("고른 모델이 AI 프로그램에 없어요. 모델을 받았는지 확인하고, 설정에서 다시 골라 주세요.", "LOCAL_MODEL", { status: response.status, detail });
+    // 영어 오류 글은 보이지 않는다 (원문은 error.detail)
+    throw new AIError(`이 컴퓨터의 AI가 답하지 못했어요 (${response.status}). ${response.status >= 500 ? "AI 프로그램이 멈췄을 수 있어요. 프로그램을 다시 켜 보거나 더 작은 모델을 골라 주세요" : plainWhy(detail, response.status)}`, "LOCAL", { status: response.status, detail: detail.slice(0, 300) });
   };
   const json = async (url, options) => (await ask(url, options)).json();
 
@@ -236,7 +256,7 @@ const createLocal = ({ fetch, places = PLACES }) => {
         try {
           result = await run().catch((error) => {
             // 모델이 도구의 값을 쓰다 만 것이면 프로그램이 오류를 낸다. 한 번 더 시키면 대개 된다
-            if (signal?.aborted || error.code !== "LOCAL" || !/tool.?call|JSON/i.test(error.message) || out.text()) throw error;
+            if (signal?.aborted || error.code !== "LOCAL" || !/tool.?call|JSON/i.test(`${error.message} ${error.detail || ""}`) || out.text()) throw error;
             out = hideThinking(onText);
             return run();
           });
@@ -252,8 +272,16 @@ const createLocal = ({ fetch, places = PLACES }) => {
         }
         if (result.reason === "length") throw new AIError("답이 너무 길어 끊겼어요. 부탁을 나눠 주세요.", "INCOMPLETE");
         turn += 1;
-        const text = out.text();
-        const calls = (plain ? [] : result.calls).map((call, index) => {
+        let text = out.text();
+        let found = plain ? [] : result.calls;
+        // 도구 부르는 모양을 글로 적었으면 도구 호출로 되살리고, 화면에 비친 그 글은 지운다
+        const lifted = !plain && !found.length ? lift(text, tools) : null;
+        if (lifted) {
+          onRedo?.();
+          found = [lifted];
+          text = "";
+        }
+        const calls = found.map((call, index) => {
           const id = call.id || `call_${turn}_${index}`;
           try {
             const args = typeof call.args === "string" ? JSON.parse(call.args || "{}") : call.args;
@@ -275,4 +303,4 @@ const createLocal = ({ fetch, places = PLACES }) => {
   return { listModels, createConversation };
 };
 
-module.exports = { createLocal, looping, homeOf, hideThinking, straighten, CONTEXT };
+module.exports = { createLocal, lift, looping, homeOf, hideThinking, straighten, CONTEXT };

@@ -98,17 +98,22 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
       respond: (id, result) => child.stdin.write(`${JSON.stringify({ id, result })}\n`),
       refuse: (id, message) => child.stdin.write(`${JSON.stringify({ id, error: { code: -32601, message } })}\n`),
     };
+    let errors = ""; // 앱 서버가 마지막으로 한 말. 켜자마자 꺼졌을 때 까닭을 알려 준다
     const gone = () => {
       if (server === me) server = null;
+      // 앱 서버(app-server)를 모르는 낡은 판은 켜자마자 "unrecognized subcommand"라고 하고 끝난다
+      const old = /unrecognized (?:subcommand|option)|unknown (?:subcommand|option)|unexpected argument|no such (?:subcommand|command)/i.test(errors);
       for (const { reject, timer } of waiting.values()) {
         clearTimeout(timer);
-        reject(new AIError("Codex가 멈췄어요. 다시 부탁해 주세요.", "CODEX"));
+        reject(old ? new AIError("Codex가 오래된 판이라 weniv mallo와 이야기하지 못해요. Codex를 새 판으로 바꿔 주세요.", "OLD") : new AIError("Codex가 멈췄어요. 다시 부탁해 주세요.", "CODEX"));
       }
       waiting.clear();
       for (const listen of [...listeners]) listen({ method: "mallo/exit" });
     };
     child.stdin.on("error", () => {});
-    child.stderr.on("data", () => {});
+    child.stderr.on("data", (chunk) => {
+      errors = `${errors}${chunk}`.slice(-2000);
+    });
     child.on("error", gone);
     child.on("exit", gone);
     onLines(child.stdout, (line) => {
@@ -139,7 +144,7 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
         return me;
       })
       .catch((error) => {
-        child.kill();
+        killTree(child);
         throw error;
       });
     return me.ready;
@@ -222,6 +227,8 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
       }
     }
     if (!threadId) threadId = (await s.request("thread/start", common)).thread.id;
+    // 대화를 여는 사이에 멈췄으면 부탁을 보내지 않는다 (보냈다가 곧바로 끊느라 한 번 일하게 되지 않게)
+    if (signal?.aborted) throw Object.assign(stopped(), { session: threadId });
     const files = writeImages(tempDir, images);
     const cleanup = () => files.forEach((file) => fs.rmSync(file, { force: true }));
     const job = { threadId, turnId: "" };

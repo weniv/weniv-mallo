@@ -239,3 +239,18 @@ test("ChatGPT: 인터넷이 잠깐 끊기면 영어 오류 대신 다시 해 보
   down.conversation.addUser("안녕");
   await assert.rejects(() => down.conversation.next(), (error) => error.code === "NETWORK" && /인터넷/.test(error.message) && !/terminated|fetch failed/.test(error.message));
 });
+
+test("한 일 기록: 앱을 며칠째 켜 두어도 날이 바뀌면 보관 기간이 지난 기록을 지운다", (context) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mallo-log-"));
+  context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const old = path.join(folder, "2026-10-01.jsonl");
+  context.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 9, 20, 12) });
+  const log = createLog(folder, () => 30);
+  log.add({ type: "a" });
+  fs.writeFileSync(old, "{}\n");
+  assert.ok(fs.existsSync(old), "같은 날에는 지우지 않는다");
+  context.mock.timers.setTime(new Date(2026, 10, 5, 9).getTime());
+  log.add({ type: "b" });
+  assert.equal(fs.existsSync(old), false);
+  assert.ok(fs.existsSync(path.join(folder, "2026-11-05.jsonl")));
+});

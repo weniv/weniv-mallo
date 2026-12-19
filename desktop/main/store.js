@@ -66,10 +66,15 @@ const createLog = (folder, keepDays = () => 30) => {
     }
   };
   clean();
+  let cleaned = day(); // 앱을 며칠째 켜 둔 채로 두어도 날이 바뀌면 오래된 기록을 지운다
   return {
     folder,
     add(entry) {
       try {
+        if (day() !== cleaned) {
+          cleaned = day();
+          clean();
+        }
         fs.mkdirSync(folder, { recursive: true });
         fs.appendFileSync(path.join(folder, `${day()}.jsonl`), `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`, { mode: 0o600 });
       } catch {

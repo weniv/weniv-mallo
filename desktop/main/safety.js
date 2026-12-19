@@ -52,7 +52,21 @@ const changesWindows = (element) => {
 const BROWSERS = new Set(["chrome", "msedge", "whale", "firefox", "brave", "opera", "vivaldi", "ego", "arc", "chromium", "iexplore", "librewolf", "floorp", "waterfox", "zen", "thorium", "yandex", "duckduckgo", "comet", "atlas", "sidekick", "sleipnir", "coccoc", "maxthon", "slimjet"]);
 
 /** 눈에 보이지 않거나 모양만 다른 글자를 빼서, 이름으로 위험을 알아볼 때 속지 않게 한다 (전\u200b송, ｓｅｎｄ, 구\u3164매) */
-const plain = (text) => String(text ?? "").normalize("NFKC").replace(/[\p{Cf}\u00ad\u115f\u1160\u3164\u2800\ufe0e\ufe0f]/gu, "");
+/**
+ * 라틴 글자와 똑같이 생긴 키릴·그리스 문자. 단추 이름을 속이는 데 쓰인다 (Раssword, Dеlete).
+ * 가장 흔한 것만 라틴으로 바꾼다. 위험한 말을 찾을 때만 쓰고 화면에 보이는 글은 바꾸지 않는다
+ */
+const LOOKALIKE = new Map(Object.entries({
+  а: "a", в: "b", е: "e", к: "k", м: "m", н: "h", о: "o", р: "p", с: "c", т: "t", у: "y", х: "x", і: "i", ј: "j", ѕ: "s", һ: "h", ԁ: "d", ԛ: "q", ԝ: "w", ɡ: "g", ı: "i",
+  А: "A", В: "B", Е: "E", К: "K", М: "M", Н: "H", О: "O", Р: "P", С: "C", Т: "T", Х: "X", У: "Y", І: "I", Ј: "J", Ѕ: "S",
+  α: "a", β: "b", ε: "e", ι: "i", κ: "k", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u", χ: "x",
+  Α: "A", Β: "B", Ε: "E", Ζ: "Z", Η: "H", Ι: "I", Κ: "K", Μ: "M", Ν: "N", Ο: "O", Ρ: "P", Τ: "T", Υ: "Y", Χ: "X",
+}));
+const plain = (text) =>
+  String(text ?? "")
+    .normalize("NFKC")
+    .replace(/[\p{Cf}\u00ad\u115f\u1160\u3164\u2800\ufe0e\ufe0f]/gu, "")
+    .replace(/[\u0370-\u03ff\u0400-\u04ff\u0500-\u052f\u0131\u0261]/g, (char) => LOOKALIKE.get(char) || char);
 
 const SEND = /((?<!내)보내기|전송|발송|게시|올리기|제출|발행|답장|댓글|공유|상신|신청하기|예약하기|초대)|\b(invite|send|post|publish|submit|share|reply|tweet|comment)\b/i;
 const DELETE = /(삭제|지우기|휴지통|비우기|제거|초기화|포맷|덮어쓰기|저장\s*안\s*함|저장하지\s*않|나가기|탈퇴|차단|폐기|지금\s*다시\s*시작|(컴퓨터|PC|시스템|윈도우)\s*(를\s*)?(다시\s*시작|종료|끄기)|재부팅|전원\s*끄기|파일(을)?\s*바꾸기|모두\s*바꾸기)|\b(trash|replace|clear\s+(all|history|data|everything)|delete|remove|erase|discard|restart now|shut ?down|reboot|empty|reset|format|uninstall|overwrite|don['’]t save|leave|block|unsubscribe)\b/i;
@@ -467,4 +481,4 @@ const isSecretName = (label) => SECRET.test(plain(label));
 const isFolderBar = (label) => FOLDER_BAR.test(label || "");
 const isOmnibox = (label) => OMNIBOX.test(label || "");
 
-module.exports = { checkWritePath, judge, outgoing, checkSendPath, secretFile, isFolderBar, isOmnibox, isSettings, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };
+module.exports = { SECRET_FILE, SYSTEM_DIR, plain, checkWritePath, judge, outgoing, checkSendPath, secretFile, isFolderBar, isOmnibox, isSettings, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };

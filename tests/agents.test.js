@@ -249,7 +249,7 @@ test("묻지 않기를 켜면 Claude Code는 bypassPermissions, Codex는 묻지 
   const codex = createCodex({ find: () => "codex.exe", openBrowser: () => {}, spawnServer: () => server });
   await codex.run({ text: "x", cwd: os.tmpdir(), free: true, ask: async () => true });
   const start = server.got.find((message) => message.method === "thread/start").params;
-  assert.equal(start.approvalPolicy, "never");
+  assert.equal(start.approvalPolicy, "untrusted"); // 모든 명령이 weniv mallo의 검사를 지난다
   assert.equal(start.sandbox, "danger-full-access");
   assert.equal(DEFAULTS.agentFree, true);
   codex.close();

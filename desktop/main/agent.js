@@ -93,7 +93,7 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
       let size = 0;
       desk.reset();
       const wish = wishOf(request, (history || []).at(-1));
-      desk.begin(signal, wish);
+      desk.begin(signal, wish, { joined: wish !== request });
       let refused = 0;
       let stuck = false;
       const coach = createCoach(wish, request);

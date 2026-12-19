@@ -5,6 +5,7 @@ const { spawn, execFile } = require("node:child_process");
 const { onLines } = require("../lines");
 const { AIError } = require("./chatgpt");
 const { claudeStep, claudeAskRows, clip, reasonOf, SIGNED_OUT } = require("./steps");
+const { judgeClaudeTool, GUARDED_TOOLS } = require("./guard");
 const { killTree } = require("./killTree");
 
 const MODELS = [
@@ -141,6 +142,24 @@ const createClaudeCodeAgent = ({ find, spawnClaude = spawn, replay }) => {
         if (pending.trim()) onStep(clip(pending, 150));
         pending = "";
       };
+      // 묻지 않고 바로 하기: Claude Code가 자기 도구를 쓰기 직전에 weniv mallo가 먼저 본다(PreToolUse).
+      // 보통 일은 바로 통과시키고, 열쇠 파일 읽기·밖으로 보내기·지우기 같은 위험한 것만 묻거나 막는다
+      const answerHook = async (message) => {
+        const { tool_name: tool, tool_input: given = {}, cwd: at } = message.request.input || {};
+        const reply = (response) => send({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response } });
+        const stop = (why) => reply({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } });
+        const verdict = judgeClaudeTool(tool, given, { cwd: at || cwd });
+        if (verdict.verdict === "allow") return reply({ continue: true });
+        const step = claudeStep(tool, given);
+        if (verdict.verdict === "deny") {
+          onStep(`막았어요 · ${clip(verdict.why, 60)}`);
+          return stop(`weniv mallo가 막았어요. ${verdict.why}`);
+        }
+        asked += 1;
+        const answer = await ask({ kind: verdict.kind, reason: `Claude Code가 ${step ? `'${clip(step, 50)}'을 하는데, ` : ""}${verdict.why}`, rows: verdict.rows, always: false }).catch(() => false);
+        if (answer) return reply({ continue: true });
+        stop("사용자가 허락하지 않았어요. 다른 방법을 찾거나, 못 한다고 알려 주세요.");
+      };
       const answerTool = async (message) => {
         const { tool_name: tool, input = {}, permission_suggestions: suggestions, description } = message.request;
         const { kind, rows, reason } = claudeAskRows(tool, input);
@@ -185,6 +204,7 @@ const createClaudeCodeAgent = ({ find, spawnClaude = spawn, replay }) => {
           }
         } else if (message.type === "control_request") {
           if (message.request?.subtype === "can_use_tool") void answerTool(message);
+          else if (message.request?.subtype === "hook_callback") void answerHook(message);
           else send({ type: "control_response", response: { subtype: "error", request_id: message.request_id, error: "weniv mallo에서는 이 부탁을 받을 수 없어요." } });
         } else if (message.type === "result") {
           if (signal?.aborted) return finish(Object.assign(stopped(), { session: sessionId }));
@@ -224,7 +244,7 @@ const createClaudeCodeAgent = ({ find, spawnClaude = spawn, replay }) => {
         }, 6000);
       };
       signal?.addEventListener("abort", onAbort, { once: true });
-      send({ type: "control_request", request_id: `init-${Date.now()}`, request: { subtype: "initialize" } });
+      send({ type: "control_request", request_id: `init-${Date.now()}`, request: { subtype: "initialize", ...(free && !bare ? { hooks: { PreToolUse: [{ matcher: GUARDED_TOOLS, hookCallbackIds: ["mallo-guard"] }] } } : {}) } });
       const content = images.length ? [...images.map((image) => ({ type: "image", source: { type: "base64", media_type: image.mime, data: image.data } })), { type: "text", text }] : text;
       send({ type: "user", message: { role: "user", content } });
     });

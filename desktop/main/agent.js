@@ -8,7 +8,7 @@ const FULL = 160_000; // 한 부탁에서 읽은 글이 이만큼 쌓이면 여�
 const REPEATABLE = new Set(["wait", "press_keys", "scroll"]); // 여러 번 해도 되는 일
 const STUCK = 5; // 같은 일이 같은 결과로 이만큼 되풀이되면 멈춘다
 /** 화면이나 파일을 읽기만 하는 도구 */
-const READS = new Set(["list_windows", "look", "wait", "read_wiki", "read_skill", "app_tools", "scroll"]);
+const READS = new Set(["list_windows", "look", "wait", "read_wiki", "read_skill", "find_past", "app_tools", "scroll"]);
 const WRITES = new Set(["type_text", "use_app", "press_keys", "attach_file"]);
 
 /** 자주 하는 부탁에서 빠뜨리기 쉬운 것. 걸리는 부탁에만 한 줄씩 함께 준다 */

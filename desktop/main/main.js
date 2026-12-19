@@ -401,7 +401,7 @@ function start() {
   };
 
   let used = []; // 지금 부탁에서 AI가 읽은 위키 쪽 (답 아래에 보여 준다)
-  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), keepClipboard: () => keepClipboard(clipboard, ClipboardItem), reopen, openFolder: (folder) => shell.openPath(folder), hints: hints(), logins, places, apps: family, skills, wiki: { on: () => settings.get("remember"), index: wiki.index, read: (title) => {
+  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), keepClipboard: () => keepClipboard(clipboard, ClipboardItem), reopen, openFolder: (folder) => shell.openPath(folder), hints: hints(), logins, places, apps: family, skills, past: { search: (options) => past.search({ ...options, sessionOnly: !settings.get("remember") }) }, wiki: { on: () => settings.get("remember"), index: wiki.index, read: (title) => {
     const text = wiki.read(title);
     if (text !== null && !used.includes(title)) used.push(title);
     return text;
@@ -976,7 +976,7 @@ function start() {
   // ── AI 앱 연결 (Claude Desktop·Claude Code) ──
   const guest = { desk: null, last: 0, blockedUntil: 0, timer: null, used: new Set(), topic: 0, endedAt: 0 };
   /** 보기만 하는 도구. 이것만 쓴 일은 기록을 남기지 않는다 */
-  const LOOK_ONLY = new Set(["list_windows", "look", "read_wiki", "read_skill", "app_tools", "wait"]);
+  const LOOK_ONLY = new Set(["list_windows", "look", "read_wiki", "read_skill", "find_past", "app_tools", "wait"]);
   /** 한 일 줄('메모장 창을 읽고 있어요' 등)에서 프로그램·창 이름만 뽑는다 */
   const guestLabels = (steps) => {
     const names = [];

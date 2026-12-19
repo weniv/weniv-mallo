@@ -212,3 +212,12 @@ test("기록: 한도에 닿으면 한꺼번에 덜어 내 매번 다시 쓰지 �
   assert.equal(past.count(), 4500);
   assert.equal(past.topics({ count: 150 }).topics.length, 1);
 });
+
+test("읽기만 하는 명령 판정: 파이프 뒤에서 별칭(tee·sc·ni·mv)으로 파일을 쓰는 명령은 가볍게 보지 않는다", () => {
+  const { readOnlyCommand, reasonOf } = require("../desktop/main/ai/steps");
+  for (const command of ["Get-Content a.txt | tee b.txt", "Get-Content a | sc b.txt", "Get-ChildItem | ni x", "cat a | mv b c", "ls | clip", "Get-Content a | Tee-Object b"]) assert.equal(readOnlyCommand(command), false, command);
+  for (const command of ["Get-ChildItem -Recurse", "Get-Content a.txt | Select-String 오류", "rg 견적 docs | Select-Object -First 5", "Get-ChildItem | Sort-Object Length"]) assert.equal(readOnlyCommand(command), true, command);
+  // 경로가 너무 길다는 Windows 오류를 '대화가 길어졌다'로 잘못 알리지 않는다
+  assert.doesNotMatch(reasonOf("The filename or extension is too long"), /대화가/);
+  assert.match(reasonOf("prompt is too long"), /대화가 너무 길어졌어요/);
+});

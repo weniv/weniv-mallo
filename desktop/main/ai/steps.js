@@ -83,9 +83,12 @@ const commandStep = (command) => {
 /** 읽기만 하는 명령인가: 파일·폴더를 보고 글을 찾기만 한다 */
 const READ_ONLY = /^(?:Get-ChildItem|Get-Content|Get-Item|Get-ItemProperty|Test-Path|Select-String|Resolve-Path|dir|ls|type|cat|findstr|rg)\b/i;
 const WRITES = /[>;&`{]|\[[\w.]+\]::|\$\(|\b(?:Remove|Set|New|Move|Copy|Rename|Out|Add|Clear|Invoke|Start|Stop|Write|Expand|Compress)-|\b(?:iex|del|rm|rmdir|erase|move|copy|ren)\b/i;
+/** 파이프 뒤에 와도 파일을 쓰지 않는, 걸러서 보여 주기만 하는 명령 (tee·sc·ni·mv 같은 별칭은 파일을 쓰므로 여기 없다) */
+const FILTERS = /^(?:Select-String|Select-Object|Where-Object|Sort-Object|Measure-Object|Group-Object|Format-List|Format-Table|Format-Wide|Get-Unique|ConvertTo-Json|select|sort|measure|where|group|ft|fl|fw|sls|findstr|rg|head|tail|more|uniq)\b/i;
 const readOnlyCommand = (command) => {
   const short = shortCommand(command, 400);
-  return !!short && READ_ONLY.test(short) && !WRITES.test(short);
+  if (!short || !READ_ONLY.test(short) || WRITES.test(short)) return false;
+  return short.split("|").slice(1).every((stage) => FILTERS.test(stage.trim()));
 };
 
 /** 명령을 허락받을 때 보일 줄과 종류. 읽기만 하는 일은 가볍게, 원문은 맨 아래에 작게 */
@@ -210,7 +213,7 @@ const WHYS = [
   [/overloaded|\b529\b|\b50[023]\b|temporarily unavailable|server error/i, "AI 쪽이 지금 바빠요. 잠시 뒤 다시 부탁해 주세요"],
   [/issue with the selected model|model.*(?:not (?:found|available|exist)|unavailable)|unknown model|invalid model/i, "고른 모델을 쓸 수 없어요. 설정에서 모델을 '알아서'로 바꿔 보세요"],
   [/network|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|fetch failed|socket|offline|timed? ?out/i, "인터넷에 닿지 못했어요. 연결을 확인하고 다시 부탁해 주세요"],
-  [/context.*(?:length|window)|too long|prompt is too long/i, "대화가 너무 길어졌어요. 새 대화로 다시 부탁해 주세요"],
+  [/context.*(?:length|window)|(?:prompt|conversation|input|message|request|context) is too long/i, "대화가 너무 길어졌어요. 새 대화로 다시 부탁해 주세요"],
   [/credit|billing|payment|balance/i, "사용 요금이나 결제 문제로 막혔어요. 계정을 확인해 주세요"],
 ];
 /** 로그인이 풀린 것으로 보이는 말 (일 내용이 아니라 프로그램이 한 말에만 쓴다) */

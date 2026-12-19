@@ -2,12 +2,9 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const writeFile = (file, data) => {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temp, data, { mode: 0o600 });
-  fs.renameSync(temp, file);
-};
+const { writeAtomic } = require("./atomic");
+
+const writeFile = (file, data) => writeAtomic(file, data);
 
 const DEFAULTS = { ai: "chatgpt", chatgptModel: "", claudeModel: "claude-opus-5-5", codexModel: "", claudeCodeModel: "", agentFree: true, freeTold: false, talkZoom: 0, localModel: "", localUrl: "", skillsOff: "", hotkey: "Control+Alt+H", speak: false, microphone: "", keepLogDays: 30, welcomed: false, phone: false, phoneAwake: true, clear: 15, size: "medium", cursors: true, spot: "", remember: true, workFolder: "", told: false, tidied: 0, jobsAuto: true, jobsMine: "", jobsPicked: "" };
 
@@ -39,17 +36,42 @@ const createSettings = (file) => {
 const createSecrets = (file, safeStorage) => {
   const canLock = () => safeStorage.isEncryptionAvailable();
   let values = {};
-  try {
-    if (canLock()) values = JSON.parse(safeStorage.decryptString(fs.readFileSync(file)));
-  } catch {
-    values = {};
-  }
+  let unread = false; // 파일은 있는데 읽지 못했다 (일시적으로 잠겼거나 깨졌다)
+  const load = () => {
+    if (!canLock() || !fs.existsSync(file)) return;
+    try {
+      values = JSON.parse(safeStorage.decryptString(fs.readFileSync(file)));
+      unread = false;
+    } catch {
+      unread = true;
+    }
+  };
+  load();
+  // 읽지 못한 파일을 그냥 덮어쓰면 ChatGPT·Claude 열쇠가 모두 사라진다. 덮어쓰기 전에 한 벌을 남겨 둔다
+  let kept = false;
+  const keepBad = () => {
+    if (kept) return;
+    try {
+      const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+      fs.copyFileSync(file, `${file}.bad-${stamp}`);
+      kept = true;
+    } catch {
+      // 복사도 못 하면 덮어쓰지 않는다
+    }
+  };
   return {
     get: (key) => values[key] ?? null,
     set(key, value) {
+      if (unread) load(); // 일시적인 실패였으면 이번에 읽힌다 (다른 열쇠를 지우지 않는다)
       if (value === null || value === undefined) delete values[key];
       else values[key] = value;
-      if (canLock()) writeFile(file, safeStorage.encryptString(JSON.stringify(values)));
+      if (!canLock()) return;
+      if (unread) {
+        keepBad();
+        if (!kept) return; // 남겨 두지 못했으면 켜 둔 동안만 쓴다
+      }
+      writeFile(file, safeStorage.encryptString(JSON.stringify(values)));
+      unread = false;
     },
   };
 };

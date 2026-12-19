@@ -273,3 +273,30 @@ test("ChatGPT: 모델 목록·열쇠 새로 받기도 인터넷이 끊기면 영
   await assert.rejects(() => auth.accessToken(), (error) => error.code === "NETWORK" && /인터넷/.test(error.message));
   assert.equal(secrets.get("chatgpt").refreshToken, "r");
 });
+
+test("열쇠 보관함: 읽기에 일시적으로 실패해도 다른 열쇠를 지우지 않고, 끝내 못 읽으면 덮어쓰기 전에 .bad로 남긴다", () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mallo-"));
+  const file = path.join(folder, "secrets.bin");
+  let broken = false;
+  const lock = { isEncryptionAvailable: () => true, encryptString: (text) => Buffer.from(text).map((byte) => byte ^ 90), decryptString: (data) => { if (broken) throw new Error("잠깐 못 읽음"); return Buffer.from(data).map((byte) => byte ^ 90).toString(); } };
+  createSecrets(file, lock).set("chatgpt", { token: "a" });
+  createSecrets(file, lock).set("claudeKey", "sk-1");
+  // 켤 때 읽기에 실패 → 곧 읽힌다: 다른 열쇠가 그대로 남는다
+  broken = true;
+  const secrets = createSecrets(file, lock);
+  assert.equal(secrets.get("claudeKey"), null);
+  broken = false;
+  secrets.set("hostId", "h");
+  assert.equal(createSecrets(file, lock).get("claudeKey"), "sk-1");
+  assert.deepEqual(createSecrets(file, lock).get("chatgpt"), { token: "a" });
+  assert.equal(fs.readdirSync(folder).some((name) => name.includes(".bad-")), false);
+  // 끝내 못 읽으면: 덮어쓰기 전에 옛 파일을 .bad-시각으로 남긴다
+  const before = fs.readFileSync(file);
+  broken = true;
+  const stuck = createSecrets(file, lock);
+  stuck.set("hostId", "새것");
+  const bad = fs.readdirSync(folder).filter((name) => name.includes(".bad-"));
+  assert.equal(bad.length, 1);
+  assert.deepEqual(fs.readFileSync(path.join(folder, bad[0])), before);
+  fs.rmSync(folder, { recursive: true });
+});

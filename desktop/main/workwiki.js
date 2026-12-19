@@ -22,13 +22,19 @@ const clip = (text, size) => (text.length > size ? `${text.slice(0, size)}…` :
 const day = (at) => (at ? new Date(at).toISOString().slice(0, 10) : "");
 const signOf = ({ size, at }) => `${size}|${Math.round(at)}`;
 
+/** 연락처(전화·메일)가 이만큼 넘게 든 문서는 이름과 상관없이 명단으로 보고 읽지 않는다 */
+const CONTACT = /[\w.+-]+@[\w-]+(\.[\w-]+)+|(?<!\d)0\d{1,2}[-.) ]{1,2}\d{3,4}[- .]\d{4}(?!\d)|(?<!\d)(?:\+?82[- .]?)?\(?0?1[016789]\)?[- .]?\d{3,4}[- .]?\d{4}(?!\d)/g;
+const CONTACTS = 8;
+
 /** AI에게 보내기 전에 사람을 알아볼 수 있는 값을 지운다 */
 const mask = (text) =>
   scrub(text)
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "(메일 주소)")
     .replace(/(?<!\d)(?:\+?82[- .]?)?\(?0?1[016789]\)?[- .]?\d{3,4}[- .]?\d{4}(?!\d)/g, "(전화번호)")
     .replace(/(?<!\d)0\d{1,2}[-.) ]{1,2}\d{3,4}[- .]\d{4}(?!\d)/g, "(전화번호)")
-    .replace(/(?<!\d)\d{2,6}-\d{2,6}-\d{4,8}(?!\d)/g, "(번호)");
+    // 하이픈 없는 주민등록번호(생년월일 6자리 + 성별 1~4)와, 마디가 넷인 계좌·번호도 가린다
+    .replace(/(?<!\d)\d{6}[1-4]\d{6}(?!\d)/g, "(주민등록번호)")
+    .replace(/(?<!\d)\d{2,6}(?:-\d{2,6}){1,3}-\d{4,8}(?!\d)/g, "(번호)");
 
 /**
  * 폴더를 훑는다. 폴더 이름과 문서 이름만 본다.
@@ -192,10 +198,17 @@ const buildWorkWiki = async ({ root, wiki, read, createConversation, seen = {}, 
 
   // 2. 글을 꺼내 몇 개씩 묶어 메모로 줄인다
   const texts = [];
+  let listed = 0;
   for (const [index, file] of chosen.entries()) {
     alive();
     onStep({ text: "문서를 읽고 있어요", done: index, total: chosen.length });
-    const text = mask(await read(path.join(root, file.rel)).catch(() => ""));
+    const raw = await read(path.join(root, file.rel)).catch(() => "");
+    // 이름은 평범해도 연락처가 줄줄이 든 표(신청 기업 명단 등)는 열지 않는다
+    if ((raw.match(CONTACT) || []).length >= CONTACTS) {
+      listed += 1;
+      continue;
+    }
+    const text = mask(raw);
     if (text.length >= 40) texts.push({ file, text: text.length > SIZE ? `${text.slice(0, SIZE * 0.8)}\n…\n${text.slice(-SIZE * 0.2)}` : text });
   }
   if (!texts.length) throw new Error("고른 문서에서 글을 꺼내지 못했어요. 다른 폴더를 골라 주세요.");
@@ -244,7 +257,7 @@ const buildWorkWiki = async ({ root, wiki, read, createConversation, seen = {}, 
   const now = { ...seen };
   // 글이 없어 못 읽은 문서는 본 것으로 치고, 간추리지 못한 묶음은 다음에 다시 읽는다
   for (const file of chosen) if (!texts.some((item) => item.file === file && !item.noted)) now[file.rel] = signOf(file);
-  return { read: texts.filter(({ noted }) => noted).length, pages: [MAP_PAGE, ...pages], left: fresh.length - chosen.length, held: found.held, total: found.files.length, seen: now, docs: drawn(found.files, now) };
+  return { read: texts.filter(({ noted }) => noted).length, pages: [MAP_PAGE, ...pages], left: fresh.length - chosen.length, held: found.held + listed, total: found.files.length, seen: now, docs: drawn(found.files, now) };
 };
 
 module.exports = { buildWorkWiki, scanFolder, shortlist, mapPage, mask, MAP_PAGE, PERSONAL };

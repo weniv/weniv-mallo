@@ -64,3 +64,11 @@ test("그래프: 업무 폴더의 문서를 폴더·적은 쪽·이름에 나온
   assert.ok(tied("d:900. 공통\\순서.docx", "p:결과보고서 쓰는 법"), "쪽에 적힌 문서");
   assert.ok(!nodes.some(({ name }) => name === "외딴 문서.pdf"), "이을 곳이 없는 문서는 그리지 않는다");
 });
+
+test("낱말: 업무 위키 쪽마다 나오는 글 짜임 말(제목·차례·사례 …)은 점으로 세지 않는다", () => {
+  const page = (title) => ({ title, text: `제목과 차례와 사례를 적는다. 견적서 작성 기준. 대상 현황 수치 통계 ${title}` });
+  const g = buildGraph({ pages: [page("가나"), page("다라"), page("마바")] });
+  const words = g.nodes.filter((node) => node.kind === "word").map((node) => node.name);
+  assert.ok(words.includes("견적서"), "이름은 남는다");
+  for (const plain of ["제목", "차례", "사례", "작성", "기준", "대상", "현황", "수치", "통계"]) assert.ok(!words.includes(plain), plain);
+});

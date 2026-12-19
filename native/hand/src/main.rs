@@ -190,6 +190,8 @@ mod stay {
         fn GetWindowLongPtrW(window: Handle, index: i32) -> isize;
         fn SetWindowLongPtrW(window: Handle, index: i32, value: isize) -> isize;
         fn SetLayeredWindowAttributes(window: Handle, key: u32, alpha: u8, flags: u32) -> i32;
+        fn ShowWindow(window: Handle, command: i32) -> i32;
+        fn IsIconic(window: Handle) -> i32;
     }
     #[link(name = "kernel32")]
     extern "system" {
@@ -276,6 +278,44 @@ mod stay {
                 std::thread::sleep(Duration::from_millis(8));
             }
             Ok(own as i64)
+        }
+    }
+
+    const SW_SHOWNOACTIVATE: i32 = 4;
+    const SW_SHOWMINNOACTIVE: i32 = 7;
+
+    /// 최소화된 창을 활성화 없이 펴서 맨 뒤에 둔다. 최소화돼 있었으면 참. 누르기는 최소화된 창에 하면 아무 일도 없어서 이 방법으로 잠깐 펴 둔다
+    pub fn restore_quiet(window: i64) -> Result<bool, String> {
+        unsafe {
+            let window = window as isize as Handle;
+            if IsWindow(window) == 0 {
+                return Err("그 창이 없어요.".into());
+            }
+            if IsIconic(window) == 0 {
+                return Ok(false);
+            }
+            if GetForegroundWindow() == window {
+                return Err("지금 사용자가 쓰는 창이에요.".into());
+            }
+            ShowWindow(window, SW_SHOWNOACTIVATE);
+            SetWindowPos(window, HWND_BOTTOM as Handle, 0, 0, 0, 0, KEEP);
+            // 펴지는 동안 잠깐 기다린다
+            let end = Instant::now() + Duration::from_millis(1500);
+            while IsIconic(window) != 0 && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if IsIconic(window) != 0 {
+                return Err("창을 펴지 못했어요.".into());
+            }
+            Ok(true)
+        }
+    }
+
+    /// 조용히 폈던 창을 다시 최소화한다 (활성화 없이). 사용자가 그 창을 쓰고 있으면 두지 않는다
+    pub fn minimize_quiet(window: i64) -> bool {
+        unsafe {
+            let window = window as isize as Handle;
+            IsWindow(window) != 0 && GetForegroundWindow() != window && ShowWindow(window, SW_SHOWMINNOACTIVE) != 0 || (IsWindow(window) != 0 && IsIconic(window) != 0)
         }
     }
 
@@ -375,6 +415,20 @@ fn main() {
         }
         if tool == "close_browser" {
             say(&out, json!({"id": id, "result": {"isError": !stay::close(args["window_id"].as_i64().unwrap_or(0)), "content": []}}));
+            continue;
+        }
+        if tool == "restore_quiet" {
+            let done = stay::restore_quiet(args["window_id"].as_i64().unwrap_or(0));
+            let value = match done {
+                Ok(was) => json!({"isError": false, "content": [], "structuredContent": {"was_minimized": was}}),
+                Err(text) => json!({"isError": true, "content": [{"type": "text", "text": text}]}),
+            };
+            say(&out, json!({"id": id, "result": value}));
+            continue;
+        }
+        if tool == "minimize_quiet" {
+            let ok = stay::minimize_quiet(args["window_id"].as_i64().unwrap_or(0));
+            say(&out, json!({"id": id, "result": {"isError": !ok, "content": []}}));
             continue;
         }
         if tool == "open_beside" {

@@ -1,7 +1,7 @@
 {
   "name": "weniv-mallo",
   "private": true,
-  "version": "0.6.3",
+  "version": "0.6.4",
   "description": "사용하던 AI 그대로, 사용하던 AI 외에 외부데이터 전송 없이 사용하는 Agent",
   "author": "WENIV Corp.",
   "license": "MIT",

@@ -160,7 +160,8 @@ const createStt = ({ engineDir, modelDir, workDir, earFile, spawnImpl = spawn })
   const transcribe = async (pcm, { signal } = {}) => {
     if (!ready()) throw new SttError("음성 인식 파일이 없어요. weniv mallo를 다시 설치해 주세요.", "MISSING");
     if (pcm.length < 16000 * 2 * 0.3) return "";
-    if (ear.works()) {
+    // 귀는 120초까지만 받고, 넘기면 스스로 꺼진다 (그러면 앱을 다시 켤 때까지 느린 whisper-cli로만 한다)
+    if (ear.works() && pcm.length <= 16000 * 2 * 120) {
       try {
         return tidy(await ear.hear(pcm, signal));
       } catch (error) {

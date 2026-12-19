@@ -64,3 +64,13 @@ test("귀가 안 켜지면 whisper-cli로 한다", async () => {
   assert.equal(await stt.transcribe(Buffer.alloc(32000)), "예전 방식");
   assert.deepEqual(started, ["ear.exe", process.platform === "win32" ? "whisper-cli.exe" : "whisper-cli", process.platform === "win32" ? "whisper-cli.exe" : "whisper-cli"]);
 });
+
+test("귀가 받는 길이(120초)를 넘는 소리는 귀에 보내지 않고 whisper-cli로 한다 (귀가 꺼져 영영 느려지지 않게)", async () => {
+  const { started, stt } = setup(hears("귀"));
+  assert.equal(await stt.transcribe(Buffer.alloc(16000 * 2 * 121)), "예전 방식");
+  assert.deepEqual(started, ["whisper-cli.exe"]);
+  // 그 뒤의 짧은 말은 귀로 한다
+  assert.equal(await stt.transcribe(Buffer.alloc(32000)), "귀");
+  assert.deepEqual(started, ["whisper-cli.exe", "ear.exe"]);
+  stt.close();
+});

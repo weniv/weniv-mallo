@@ -19,6 +19,7 @@ app.commandLine.appendSwitch("disable-features", "OptimizationHints,MediaRouter,
 
 const { createAgent } = require("./agent");
 const { createApps } = require("./apps");
+const { writeAtomic } = require("./atomic");
 const { wordAsk } = require("./asks");
 const { startBridge } = require("./bridge");
 const { createChatGPT, USAGE_URL } = require("./ai/chatgpt");
@@ -564,7 +565,7 @@ function start() {
         createConversation: wikiConversation(),
         onStep: ({ text, done = 0, total = 0 }) => drawWork({ step: text, done, total }),
       });
-      fs.writeFileSync(workFile, JSON.stringify({ folder: root, at: Date.now(), left: result.left, files: result.seen, docs: result.docs }), { mode: 0o600 });
+      writeAtomic(workFile, JSON.stringify({ folder: root, at: Date.now(), left: result.left, files: result.seen, docs: result.docs }));
       log.add({ type: "work-wiki", read: result.read, pages: result.pages.length, total: result.total, seconds: Math.round((Date.now() - started) / 1000) });
       drawWork({ message: result.read ? `문서 ${result.read}개를 읽고 위키 ${result.pages.length}쪽을 적었어요.` : "새로 생겼거나 바뀐 문서가 없어요." });
     } catch (error) {

@@ -1,7 +1,7 @@
 // 로그인 정보 보관함. 사이트·아이디·비밀번호를 Windows 암호화(DPAPI)로 잠가 이 컴퓨터의 logins.bin 하나에만 둔다.
 // 비밀번호는 AI에게도, 화면(렌더러)에도, 기록에도 주지 않는다. 책상(desk.js)이 손에게 바로 넘길 때만 꺼낸다.
 const fs = require("node:fs");
-const path = require("node:path");
+const { writeAtomic } = require("./atomic");
 
 /** 로그인 화면의 주소가 사이트 주소와 다른 곳. 사용자는 naver.com이라고 적는다 */
 const LOGIN_HOSTS = {
@@ -44,10 +44,7 @@ const createLogins = ({ file, safeStorage }) => {
     items = [];
   }
   const save = (next) => {
-    const temp = `${file}.${process.pid}.tmp`;
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(temp, safeStorage.encryptString(JSON.stringify(next)), { mode: 0o600 });
-    fs.renameSync(temp, file);
+    writeAtomic(file, safeStorage.encryptString(JSON.stringify(next)));
     items = next;
   };
 

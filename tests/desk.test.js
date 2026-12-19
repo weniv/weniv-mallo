@@ -492,6 +492,27 @@ test("최소화된 창을 뒤에서 누르지 못하면, AI에게 없는 도구(
   assert.equal(hand.calls.filter(([tool, args]) => tool === "click" && args.delivery_mode === "foreground").length, 0, "알려 주기만 하고 앞으로 가져오지 않는다");
 });
 
+test("최소화된 창은 맨 뒤로 조용히 펴서 누르고 다시 최소화한다", async () => {
+  const room = chat();
+  const { hand, desk } = setup([room], { answer: true });
+  const call = hand.call.bind(hand);
+  let minimized = true;
+  const order = [];
+  hand.call = async (tool, args) => {
+    if (["click", "restore_quiet", "minimize_quiet"].includes(tool)) order.push(tool);
+    if (tool === "restore_quiet") { const was = minimized; minimized = false; return { isError: false, content: [], structuredContent: { was_minimized: was } }; }
+    if (tool === "minimize_quiet") { minimized = true; return { isError: false, content: [] }; }
+    if (tool === "click" && minimized) return { isError: true, structuredContent: { code: "window_minimized" }, content: [{ type: "text", text: "refused" }] };
+    return call(tool, args);
+  };
+  await desk.call("look", { window: 1 });
+  const { text } = await desk.call("click", { window: 1, element: 2, label: "닫기" });
+  assert.match(text, /눌렀어요/);
+  assert.deepEqual(order, ["click", "restore_quiet", "click", "minimize_quiet"]);
+  assert.equal(minimized, true, "누른 뒤 다시 최소화한다");
+  assert.equal(hand.calls.filter(([, args]) => args.delivery_mode === "foreground").length, 0);
+});
+
 test("보내 달라고 하지 않은 부탁이면 보내기를 한 번 돌려보내고, 또 하면 그 사실을 알리며 묻는다", async () => {
   const room = chat({ elements: [{ role: "Edit", label: "메시지 입력", value: "초안" }, { role: "Button", label: "전송" }] });
   const { desk, asked } = setup([room], { answer: true });

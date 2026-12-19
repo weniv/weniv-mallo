@@ -731,8 +731,20 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       const result = await hand.call(tool, args, 40000);
       const code = result.structuredContent?.code || result.structuredContent?.refusal?.code;
       if (!result.isError) return { ok: true, where: "뒤에서" };
-      // 손의 안내(bring_to_front)는 AI에게 없는 도구다. 할 수 있는 일을 알려 준다
-      if (code === "window_minimized") return { ok: false, text: "창이 최소화돼 있어서 뒤에서 누를 수 없어요. 읽기·글 넣기·넘기기는 최소화된 채로 되지만 누르기는 안 돼요. 꼭 눌러야 하면 front: true로 한 번 더 부르세요 (창이 잠깐 앞으로 나와요)." };
+      // 최소화된 창은 누르기가 아무 일도 못 한다. 활성화 없이 맨 뒤로 잠깐 펴서 누르고, 다시 최소화한다 (손의 안내인 bring_to_front는 AI에게 없는 도구)
+      if (code === "window_minimized") {
+        const quiet = await hand.call("restore_quiet", { window_id: args.window_id }, 10000).catch(() => null);
+        if (quiet && !quiet.isError) {
+          let again;
+          try {
+            again = await hand.call(tool, args, 40000);
+          } finally {
+            if (quiet.structuredContent?.was_minimized) await hand.call("minimize_quiet", { window_id: args.window_id }, 10000).catch(() => {});
+          }
+          if (!again.isError) return { ok: true, where: "최소화된 창을 맨 뒤에서 잠깐 펴서" };
+        }
+        return { ok: false, text: "창이 최소화돼 있어서 뒤에서 누르지 못했어요. 읽기·글 넣기·넘기기는 최소화된 채로 되지만 누르기는 창을 펴야 해요. 꼭 눌러야 하면 front: true로 한 번 더 부르세요 (창이 잠깐 앞으로 나와요)." };
+      }
       if (code !== "background_unavailable") return { ok: false, text: clip(textOf(result), 500) };
     }
     if (!free && !(await waitUntilFree(signal))) return { ok: false, text: BUSY };

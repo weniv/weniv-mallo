@@ -376,3 +376,136 @@ test("find_past는 읽기 도구이고 안내에 적혀 있다", () => {
   assert.match(fs.readFileSync(path.join(__dirname, "../desktop/main/agent.js"), "utf8"), /READS = new Set\(\[[^\]]*"find_past"/);
   assert.match(fs.readFileSync(path.join(__dirname, "../desktop/main/main.js"), "utf8"), /LOOK_ONLY = new Set\(\[[^\]]*"find_past"/);
 });
+
+const tempWiki = (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mallo-wikitest-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return createWiki({ folder: path.join(dir, "wiki") });
+};
+const tidyWith = (wiki, answers, extra = {}) => {
+  const seen = [];
+  const run = tidyWiki({ wiki, turns: [{ id: 1, at: Date.now(), user: "정리", ai: "네" }], createConversation: scripted(answers, seen), ...extra });
+  return { seen, run };
+};
+const call = (id, name, args) => ({ calls: [{ id, name, args }] });
+
+test("사용자가 고친 줄은 새 글에서 빠지면 거절하고, 남기면 받아 준다", async (t) => {
+  const wiki = tempWiki(t);
+  wiki.write("하늘상사", "거래처\n- 담당은 김 과장\n- 결제는 월말");
+  assert.deepEqual(wiki.userLines("하늘상사"), [], "mallo가 쓴 그대로면 사용자 줄이 없다");
+  // 편집기로 열어 줄을 더하고 줄 끝 모양(CRLF)을 바꿔 저장
+  fs.writeFileSync(wiki.fileOf("하늘상사"), "거래처\r\n- 담당은 김 과장\r\n- 결제는 월말\r\n- 인사는 꼭 전화로 한다 (내가 적음)\r\n");
+  assert.deepEqual(wiki.userLines("하늘상사"), ["- 인사는 꼭 전화로 한다 (내가 적음)"]);
+  const { seen, run } = tidyWith(wiki, [
+    call("1", "read_page", { title: "하늘상사" }),
+    call("2", "write_page", { title: "하늘상사", text: "거래처\n- 담당은 박 부장 (2026-12-19부터)\n- 결제는 월말" }),
+    call("3", "remove_page", { title: "하늘상사" }),
+    call("4", "write_page", { title: "하늘상사", text: "거래처\n- 담당은 박 부장 (2026-12-19부터)\n- 결제는 월말\n- 인사는 꼭 전화로 한다 (내가 적음)" }),
+    { text: "끝" },
+  ]);
+  assert.deepEqual(await run, ["하늘상사"]);
+  assert.equal(seen[0].sent[2][0].error, true);
+  assert.match(seen[0].sent[2][0].text, /사용자가 직접 적은 줄[\s\S]*인사는 꼭 전화로 한다/);
+  assert.equal(seen[0].sent[3][0].error, true, "사용자가 고친 쪽은 지우지 못한다");
+  assert.equal(seen[0].sent[4][0].error, false);
+  assert.match(wiki.read("하늘상사"), /박 부장/);
+  assert.match(wiki.read("하늘상사"), /인사는 꼭 전화로/);
+  // 한 번 지켜 준 사용자 줄은 그다음 정리에서도 계속 지킨다
+  assert.deepEqual(wiki.userLines("하늘상사"), ["- 인사는 꼭 전화로 한다 (내가 적음)"]);
+  assert.throws(() => wiki.write("하늘상사", "거래처\n- 담당은 최 대리"), /인사는 꼭 전화로/);
+});
+
+test("사용자 줄을 다른 줄 안에 합쳐 적어도 남은 것으로 본다. 고치지 않은 쪽은 마음대로 고친다", async (t) => {
+  const wiki = tempWiki(t);
+  wiki.write("말투", "말투\n- 존댓말");
+  wiki.write("하늘상사", "거래처\n- 담당은 김 과장");
+  fs.appendFileSync(wiki.fileOf("하늘상사"), "- 결제는 월말\n");
+  assert.deepEqual(wiki.missing("하늘상사", "거래처\n- 담당은 김 과장. 결제는 월말 (2026-12-19부터)"), []);
+  assert.deepEqual(wiki.missing("하늘상사", "거래처"), ["- 결제는 월말"]);
+  wiki.write("말투", "말투\n- 반말로 바꿈");
+  wiki.remove("말투");
+  assert.throws(() => wiki.remove("하늘상사"), /직접 고쳐 적은/);
+  assert.ok(wiki.read("하늘상사"));
+});
+
+test("처음 보는(기록 없는) 글과 옛 쪽은 사용자가 고친 것으로 보지 않는다", (t) => {
+  const wiki = tempWiki(t);
+  fs.mkdirSync(wiki.folder, { recursive: true });
+  fs.writeFileSync(path.join(wiki.folder, "옛 쪽.md"), "옛날에 적힌 글\n- 하나\n");
+  assert.deepEqual(wiki.userLines("옛 쪽"), []);
+  wiki.write("옛 쪽", "새 글");
+  assert.equal(wiki.read("옛 쪽"), "새 글\n");
+});
+
+test("다른 이름으로도 쪽을 찾고, 한 글자·흔한 낱말·낱말 일부는 끌어오지 않는다", (t) => {
+  const wiki = tempWiki(t);
+  wiki.write("하늘상사", "거래처 (주)하늘상사.\n다른 이름: 하늘, HN상사, 일, 회사, 가\n- 인사말은 늘 '안녕하세요'");
+  wiki.write("바다물산", "거래처.\n다른 이름: 바다, X\n- 결제는 월말");
+  assert.deepEqual(wiki.aliases("하늘상사"), ["하늘", "HN상사"], "한 글자·흔한 낱말은 별칭에서 뺀다");
+  assert.match(wiki.matching("HN상사에 인사 보내 줘"), /^\[하늘상사\]/);
+  assert.match(wiki.matching("하늘에 견적 보내 줘"), /^\[하늘상사\]/, "조사가 붙어도 찾는다");
+  assert.match(wiki.matching("hn 상사 연락"), /^\[하늘상사\]/);
+  assert.equal(wiki.matching("시하늘 선생님께 연락해 줘"), "", "낱말 일부는 아니다");
+  assert.equal(wiki.matching("하늘색 파일 열어 줘"), "");
+  assert.equal(wiki.matching("오늘 회사 일 가 보자"), "", "흔한 낱말과 한 글자는 별칭이 아니다");
+  assert.equal(wiki.matching("X 열어 줘"), "");
+  assert.match(wiki.matching("바다물산 하늘 둘 다"), /\[바다물산\][\s\S]*\[하늘상사\]/);
+  const index = wiki.index();
+  assert.match(index, /- 하늘상사 \(다른 이름: 하늘, HN상사\): 거래처/);
+  assert.doesNotMatch(index, /다른 이름: 하늘, HN상사, 일/);
+  assert.ok(wiki.index(60).includes("- 바다물산"), "길이 한도에서도 쪽 이름은 남는다");
+  assert.ok(wiki.index(60).length <= 60);
+});
+
+test("점검: 없는 쪽을 가리키는 링크는 괄호를 풀고, 이름만 다른 쪽은 정리 AI에게 합치라고 알린다", async (t) => {
+  const wiki = tempWiki(t);
+  wiki.write("하늘상사", "거래처\n- 없는 쪽");
+  wiki.write("결과보고서", "보고서 모양");
+  const { seen, run } = tidyWith(wiki, [
+    { calls: [
+      { id: "1", name: "write_page", args: { title: "(주) 하늘상사", text: "같은 거래처.\n- [[결과보고서]]대로 보낸다\n- [[없는 쪽]]과 [[유령|별명]]도 본다" } },
+    ] },
+    { text: "일단 끝" },
+    call("3", "remove_page", { title: "(주) 하늘상사" }),
+    { text: "합쳤어요" },
+  ]);
+  await run;
+  const note = seen[0].sent.filter((item) => typeof item === "string").at(-1);
+  assert.match(note, /없는 쪽/);
+  assert.match(note, /하늘상사.*\(주\) 하늘상사|\(주\) 하늘상사.*하늘상사/);
+  assert.match(note, /remove_page/);
+  assert.equal(wiki.read("(주) 하늘상사"), null, "합치라는 말을 듣고 지웠다");
+});
+
+test("점검: AI가 못 고친 끊긴 링크는 코드가 괄호를 풀고, 사용자 줄은 건드리지 않는다", async (t) => {
+  const wiki = tempWiki(t);
+  wiki.write("거래처", "거래처\n- 하나");
+  fs.appendFileSync(wiki.fileOf("거래처"), "- 내가 적은 [[나중에 만들 쪽]] 메모\n");
+  const { run } = tidyWith(wiki, [
+    call("1", "read_page", { title: "거래처" }),
+    call("2", "write_page", { title: "거래처", text: "거래처\n- 하나\n- [[없는 쪽]] 참고\n- 내가 적은 [[나중에 만들 쪽]] 메모" }),
+    { text: "끝" },
+    { text: "더 할 것 없어요" },
+  ]);
+  await run;
+  const text = wiki.read("거래처");
+  assert.match(text, /- 없는 쪽 참고/);
+  assert.doesNotMatch(text, /\[\[없는 쪽\]\]/);
+  assert.match(text, /내가 적은 \[\[나중에 만들 쪽\]\] 메모/);
+});
+
+test("다른 이름: 대화에 나오지 않은 이름(짐작·예시를 따라 쓴 것)은 빼고, 첫 문장 뒤에 이어 적어도 읽는다", async (t) => {
+  const wiki = tempWiki(t);
+  const { run } = tidyWith(wiki, [
+    call("1", "write_page", { title: "하늘상사", text: "거래처 하늘상사. 다른 이름: 하늘, HN상사\n- 카톡방이 있다" }),
+    call("2", "write_page", { title: "바다물산", text: "거래처 바다물산.\n다른 이름: 바다, 바다상회\n- 견적은 PDF" }),
+    { text: "끝" },
+  ], { requests: ["하늘 카톡방에 일정 알려 줘", "바다 쪽 견적 보내 줘"], turns: [{ id: 1, at: Date.now(), user: "우리는 하늘상사를 하늘이라고 불러", ai: "네" }] });
+  await run;
+  assert.deepEqual(wiki.aliases("하늘상사"), ["하늘"]);
+  assert.deepEqual(wiki.aliases("바다물산"), ["바다"]);
+  await tidyWith(wiki, [call("0", "read_page", { title: "바다물산" }), call("1", "write_page", { title: "바다물산", text: "거래처\n다른 이름: 바다물산\n- 견적은 PDF" }), { text: "끝" }], { requests: ["바다물산 견적"] }).run;
+  assert.deepEqual(wiki.aliases("바다물산"), [], "쪽 이름과 같은 이름은 다른 이름이 아니다");
+  assert.match(wiki.index(), /- 하늘상사 \(다른 이름: 하늘\): 거래처 하늘상사\./);
+  assert.match(wiki.matching("하늘에 알려 줘"), /^\[하늘상사\]/);
+});

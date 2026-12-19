@@ -117,6 +117,9 @@ new ResizeObserver(() => {
 const drawMessages = () => {
   const list = $("#messages");
   const before = list.children.length;
+  // 오래된 것이 앞에서 밀려 나가면(200개가 넘을 때) 남은 줄을 다시 그리지 않고 밀려난 줄만 뗀다. 한 칸씩 밀릴 때마다 모두 다시 그리면 긴 답(표·코드)이 쌓인 화면이 계속 메모리를 먹는다
+  const first = state.messages[0]?.id;
+  while (first !== undefined && list.firstChild && Number(list.firstChild.dataset.id) < first) list.firstChild.remove();
   while (list.children.length > state.messages.length) list.lastChild.remove();
   state.messages.forEach((message, index) => {
     let item = list.children[index];
@@ -126,9 +129,10 @@ const drawMessages = () => {
     }
     const asMd = message.role === "ai" && !!message.md;
     item.className = [message.role, message.phone ? "phone" : "", asMd ? "md" : ""].filter(Boolean).join(" ");
-    const key = `${asMd ? "md:" : ""}${asMd ? message.md : message.text}\n${(message.wiki || []).join()}`;
+    const key = `${message.id}|${asMd ? "md:" : ""}${asMd ? message.md : message.text}\n${(message.wiki || []).join()}`;
     if (item.dataset.text !== key) {
       item.dataset.text = key;
+      item.dataset.id = message.id;
       if (asMd) drawMarkdown(item, message.md);
       else item.textContent = message.text;
       if (message.link) {

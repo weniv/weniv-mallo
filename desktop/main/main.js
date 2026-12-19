@@ -21,6 +21,7 @@ const { createAgent, wishOf } = require("./agent");
 const { createApps } = require("./apps");
 const { writeAtomic } = require("./atomic");
 const { installCrashGuard } = require("./crash");
+const { addMessage } = require("./messages");
 const { wordAsk } = require("./asks");
 const { startBridge } = require("./bridge");
 const { createChatGPT, USAGE_URL } = require("./ai/chatgpt");
@@ -205,8 +206,7 @@ function start() {
   let locked = false;
   let lastMessage = Date.now();
   const say = (role, text, extra = {}) => {
-    state.messages.push({ id: (lastMessage += 1), role, text, ...extra });
-    if (state.messages.length > 200) state.messages.shift();
+    addMessage(state.messages, { id: (lastMessage += 1), role, text, ...extra });
     push();
   };
   let stepAt = Date.now(); // 단계 글이 마지막으로 바뀐 때 (오래 안 바뀌면 기다리는 중이라고 알린다)
@@ -448,7 +448,7 @@ function start() {
         if (!reply) {
           reply = { id: (lastMessage += 1), role: "ai", text: "" };
           raw = "";
-          state.messages.push(reply);
+          addMessage(state.messages, reply); // 스트리밍 답도 줄 수 제한을 지킨다 (안 그러면 한 주제를 이어 갈수록 화면이 끝없이 커진다)
         }
         raw += event.text;
         reply.text = plain(raw);

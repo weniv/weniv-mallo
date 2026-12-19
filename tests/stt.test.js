@@ -64,3 +64,31 @@ test("귀가 안 켜지면 whisper-cli로 한다", async () => {
   assert.equal(await stt.transcribe(Buffer.alloc(32000)), "예전 방식");
   assert.deepEqual(started, ["ear.exe", process.platform === "win32" ? "whisper-cli.exe" : "whisper-cli", process.platform === "win32" ? "whisper-cli.exe" : "whisper-cli"]);
 });
+
+test("귀가 받는 길이(120초)를 넘는 소리는 귀에 보내지 않고 whisper-cli로 한다 (귀가 꺼져 영영 느려지지 않게)", async () => {
+  const { started, stt } = setup(hears("귀"));
+  assert.equal(await stt.transcribe(Buffer.alloc(16000 * 2 * 121)), "예전 방식");
+  assert.deepEqual(started, ["whisper-cli.exe"]);
+  // 그 뒤의 짧은 말은 귀로 한다
+  assert.equal(await stt.transcribe(Buffer.alloc(32000)), "귀");
+  assert.deepEqual(started, ["whisper-cli.exe", "ear.exe"]);
+  stt.close();
+});
+
+test("귀가 쉬는 시간(idle)보다 오래 걸리는 말도 중간에 끊지 않는다", async () => {
+  const { createEar } = require("../desktop/main/stt");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mallo-"));
+  fs.writeFileSync(path.join(root, "ear.exe"), "");
+  const spawnImpl = () => {
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: () => { child.emit("exit", 0); } });
+    let id = 0;
+    child.stdin.on("data", (chunk) => {
+      if (chunk[0] === 123) setTimeout(() => child.stdout.write(`${JSON.stringify({ id: (id += 1), text: "느린 말" })}\n`), 300);
+    });
+    setImmediate(() => child.stdout.write('{"ready":true}\n'));
+    return child;
+  };
+  const ear = createEar({ file: path.join(root, "ear.exe"), engineDir: root, model: path.join(root, "m.bin"), spawnImpl, idleMs: 100 });
+  assert.equal(await ear.hear(Buffer.alloc(32000)), "느린 말");
+  ear.close();
+});

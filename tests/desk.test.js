@@ -979,3 +979,13 @@ test("PowerShell에서 명령은 적어 두고, Enter를 누를 때 그 명령�
   assert.match(done.text, /거절/);
   assert.deepEqual(hand.acts().map(([tool]) => tool), ["type_text"]);
 });
+
+test("멈추기를 누르면 기다리는 중(wait)에도 바로 멈춘다", async () => {
+  const { desk } = setup([chat()], { answer: true });
+  const stop = new AbortController();
+  desk.begin(stop.signal);
+  const begun = Date.now();
+  setTimeout(() => stop.abort(), 50);
+  await assert.rejects(() => desk.call("wait", { seconds: 15 }), { code: "STOPPED" });
+  assert.ok(Date.now() - begun < 2000, `멈추는 데 ${Date.now() - begun}ms 걸렸다`);
+});

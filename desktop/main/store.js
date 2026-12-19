@@ -18,7 +18,7 @@ const fits = (key, value) => typeof value === typeof DEFAULTS[key] && (!ONE_OF[k
 const createSettings = (file) => {
   let values = { ...DEFAULTS };
   try {
-    const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+    const saved = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "")); // 메모장·PowerShell이 붙이는 BOM
     for (const key of Object.keys(DEFAULTS)) if (fits(key, saved[key])) values[key] = saved[key];
   } catch {
     // 처음이거나 깨졌으면 기본값으로 시작한다
@@ -66,10 +66,15 @@ const createLog = (folder, keepDays = () => 30) => {
     }
   };
   clean();
+  let cleaned = day(); // 앱을 며칠째 켜 둔 채로 두어도 날이 바뀌면 오래된 기록을 지운다
   return {
     folder,
     add(entry) {
       try {
+        if (day() !== cleaned) {
+          cleaned = day();
+          clean();
+        }
         fs.mkdirSync(folder, { recursive: true });
         fs.appendFileSync(path.join(folder, `${day()}.jsonl`), `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`, { mode: 0o600 });
       } catch {

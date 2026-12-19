@@ -720,6 +720,7 @@ function start() {
       reply = null;
       stopper = null;
       state.run = null;
+      dropAsks(); // Codex·Claude Code가 먼저 끝났는데 묻던 것이 남아 다음 부탁의 물음을 막지 않게
       state.topicsRev += 1;
       runAi = "";
       byPhone = false;
@@ -1737,21 +1738,25 @@ function start() {
     stopDrag();
   });
   app.on("will-quit", () => {
-    globalShortcut.unregisterAll();
-    bridge.stop();
-    phone.close();
-    family.close();
-    codex.close();
-    claudeCodeAgent.close(); // 일하던 Claude Code가 앱을 끈 뒤에도 남아 일하지 않게
-    cursors.close();
-    hand.stop();
-    stt.close();
+    // 하나가 실패(디스크 가득 등)해도 나머지는 꼭 끝낸다. 안 그러면 손·귀·Claude Code·Codex가 앱을 끈 뒤에도 남는다
+    const each = (job) => { try { job(); } catch { /* 끄는 중이라 알릴 곳이 없다 */ } };
+    each(() => globalShortcut.unregisterAll());
+    each(() => bridge.stop());
+    each(() => phone.close());
+    each(() => family.close());
+    each(() => codex.close());
+    each(() => claudeCodeAgent.close()); // 일하던 Claude Code가 앱을 끈 뒤에도 남아 일하지 않게
+    each(() => cursors.close());
+    each(() => hand.stop());
+    each(() => stt.close());
     // 남은 소리 파일이 없게 한다
-    fs.rmSync(path.join(USER_DATA, "voice"), { recursive: true, force: true });
+    each(() => fs.rmSync(path.join(USER_DATA, "voice"), { recursive: true, force: true }));
   });
   app.on("window-all-closed", () => {});
 
   fs.rmSync(path.join(USER_DATA, "voice"), { recursive: true, force: true });
+  // 앱이 갑자기 꺼져 Codex에 넘기던 그림 파일(잠그지 않은 사본)이 남았을 수 있다
+  fs.rmSync(path.join(USER_DATA, "tmp"), { recursive: true, force: true });
   app.setAppUserModelId("kr.weniv.mallo");
   Menu.setApplicationMenu(null);
   state.autoStart = app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin;

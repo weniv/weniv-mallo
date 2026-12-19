@@ -287,6 +287,18 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
   const alive = () => {
     if (signal?.aborted) throw stopped();
   };
+  /** 기다리는 중에 멈추기를 누르면 바로 깬다 (깬 뒤 alive()가 멈춤으로 던진다) */
+  const nap = (ms) =>
+    new Promise((resolve) => {
+      if (signal?.aborted) return resolve();
+      const wake = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", wake);
+        resolve();
+      };
+      const timer = setTimeout(wake, ms);
+      signal?.addEventListener("abort", wake, { once: true });
+    });
 
   // ── 창 ──
   const readWindows = async () => {
@@ -474,7 +486,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
   const settled = async (win, got, options = {}) => {
     let now = win;
     for (let i = 0; i < 5 && isThin(now, got.snap); i += 1) {
-      await sleep(beat);
+      await nap(beat);
       alive();
       now = (await getWindow(win.id)) || now;
       got = await snapshot(now, options);
@@ -761,7 +773,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
   const wheelInFront = new Set();
   /** 뒤에서 넘기면 성공이라고 하고 아무 일도 없는 프로그램인지. 글이 그대로일 때만 손에게 창의 종류를 묻는다 */
   const ignoresWheel = async (win) => {
-    await sleep(settleMs);
+    await nap(settleMs);
     const before = full.get(win.id);
     const { snap } = await snapshot(win);
     if (snap.tree !== before) return false;
@@ -799,7 +811,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     if (copied.isError) return { ok: false, text: clip(textOf(copied), 200) };
     try {
       const done = await deliver("hotkey", { ...base(win), keys: ["ctrl", "v"] }, { front: true, free: true });
-      await sleep(settleMs * 3);
+      await nap(settleMs * 3);
       return done;
     } finally {
       // 사용자가 복사해 둔 것을 돌려놓는다. 보낸 파일이 클립보드에 남지 않게 한다
@@ -815,7 +827,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     let asking = false;
     let pressed = false;
     for (let i = 0; i < 12; i += 1) {
-      await sleep(settleMs);
+      await nap(settleMs);
       alive();
       await readWindows();
       const fresh = pressed ? [] : [...windows.values()].filter((item) => item.pid === win.pid && item.id !== win.id && !known.has(item.id));
@@ -847,7 +859,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     let snap = null;
     // 바뀐 것이 보일 때까지 조금 기다린다 (늦게 뜨는 화면)
     for (const wait of [settleMs, settleMs * 2]) {
-      await sleep(wait);
+      await nap(wait);
       alive();
       await readWindows();
       now = windows.get(win.id);
@@ -916,7 +928,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       let { snap, image } = await snapshot(win, options);
       // 디스코드·슬랙처럼 웹으로 만든 프로그램은 누가 화면 글을 읽으려 할 때에야 글을 준비한다. 처음 본 창이 비어 있으면 잠깐 뒤 다시 읽는다
       if (first && !win.minimized && !args.query && snap.elements.size < 25) {
-        await sleep(beat * 3);
+        await nap(beat * 3);
         alive();
         ({ snap, image } = await snapshot(win, options));
       }
@@ -954,7 +966,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
         const isThere = (win) => exeBase(win.app) === "explorer" && (!before.has(win.id) || win.title.startsWith(last) || win.title.startsWith(place.name));
         let there = [];
         for (let i = 0; i < 12 && !there.length; i += 1) {
-          await sleep(beat);
+          await nap(beat);
           alive();
           there = usable(await readWindows()).filter(isThere);
         }
@@ -996,7 +1008,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       let list = [];
       let hits = [];
       while (Date.now() < limit) {
-        await sleep(beat);
+        await nap(beat);
         alive();
         list = usable(await readWindows());
         hits = list.filter(mine);
@@ -1060,7 +1072,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       if (result.isError) return { text: `열지 못했어요: ${clip(textOf(result), 300)}` };
       let hits = [];
       for (let i = 0; i < 16; i += 1) {
-        await sleep(beat);
+        await nap(beat);
         alive();
         hits = usable(await readWindows()).filter((win) => (mine ? win.id === mine : before.get(win.id) !== win.title));
         if (hits.length && i > 2) break;
@@ -1299,7 +1311,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       if (host !== form.host || !button) return { text: await report(win, "아이디와 비밀번호를 넣었어요. 로그인 단추를 찾아 누르세요.", known) };
       const pressed = await deliver("click", { ...base(win), element_token: pick(win, button.element_index).token, count: 1 }, { front: byHand(win) });
       if (!pressed.ok) return { text: "아이디와 비밀번호를 넣었지만 로그인 단추를 누르지 못했어요. 단추를 찾아 누르세요." };
-      await sleep(settleMs * 3);
+      await nap(settleMs * 3);
       return { text: await report(win, "저장된 정보로 로그인 단추를 눌렀어요. 로그인됐는지 아래에서 확인하세요. 안 됐으면 다시 시도하지 말고 사용자에게 알리세요.", known) };
     },
 
@@ -1429,7 +1441,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     async wait(args) {
       onStep("기다리고 있어요");
       void show("stay", "기다리는 중");
-      await sleep(Math.min(Math.max(Number(args.seconds) || 1, 0.5), 15) * 1000);
+      await nap(Math.min(Math.max(Number(args.seconds) || 1, 0.5), 15) * 1000);
       alive();
       return { text: "기다렸어요. look으로 확인하세요." };
     },

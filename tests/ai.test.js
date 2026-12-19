@@ -227,3 +227,49 @@ test("설정은 아는 것만 받고, 기록은 오래되면 지운다", () => {
   assert.equal(fs.readdirSync(path.join(folder, "logs")).length, 1);
   fs.rmSync(folder, { recursive: true });
 });
+
+test("ChatGPT: 인터넷이 잠깐 끊기면 영어 오류 대신 다시 해 보고, 계속 끊기면 쉬운 말로 알린다", async () => {
+  const done = { type: "response.output_item.done", output_index: 0, item: { type: "message", role: "assistant", content: [{ type: "output_text", text: "됐어요" }] } };
+  const ok = chatgpt([() => { throw new TypeError("fetch failed"); }, stream([done, { type: "response.completed", response: {} }])]);
+  ok.conversation.addUser("안녕");
+  assert.equal((await ok.conversation.next()).text, "됐어요");
+  // 답이 오다 끊긴 것(terminated)도 같다. 글이 나오기 전이면 다시 한다
+  const cut = () => new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('data: {"type":"response.created"}\n\n')); controller.error(new TypeError("terminated")); } }), { status: 200 });
+  const down = chatgpt([cut, cut, cut]);
+  down.conversation.addUser("안녕");
+  await assert.rejects(() => down.conversation.next(), (error) => error.code === "NETWORK" && /인터넷/.test(error.message) && !/terminated|fetch failed/.test(error.message));
+});
+
+test("한 일 기록: 앱을 며칠째 켜 두어도 날이 바뀌면 보관 기간이 지난 기록을 지운다", (context) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mallo-log-"));
+  context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const old = path.join(folder, "2026-10-01.jsonl");
+  context.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 9, 20, 12) });
+  const log = createLog(folder, () => 30);
+  log.add({ type: "a" });
+  fs.writeFileSync(old, "{}\n");
+  assert.ok(fs.existsSync(old), "같은 날에는 지우지 않는다");
+  context.mock.timers.setTime(new Date(2026, 10, 5, 9).getTime());
+  log.add({ type: "b" });
+  assert.equal(fs.existsSync(old), false);
+  assert.ok(fs.existsSync(path.join(folder, "2026-11-05.jsonl")));
+});
+
+test("설정: 메모장·PowerShell로 고쳐 BOM이 붙은 settings.json도 읽는다", (context) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mallo-set-"));
+  context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const file = path.join(folder, "settings.json");
+  fs.writeFileSync(file, `\uFEFF${JSON.stringify({ ai: "claude", hotkey: "F9" })}`);
+  const settings = createSettings(file);
+  assert.equal(settings.get("ai"), "claude");
+  assert.equal(settings.get("hotkey"), "F9");
+});
+
+test("ChatGPT: 모델 목록·열쇠 새로 받기도 인터넷이 끊기면 영어 오류 대신 쉬운 말로 알리고, 로그인을 지우지 않는다", async () => {
+  const client = createChatGPT({ auth: { accessToken: async () => "t" }, fetch: async () => { throw new TypeError("fetch failed"); } });
+  await assert.rejects(() => client.listModels(), (error) => error.code === "NETWORK" && /인터넷/.test(error.message));
+  const secrets = memory({ chatgpt: { accessToken: "a", refreshToken: "r", clientId: "c1", expiresAt: 0 } });
+  const auth = createChatGPTAuth({ fetch: async () => { throw new TypeError("fetch failed"); }, secrets, openBrowser: () => {} });
+  await assert.rejects(() => auth.accessToken(), (error) => error.code === "NETWORK" && /인터넷/.test(error.message));
+  assert.equal(secrets.get("chatgpt").refreshToken, "r");
+});

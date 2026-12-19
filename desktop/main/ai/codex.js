@@ -211,7 +211,7 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
    * @param {{ text: string, images?: {mime: string, data: string}[], session?: string, model?: string, cwd: string, mcp?: { command: string, args: string[], env?: object }, instructions?: string, signal?: AbortSignal, onStep: (text: string) => void, ask: (question: object) => Promise<boolean|"always"> }} job
    * @returns {Promise<{ text: string, session: string }>}
    */
-  const run = async ({ text, images = [], session = "", model = "", cwd, mcp, instructions = "", free = false, bare = false, signal, onStep = () => {}, ask }) => {
+  const run = async ({ text, images = [], session = "", model = "", cwd, mcp, instructions = "", free = false, bare = false, effort = "low", signal, onStep = () => {}, ask }) => {
     if (signal?.aborted) throw stopped();
     const s = await start();
     const config = mcp ? { mcp_servers: { "weniv-mallo": { command: mcp.command, args: mcp.args, env: mcp.env || {} } } } : undefined;
@@ -318,7 +318,7 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
       const input = [{ type: "text", text, text_elements: [] }, ...files.map((file) => ({ type: "localImage", path: file }))];
       // 글만 간추리는 일은 생각을 얕게 한다. 사용자의 Codex가 깊은 생각으로 맞춰져 있으면 위키 한 번에 몇십 분이 걸린다
       const begin = (extra) => s.request("turn/start", { threadId, input, ...extra });
-      (bare ? begin({ effort: "low" }).catch((error) => (over || signal?.aborted ? Promise.reject(error) : begin({}))) : begin({}))
+      (bare ? begin({ effort }).catch((error) => (over || signal?.aborted ? Promise.reject(error) : begin({}))) : begin({}))
         .then((answer) => {
           if (!job.turnId) job.turnId = answer?.turn?.id || "";
           if (signal?.aborted) onAbort();

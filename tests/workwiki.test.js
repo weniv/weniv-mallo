@@ -144,3 +144,9 @@ test("PDF: 글을 꺼내고, 설치판에 담는 파일만 부른다", async () 
   // 읽는 부분을 미리 불러 두지 않으면 설치판에 없는 pdf.worker.mjs를 찾는다
   assert.ok(globalThis.pdfjsWorker?.WorkerMessageHandler);
 });
+
+test("하이픈 없는 주민등록번호와 마디가 넷인 번호도 가리고, 날짜·계약번호는 남긴다", () => {
+  const text = mask("주민 9010101234567, 계좌 1002-123-4567-8901, 2026-11-30, 2026-12-19 12:30, R26TA02475322-00");
+  assert.doesNotMatch(text, /9010101234567|1002-123/);
+  assert.match(text, /2026-11-30, 2026-12-19 12:30, R26TA02475322-00/);
+});

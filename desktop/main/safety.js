@@ -49,13 +49,16 @@ const changesWindows = (element) => {
   if (/^(listitem|menuitem)$/i.test(element.role || "")) return !SETTINGS_PAGE.test(String(element.label || "").trim());
   return actions.includes("toggle") || /^(slider|radiobutton|checkbox)$/i.test(element.role || "") || /^(SystemSettings_|ContentPresenter$|(Primary|Secondary|Close)Button$)|_Button$/.test(id);
 };
-const BROWSERS = new Set(["chrome", "msedge", "whale", "firefox", "brave", "opera", "vivaldi", "ego", "arc"]);
+const BROWSERS = new Set(["chrome", "msedge", "whale", "firefox", "brave", "opera", "vivaldi", "ego", "arc", "chromium", "iexplore", "librewolf", "floorp", "waterfox", "zen", "thorium", "yandex", "duckduckgo", "comet", "atlas", "sidekick", "sleipnir", "coccoc", "maxthon", "slimjet"]);
+
+/** 눈에 보이지 않거나 모양만 다른 글자를 빼서, 이름으로 위험을 알아볼 때 속지 않게 한다 (전\u200b송, ｓｅｎｄ, 구\u3164매) */
+const plain = (text) => String(text ?? "").normalize("NFKC").replace(/[\p{Cf}\u00ad\u115f\u1160\u3164\u2800\ufe0e\ufe0f]/gu, "");
 
 const SEND = /((?<!내)보내기|전송|발송|게시|올리기|제출|발행|답장|댓글|공유|상신|신청하기|예약하기|초대)|\b(invite|send|post|publish|submit|share|reply|tweet|comment)\b/i;
 const DELETE = /(삭제|지우기|휴지통|비우기|제거|초기화|포맷|덮어쓰기|저장\s*안\s*함|저장하지\s*않|나가기|탈퇴|차단|폐기|지금\s*다시\s*시작|(컴퓨터|PC|시스템|윈도우)\s*(를\s*)?(다시\s*시작|종료|끄기)|재부팅|전원\s*끄기|파일(을)?\s*바꾸기|모두\s*바꾸기)|\b(trash|replace|clear\s+(all|history|data|everything)|delete|remove|erase|discard|restart now|shut ?down|reboot|empty|reset|format|uninstall|overwrite|don['’]t save|leave|block|unsubscribe)\b/i;
 const PAY = /(결제|구매|주문|송금|이체|충전|구독|후원|입찰|환불|바로\s*사기|출금)|\b(payments?|paying|subscriptions?|withdraw|pay|buy|order|checkout|purchase|subscribe|transfer|donate|bid|refund)\b/i;
 const GRANT = /(허용|허락|동의|승인|로그인|로그아웃|권한|설치|연결하기|인증|가입하기|회원\s*가입|계정\s*만들기)|로\s*(계속하기|계속)$|^(가입|받기|get)$|\b(sign\s*up|register|create\s+(an\s+)?account|continue\s+with|add\s+to\s+(chrome|edge|firefox)|allow|accept|agree|approve|authorize|grant|install|sign\s*in|log\s*in|log\s*out|sign\s*out)\b/i;
-const SECRET = /(비밀번호|암호|인증\s*번호|인증\s*코드|보안\s*코드|보안\s*카드|카드\s*번호|주민\s*(등록)?\s*번호|계좌\s*비밀)|\b(password|passcode|passphrase|pin|otp|cvc|cvv|security code|verification code|card number|one[- ]time)\b/i;
+const SECRET = /(비밀번호|패스워드|비번|암호|인증\s*번호|인증\s*코드|보안\s*코드|보안\s*카드|카드\s*번호|주민\s*(등록)?\s*번호|계좌\s*비밀)|\b(password|passwd|pwd|pw|passcode|passphrase|pin|otp|cvc|cvv|security code|verification code|card number|one[- ]time)\b/i;
 /** 터미널이 들어 있는 코드 편집기. 초점이 터미널에 있는지 알 수 없다 */
 const IDE = /^(code|code - insiders|vscodium|cursor|windsurf|antigravity|kiro|trae|zed|devenv|studio64|rider64|idea64|pycharm64|webstorm64|phpstorm64|clion64|goland64|rubymine64|datagrip64|rustrover64|eclipse|spyder|jupyterlab|herdr|warp)$/;
 
@@ -71,20 +74,33 @@ const RUNS_NAME = /\.(exe|msi|msix|msixbundle|appx|appxbundle|appinstaller|bat|c
 /** 열어도 되는 문서·그림 (매크로가 든 문서는 뺀다) */
 const DOCUMENT = /\.(txt|md|pdf|docx|xlsx|pptx|hwp|hwpx|csv|png|jpe?g|gif|webp|bmp|mp4|mov|mkv|mp3|wav|m4a)$/i;
 /** 열쇠·비밀번호가 든 파일. 화면의 글에 속아 보내지 않게 아예 막는다 */
-const SECRET_FILE = /([\\/]\.(ssh|aws|gnupg|kube|docker|claude|codex|config|azure|oci|terraform\.d)[\\/]|[\\/]\.git[\\/]config$|[\\/]\.(gitconfig|claude\.json|vault-token|[a-z]+_history)$|[\\/]wallet\.dat$|[\\/]\.env[^\\/]*$|\.env$|[\\/]\.(git-credentials|npmrc|netrc|pgpass|pypirc)$|\.(pem|pfx|p12|key|ppk|kdbx?|jks|keystore)$|[\\/](id_(rsa|dsa|ecdsa|ed25519)|login data|cookies|credentials?(\.json)?|token(s)?\.(json|md|txt))$|[\\/]npki[\\/]|[\\/]appdata[\\/](local|locallow|roaming)[\\/])/i;
+const SECRET_FILE = /([\\/]\.(ssh|aws|gnupg|kube|docker|claude|codex|config|azure|oci|terraform\.d)[\\/]|[\\/]\.git[\\/]config$|[\\/]\.(gitconfig|claude\.json|vault-token|[a-z]+_history)$|[\\/]wallet\.dat$|[\\/]\.env[^\\/]*$|\.env$|[\\/]\.(git-credentials|npmrc|netrc|pgpass|pypirc)$|\.(pem|pfx|p12|key|ppk|kdbx?|jks|keystore)$|[\\/](id_(rsa|dsa|ecdsa|ed25519)|login data|cookies|credentials?(\.json)?|token(s)?\.(json|md|txt))$|[\\/]npki[\\/]|[\\/]ssh_host_[a-z0-9_]+_key$|[\\/]_netrc$|[\\/]\.htpasswd$|[\\/]client_secret[^\\/]*\.json$|[\\/]service[-_ ]?account[^\\/]*\.json$|[\\/]secrets?\.(json|ya?ml|toml|ini)$|\.ovpn$|[\\/]appdata[\\/](local|locallow|roaming)[\\/])/i;
+/** 윈도우 시스템 폴더와 프로그램 공용 자료 (계정 DB·열쇠가 있다). 보내거나 앱으로 고치지 않는다 */
+const SYSTEM_DIR = /^[a-z]:[\\/](windows|programdata|\$recycle\.bin|system volume information)([\\/]|$)/i;
 const OPEN = /^(열기|open|실행|run)(\(.\))?$/i;
 /** "비밀번호.txt", "서버 비밀번호 정리.xlsx"처럼 이름이 비밀번호 목록인 파일. "비밀번호 변경 안내.pdf" 같은 안내문은 아니다 */
 const isSecretList = (file) => {
   const name = path.win32.basename(String(file || "")).normalize("NFKC").replace(/(?<=[가-힣]) (?=[가-힣]( |\.|$))/g, "");
-  if (!/(비밀\s*번호|비번|패스워드|(?<![가-힣])암호(?![화학])|passwords?|passwd|api[ _-]?keys?|복구\s*코드|recovery[ _-]?codes?)/i.test(name)) return false;
-  return /(모음|목록|리스트|백업|list|backup)/i.test(name) || !/(안내|가이드|설정|사용법|변경|정책|규정|매뉴얼|방법|초기화|교육|강의|이론|과제|관리 ?지침|policy|guide|reset|manual|how)/i.test(name);
+  if (!/(비밀\s*번호|비번|패스워드|(?<![가-힣])암호(?![화학])|passwords?|passwd|api[ _-]?keys?|복구\s*코드|recovery[ _-]?codes?|계정\s*(정보|목록)|로그인\s*정보|카드\s*번호|주민\s*(등록)?\s*번호|시드\s*(구문|문구)|복구\s*(구문|문구)|(seed|mnemonic|recovery)[ _-]?(phrase|words)|private[ _-]?key|개인\s*키|(?<![a-z])otp(?![a-z]))/i.test(name)) return false;
+  return /(모음|목록|리스트|백업|list|backup)/i.test(name) || !/(안내|가이드|설정|사용법|변경|정책|규정|매뉴얼|방법|초기화|교육|강의|이론|과제|관리 ?지침|지침|방침|보호|수집|동의|양식|서식|증명|policy|guide|reset|manual|how)/i.test(name);
 };
 /** 열쇠가 든 파일을 파일 고르기 창의 이름 칸에 적는 것. 자리 없이 이름만 적어도 같다 */
 const secretFile = (names = []) => names.find((name) => isSecretList(String(name || "").trim().replace(/^"|"$/g, "")) || SECRET_FILE.test(`\\${String(name || "").trim().replace(/^"|"$/g, "")}`));
+/** 이 컴퓨터나 같은 망 밖의 컴퓨터 자리(\\\\서버\\공유, \\\\주소@80\\x). 열어 보기만 해도 로그인 정보(NTLM)나 접속 기록이 나간다 */
+const farShare = (value) => {
+  const host = /^\s*["']?\\\\([^\\/]+)/.exec(String(value || ""))?.[1];
+  return host !== undefined && (/[@]/.test(host) || !isNear(host));
+};
+const NO_REMOTE = "바깥 컴퓨터의 자리는 열지 않아요. 열어 보기만 해도 이 컴퓨터의 로그인 정보가 나갈 수 있어요.";
 const NO_SECRET = "비밀번호나 열쇠가 들었을 수 있는 파일이라 열거나 보내지 않아요. 사용자가 직접 해야 해요.";
 
 const PRESSABLE = new Set(["button", "splitbutton", "menuitem", "hyperlink", "link", "checkbox", "radiobutton", "togglebutton", "custom", "image", "group"]);
 
+/** 줄 바꿈으로 읽히는 글자들 (Enter와 같이 보내질 수 있다) */
+const NEWLINE = /[\r\n\u0085\u2028\u2029]/;
+/** 화면에 보이지 않는데 칸의 글을 바꾸거나 명령을 자르는 제어 문자 (탭·줄 바꿈은 뺀다) */
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u0080-\u0084\u0086-\u009f]/;
+const COMMAND_LIMIT = 4000;
 const PASTE = /^(붙여\s*넣기|paste)/i;
 /** 글을 넣은 웹 페이지에서 누르면 그 글이 나가는 단추 */
 const SUBMIT = /^(다음|확인|계속|완료|저장|등록|적용|시작|이동|ok|okay|go|next|continue|done|save|confirm|apply|enter|start|yes|예|네|가입|신청|예약|참여|문의|응모|주문|join|book|reserve|claim|request|subscribe|get started)(?![가-힣a-z])/i;
@@ -104,7 +120,7 @@ const RISKS = [
 
 /** 단추 이름으로 위험한 종류를 찾는다 */
 const riskOfLabel = (label) => {
-  const text = String(label || "").replace(/\s+/g, " ").trim();
+  const text = plain(label).replace(/\s+/g, " ").trim();
   if (!text) return null;
   // "주문 내역", "환불 안내"는 보러 가는 것이다
   const found = RISKS.find(([kind, pattern]) => pattern.test(text) && !(kind === "pay" && /(내역|조회|안내|방법|정책|문의|현황)$/.test(text)));
@@ -124,7 +140,7 @@ const checkWindow = (win, ownPids = []) => {
   return allow();
 };
 
-const isSecretField = (element) => !!element && (element.is_password === true || ((/edit|combobox|document/i.test(element.role || "")) && SECRET.test(element.label || "")));
+const isSecretField = (element) => !!element && (element.is_password === true || ((/edit|combobox|document/i.test(element.role || "")) && SECRET.test(plain(element.label))));
 
 const SEARCH_HOST = /^((www|m|search|map|shopping)\.)?(google\.(com|co\.kr)|naver\.com|daum\.net|bing\.com|youtube\.com|duckduckgo\.com)$/i;
 
@@ -138,12 +154,17 @@ const restOf = (url) => {
 const FREE_OUT = 240;
 
 /** 공유기·개발 서버처럼 이 컴퓨터나 같은 망 안의 주소. 여는 것만으로 무언가 바뀔 수 있다 */
+const privateV4 = (a, b) => a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+/** 이름이 늘 이 컴퓨터를 가리키게 만든 공개 이름 (localtest.me 등) */
+const LOOPBACK_NAME = /(^|\.)(localtest\.me|lvh\.me|local\.gd|vcap\.me|lacolhost\.com|localhost\.run)$/;
 const isNear = (host) => {
   const name = host.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (name.includes(":")) return !/^[23]/.test(name); // 바깥 IPv6 주소는 2나 3으로 시작한다
-  if (!name.includes(".") || /\.(local|localhost|internal|lan|home|arpa)$/.test(name)) return true;
+  if (!name.includes(".") || /\.(local|localhost|internal|lan|home|arpa)$/.test(name) || LOOPBACK_NAME.test(name)) return true;
   const [a, b] = /^\d+\.\d+\.\d+\.\d+$/.test(name) ? name.split(".").map(Number) : [];
-  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  if (privateV4(a, b)) return true;
+  // 192-168-0-1.nip.io처럼 이름 속에 안쪽 주소를 넣어 두면 그 주소로 간다
+  return [...name.matchAll(/(?<![0-9])(\d{1,3})[.-](\d{1,3})[.-]\d{1,3}[.-]\d{1,3}(?![0-9])/g)].some(([, x, y]) => privateV4(Number(x), Number(y)));
 };
 /** 사이트 이름 앞에 붙은 글(abc.example.com의 abc). 여기에도 정보를 실어 보낼 수 있다 */
 const prefixOf = (host) => host.replace(/^www\./, "").split(".").slice(0, /\.(co|or|go|ac|ne|re|pe|com|net|org|gov|edu)\.[a-z]{2}$/i.test(host) ? -3 : -2).join(".");
@@ -205,6 +226,7 @@ const looksLikeUrl = (text) => /^[a-z][a-z0-9+.-]*:/i.test(text.trim()) || /^[^\
 const FOLDER_BAR = /(주소\s*표시줄|address\s*bar|^(주소|address)$)/i;
 const checkFolderBar = (typed) => {
   const text = String(typed.value || typed.text || "").trim();
+  if (farShare(text)) return deny(NO_REMOTE);
   const folder = /^([a-z]:|\\\\[^\\/]+)([\\/][^\\/:*?"<>|]+)*[\\/]?$/i.test(text) && !RUNS.test(text);
   return folder ? confirm("open", `이 자리를 열어요: ${text}`) : deny("폴더 주소창은 명령을 실행할 수 있어서 폴더 자리만 넣을 수 있어요.");
 };
@@ -222,6 +244,7 @@ const checkExplorerEnter = (typed) => {
 /** 파일 고르기 창에서 고른 파일을 여는 것. 편집기에서는 여는 것뿐이지만, 대화방·메일·웹 페이지에서는 파일을 보내는 것이다 */
 const checkPicked = (win, files) => {
   if (secretFile(files)) return deny(NO_SECRET);
+  if (files.some(farShare)) return deny(NO_REMOTE);
   if (EDITORS.has(exeBase(win.app)) || exeBase(win.app) === "explorer") return null;
   return confirm("file", "고른 파일을 이 프로그램에 넣어요. 바로 보내질 수 있어요.");
 };
@@ -252,7 +275,9 @@ const checkEnter = ({ win, typed, tabbed, names, files, replacing, seen, spent =
 };
 
 const KEY_ALIAS = { enter: "return", esc: "escape", del: "delete", control: "ctrl", option: "alt", windows: "win", cmd: "win", meta: "win", super: "win", pgup: "pageup", pgdn: "pagedown", spacebar: "space", backspace: "backspace" };
-const normalizeKeys = (keys) => (Array.isArray(keys) ? keys : String(keys || "").split("+")).map((key) => String(key).trim().toLowerCase()).filter(Boolean).map((key) => KEY_ALIAS[key] || key);
+/** Enter와 같은 일을 하는 이름들 (숫자패드 Enter, 줄 바꿈) */
+const ENTER_NAMES = /^(numpad[ _-]?enter|kp[ _-]?enter|keypad[ _-]?enter|linefeed|line[ _-]?feed|carriage[ _-]?return|newline|lf|cr)$/;
+const normalizeKeys = (keys) => (Array.isArray(keys) ? keys : String(keys || "").split("+")).map((key) => String(key).trim().toLowerCase()).filter(Boolean).map((key) => (ENTER_NAMES.test(key) ? "return" : KEY_ALIAS[key] || key));
 const MODIFIERS = new Set(["ctrl", "shift", "alt", "win"]);
 
 const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, replacing, seen, spent, inField, pressed }) => {
@@ -260,7 +285,8 @@ const checkKeys = ({ win, keys, typed, tabbed, hasPassword, names, files, replac
   const main = list.filter((key) => !MODIFIERS.has(key));
   const mods = list.filter((key) => MODIFIERS.has(key));
   if (main.length !== 1) return deny("키는 한 번에 하나(와 Ctrl·Shift·Alt)만 누를 수 있어요.");
-  const key = main[0];
+  // Ctrl+M은 Enter(줄 끝 글자)와 같다. 웹이 아닌 곳의 Ctrl+J(줄 바꿈)도 그렇다
+  const key = mods.includes("ctrl") && !mods.includes("alt") && (main[0] === "m" || (main[0] === "j" && !BROWSERS.has(exeBase(win.app)))) ? "return" : main[0];
   if (mods.includes("win")) return deny("Windows 키 조합은 쓰지 않아요. 프로그램은 open_app으로 여세요.");
   if (mods.includes("ctrl") && mods.includes("alt")) return deny("Ctrl+Alt 조합은 쓰지 않아요.");
   const exe = exeBase(win.app);
@@ -301,11 +327,16 @@ const judge = (action, context = {}) => {
   const windowVerdict = checkWindow(win, context.ownPids);
   if (windowVerdict.verdict !== "allow" || type === "look" || type === "scroll") return windowVerdict;
 
+  // 줄 지우기(Ctrl+U)·되돌려 지우기(백스페이스)·ESC 같은 제어 문자는 화면에 보이는 글과 실제로 남는 글을 다르게 만든다. 쓸 일이 없다
+  if (type === "type_text" && CONTROL.test(String(action.text ?? ""))) return deny("글에 화면에 보이지 않는 제어 문자가 들어 있어 넣지 않아요. 보이는 글자만 넣으세요.");
+
   if (TERMINALS.has(exeBase(win.app))) {
     if (type === "type_text") {
       const text = String(action.text ?? "");
+      // 묻는 창은 아주 긴 글의 가운데를 줄여 보인다. 가운데에 명령을 숨기지 못하게, 한 줄에 쌓이는 명령의 길이를 제한한다
+      if ((context.typed?.fresh ? context.typed.text.length : 0) + text.length > COMMAND_LIMIT) return deny("명령이 너무 길어요. 짧게 나눠서 한 줄씩 넣으세요.");
       if (context.hasPassword) return deny("명령 창이 비밀번호를 묻고 있어요. 비밀번호는 사용자가 직접 넣어야 해요.");
-      return /[\r\n]/.test(text) ? confirm("run", "명령 창에 넣으면 바로 실행돼요.") : allow();
+      return NEWLINE.test(text) ? confirm("run", "명령 창에 넣으면 바로 실행돼요.") : allow();
     }
     if (type === "press_keys") {
       const list = normalizeKeys(action.keys);
@@ -325,11 +356,11 @@ const judge = (action, context = {}) => {
     if (context.files && secretFile([text])) return deny(NO_SECRET);
     const exe = exeBase(win.app);
     const editor = EDITORS.has(exe);
-    if (IDE.test(exe) && (!element || /[\r\n]/.test(text))) return deny("코드 편집기에는 명령을 실행하는 터미널이 있어요. 글을 넣을 칸을 element로 정하고 한 줄씩만 넣으세요.");
+    if (IDE.test(exe) && (!element || NEWLINE.test(text))) return deny("코드 편집기에는 명령을 실행하는 터미널이 있어요. 글을 넣을 칸을 element로 정하고 한 줄씩만 넣으세요.");
     if (!editor && /\t/.test(text)) return deny("탭 글자는 다른 칸으로 넘어가서 넣지 않아요. 칸마다 따로 넣으세요.");
     // 메일 본문에서 Enter는 줄바꿈일 뿐이다. 메일 사이트 안의 채팅 칸에서는 보내기라서, 본문이라고 적힌 칸만 본다
     const body = context.mailing && /(본문|메일 ?내용|message body|^body\b|compose body)/i.test(element?.label || "") && !SEARCH.test(element.label);
-    if (!editor && !body && /[\r\n]/.test(text)) {
+    if (!editor && !body && NEWLINE.test(text)) {
       if (context.sendByUser) return deny("이 프로그램에서는 줄바꿈이 보내기가 될 수 있어요. 한 줄로 넣으세요.");
       return confirm("send", "줄바꿈이 Enter로 들어가 바로 보내질 수 있어요.");
     }
@@ -344,9 +375,9 @@ const judge = (action, context = {}) => {
     return verdict;
   }
   if (type === "click" || type === "drag") {
-    if (REVEAL.test(element?.label || "") || REVEAL.test(action.label || "")) return deny("비밀번호를 화면에 보이게 하지 않아요.");
+    if (REVEAL.test(plain(element?.label)) || REVEAL.test(plain(action.label))) return deny("비밀번호를 화면에 보이게 하지 않아요.");
     const role = String(element?.role || "").toLowerCase();
-    const seen = element?.label || "";
+    const seen = plain(element?.label);
     // 목록 줄·긴 링크는 글 제목일 뿐이라(예: "결제 안내" 메일) 이름만으로 막지 않는다
     const explorer = exeBase(win.app) === "explorer";
     const judged = !element || (PRESSABLE.has(role) ? role !== "hyperlink" || seen.length <= 24 : seen.length <= 24 && !/^(edit|document)$/.test(role) && !(explorer && /^(listitem|treeitem|dataitem)$/.test(role)));
@@ -401,8 +432,22 @@ const checkSendPath = (file) => {
   if (!/^[a-z]:[\\/]/i.test(value)) return deny("이 컴퓨터에 있는 파일의 전체 경로(C:\\부터)를 주세요.");
   if (value.slice(2).includes(":")) return deny("파일 이름이 올바르지 않아요.");
   if (RUNS.test(path.basename(value))) return deny("실행되는 파일은 보내지 않아요. 사용자가 직접 보내야 해요.");
-  if (SECRET_FILE.test(value) || isSecretList(value)) return deny("비밀번호나 열쇠가 들었을 수 있는 파일이라 보내지 않아요. 사용자가 직접 보내야 해요.");
+  if (SECRET_FILE.test(value) || isSecretList(value) || SYSTEM_DIR.test(value)) return deny("비밀번호나 열쇠가 들었을 수 있는 파일이라 보내지 않아요. 사용자가 직접 보내야 해요.");
   return allow();
+};
+
+/**
+ * 위니브 앱으로 만들거나 고치려는 파일의 자리가 괜찮은지. 문서·표·그림이 아닌 것(실행되는 파일, 시작 프로그램 폴더, 열쇠·시스템 폴더)에는 쓰지 않는다.
+ * 괜찮으면 null, 아니면 까닭
+ */
+const checkWritePath = (value) => {
+  const text = String(value || "").trim().replace(/^["']|["']$/g, "");
+  if (!/^[a-z]:[\\/]/i.test(text)) return null;
+  if (RUNS_NAME.test(text)) return "실행되는 파일은 앱으로 만들거나 고치지 않아요.";
+  // 앱이 임시로 만드는 파일(AppData\\Local\\Temp)은 괜찮다. 같은 AppData의 다른 곳은 프로그램 설정·열쇠가 있어 막는다
+  const outside = text.replace(/[\\/]appdata[\\/]local[\\/]temp[\\/]/i, "\\temp\\");
+  if (/[\\/]start menu[\\/]programs[\\/]startup[\\/]/i.test(text) || SECRET_FILE.test(outside) || SYSTEM_DIR.test(text) || /[\\/]\.ssh[\\/]/i.test(text)) return "시작 프로그램·열쇠·시스템 폴더에는 앱으로 쓰지 않아요.";
+  return null;
 };
 
 /** 묻지 않고 한 행동이 밖으로 내보낸 글자 수 */
@@ -417,9 +462,9 @@ const outgoing = (action, typed) => {
 };
 
 /** 이름으로 보아 비밀 값이 든 칸 (비밀번호 표시가 없는 인증번호 칸 등) */
-const isSecretName = (label) => SECRET.test(label || "");
+const isSecretName = (label) => SECRET.test(plain(label));
 
 const isFolderBar = (label) => FOLDER_BAR.test(label || "");
 const isOmnibox = (label) => OMNIBOX.test(label || "");
 
-module.exports = { judge, outgoing, checkSendPath, secretFile, isFolderBar, isOmnibox, isSettings, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };
+module.exports = { checkWritePath, judge, outgoing, checkSendPath, secretFile, isFolderBar, isOmnibox, isSettings, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };

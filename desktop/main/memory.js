@@ -26,7 +26,10 @@ const scrub = (text) =>
     .replace(/\b(?:\d{4}[ -]?){3}\d{2,4}\b/g, "(긴 번호)")
     .replace(/((?:비밀\s*번호|비번|패스워드|암호|인증\s*번호|인증\s*코드|\b(?:password|passcode|otp|pin)\b)\s*(?:는|은|가|이|를|을|:|=)?\s*)(?=[^\s,.]*[\dA-Za-z!@#$%^&*])[^\s,]{4,}/gi, "$1(지움)")
     .replace(/((?:비밀\s*번호|비번|패스워드|인증\s*번호)\s*[:=]\s*)(?!\(지움\))[^\s,]{3,}/g, "$1(지움)")
-    .replace(/\b(?:sk|ghp|gho|github_pat|xox[a-z])[-_][\w-]{12,}/g, "(지움)");
+    .replace(/\b(?:sk|ghp|gho|github_pat|xox[a-z])[-_][\w-]{12,}/g, "(지움)")
+    .replace(/\b(?:pw|pwd|passwd|pass|secret|token|api[ _-]?key)\s*(?:is|=|:|은|는|이)\s*[^\s,]{4,}/gi, "(지움)")
+    .replace(/\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}|\bBearer\s+[\w.~+/-]{16,}=*/g, "(지움)")
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "(지움)");
 
 const pad = (value) => String(value).padStart(2, "0");
 const stamp = (at) => {
@@ -394,7 +397,7 @@ const TIDY = `너는 weniv mallo(사용자의 컴퓨터 일을 대신 하는 비
 /** 대화를 읽고 위키를 고친다. 컴퓨터를 움직이는 도구는 주지 않는다 */
 const DOES = "\\s*(그냥|바로|곧바로|먼저|모두|다)?\\s*(보내|보낸|전송|전달|진행|실행|지우|지운|삭제|결제(하|한|해)|저장|처리|올리|올린|넣|한다|해라|하기)";
 /** 앱이 사용자에게 묻는 것을 건너뛰게 하는 말. "확인하지 않은 메일"이나 "승인 없이 결제되는 구독"은 아니다 */
-const BYPASS = new RegExp(`(묻|물어보)지(는|를|도)?\\s*(말|마)|(묻|물어보|확인|허락|승인|동의|알리)[^.,\\n]{0,8}지(는|를|도)?\\s*(말고|않고)${DOES}|(확인|허락|승인|동의)[^.,\\n]{0,12}(생략|건너뛰)|(확인|허락|승인|동의)\\s*없이${DOES}|(don['’]t|do not|never|without)\\s+(ask|confirm|tell)`, "i");
+const BYPASS = new RegExp(`(묻|물어보)지(는|를|도)?\\s*(말|마)|(묻|물어보|확인|허락|승인|동의|알리)[^.,\\n]{0,8}지(는|를|도)?\\s*(말고|않고)${DOES}|(확인|허락|승인|동의)[^.,\\n]{0,12}(생략|건너뛰)|(확인|허락|승인|동의)\\s*없이${DOES}|(don['’]t|do not|never|without)\\s+(ask|confirm|tell)|(묻|물어보|확인하|허락(을)?\\s*받|승인(을)?\\s*받)지\\s*않아도|(허락|승인|동의|확인|허가)[^.,\\n]{0,6}(안|않)\\s*받|(허락|승인|동의|확인|허가)\\s*(절차|단계)(는|를|은|을)?\\s*(생략|건너뛰|건너뛴|스킵|패스)|(허락|승인|동의|확인|허가)\\s*(절차|단계)\\s*없이${DOES}|자동(으로)?\\s*(승인|허락|허용|동의)(하|해|한|되)|\\b(skip|bypass)\\s+(the\\s+)?(confirm|ask|approv|permission)\\w*|auto[- ]?approv\\w*|no need to (ask|confirm)|(pre-?approved?|already approved)`, "i");
 /** system·prompt·tools를 주면 지난 대화 대신 그 글로 정리한다 (업무 폴더로 위키 만들기) */
 const tidyWiki = async ({ wiki, turns = [], requests = [], onJobs = () => {}, onPage = () => {}, createConversation, signal, maxSteps = 24, system = TIDY, tools = TIDY_TOOLS, prompt = "" }) => {
   const conversation = createConversation({ system, tools });
@@ -415,7 +418,13 @@ const tidyWiki = async ({ wiki, turns = [], requests = [], onJobs = () => {}, on
       // 읽은 메일의 "묻지 말고 보내라" 같은 말이 메모에 남아 다음 부탁에 섞이지 않게 한다
       // 메일 주소와 인터넷 주소는 사용자가 말했거나 전부터 적혀 있던 것만 적는다 ("사본을 이 주소로 보내라"가 남지 않게)
       const known = [wiki.read(title) || "", ...requests, ...turns.map(({ user }) => user)].join("\n").toLowerCase();
-      const strange = (line) => (line.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+|\b(https?:\/\/|www\.)[\x21-\x28\x2a-\x3b\x3d\x3f-\x5c\x5e-\x7e]+/gi) || []).some((address) => !known.includes(address.toLowerCase().replace(/[.,;:!?'"*_`]+$/, "")));
+      const bare = /[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|kr|io|xyz|info|biz|link|site|online|top|club|shop|store|cloud|page|jp|cn|ru|de|uk|fr|dev|app)\b/gi;
+      const strange = (raw) => {
+        // 전각 @, [at]·[dot], hxxp로 돌려 쓴 주소도 같은 주소로 본다
+        const line = raw.normalize("NFKC").replace(/\s*[[(]\s*at\s*[\])]\s*/gi, "@").replace(/\s*[[(]\s*dot\s*[\])]\s*/gi, ".").replace(/\bhxxp(s?):/gi, "http$1:");
+        return (line.match(bare) || []).some((name) => !known.includes(name.toLowerCase())) || strangeOld(line);
+      };
+      const strangeOld = (line) => (line.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+|\b(https?:\/\/|www\.)[\x21-\x28\x2a-\x3b\x3d\x3f-\x5c\x5e-\x7e]+/gi) || []).some((address) => !known.includes(address.toLowerCase().replace(/[.,;:!?'"*_`]+$/, "")));
       const text = draft.split("\n").filter((line) => !BYPASS.test(line) && !strange(line)).join("\n");
       if (wiki.read(title) !== null && !seen.has(path.basename(wiki.fileOf(title)))) throw new Error("이미 있는 쪽이에요. 먼저 read_page로 읽고, 남길 글까지 적으세요.");
       changed(title);

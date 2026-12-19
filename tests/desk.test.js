@@ -541,6 +541,9 @@ test("부탁한 이름과 맞는 대화방이 여럿이면 열기 전에 알리�
   const openRoom = (element) => desk.call("click", { window: 2, element, label: "방", double: true });
   await start("김대리한테 내일 회의 10시라고 카톡 보내 줘");
   assert.match((await openRoom(0)).text, /하늘상사 김대리, 누리건설 김대리[\s\S]*묻고 끝내세요/);
+  // 앞 대화에서 "첫번째"처럼 이미 골랐으면 그 방을 한 번 더 누르게 알린다
+  await start("김대리한테 내일 회의 10시라고 카톡 보내 줘");
+  assert.match((await openRoom(0)).text, /이미 고른 쪽이면[\s\S]*한 번 더 누르세요/);
   assert.match((await openRoom(0)).text, /눌렀어요/);
   await desk.call("look", { window: 3 });
   await desk.call("click", { window: 3, element: 1, label: "전송" });

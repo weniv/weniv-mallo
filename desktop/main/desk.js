@@ -1109,7 +1109,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
         twins.forEach((name) => alike.set(name, twins));
         if (!told) {
           told = true;
-          return { ok: false, text: `하지 않았어요. 이름이 맞는 대화방이 여럿이에요: ${twins.join(", ")}. 앞의 대화로도 누구인지 알 수 없으면 열지 말고, 사용자에게 어느 쪽인지 짧게 묻고 끝내세요.` };
+          return { ok: false, text: `하지 않았어요. 이름이 맞는 대화방이 여럿이에요: ${twins.join(", ")}. 앞의 대화에서 사용자가 이미 고른 쪽이면(예: "첫번째", 이름) 그 방을 한 번 더 누르세요. 누구인지 알 수 없으면 열지 말고, 사용자에게 어느 쪽인지 짧게 묻고 끝내세요.` };
         }
       }
       const gate = await pass(action);

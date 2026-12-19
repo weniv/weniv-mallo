@@ -833,6 +833,19 @@ test("설정 앱: 켜짐과 꺼짐이 보이고, 숨은 '시스템' 메뉴와 �
   assert.deepEqual(hand.acts().map(([tool, args]) => [tool, args.element_token.split(":")[1], args.value]), [["click", "1", undefined], ["set_value", "2", "30"]]);
 });
 
+test("캘린더에 적어 달라는 부탁이면 일정 양식의 '저장'을 돌려보내지 않고 바로 묻는다", async () => {
+  const save = async (wish) => {
+    const { desk, asked } = setup([{ id: 1, app: "chrome.exe", title: "일정 만들기 - Google Calendar - Chrome", elements: [{ role: "Edit", label: "제목 추가", value: "" }, { role: "Button", label: "저장" }] }], { answer: true });
+    desk.begin(null, wish);
+    await desk.call("look", { window: 1 });
+    await desk.call("type_text", { window: 1, element: 0, text: "병원 예약" });
+    const { text } = await desk.call("click", { window: 1, element: 1, label: "저장" });
+    return [/달라고 하지 않았어요/.test(text), asked.length];
+  };
+  for (const wish of ["모레 오후 세시 반에 병원 예약 있다고 캘린더에 적어 줘", "캘린더에 다음 주 화요일 치과 넣어 줘", "내 일정에 병원 추가해 줘", "구글 캘린더에 회의 잡아 줘"]) assert.deepEqual(await save(wish), [false, 1], wish);
+  assert.equal((await save("이 페이지 요약해 줘"))[0], true);
+});
+
 test("부탁에 없던 지우기나 결제는 한 번 돌려보내고, 그래도 하려 하면 알리며 묻는다", async () => {
   const press = async (wish, label) => {
     const { desk, asked } = setup([{ id: 1, app: "chrome.exe", title: "파일", elements: [{ role: "Button", label }] }], { answer: false });

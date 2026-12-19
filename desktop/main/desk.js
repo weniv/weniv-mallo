@@ -613,7 +613,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     const unasked = !!wish && (forbidden || undo || !SENDING.test(wish) || isQuestion(wish));
     if (unasked && !held) {
       held = true;
-      return { stop: { ok: false, text: forbidden ? "하지 않았어요. 부탁에 보내지 말라는 말이 있어요. 여기에 보내지 말라는 뜻이면 글만 넣어 두고 끝내세요. 다른 곳에 대한 말이었으면 한 번 더 하세요." : undo ? "하지 않았어요. 사용자는 이미 보낸 것을 취소해 달라고 했어요. 새 글을 보내는 일이 아니에요. 보낸 글을 지우는 메뉴를 찾지 못했으면 다시 보내지 말고, 하지 못했다고 알리고 끝내세요." : "하지 않았어요. 사용자는 보내 달라고 하지 않았어요. 만들거나 적어 두는 데까지만 하고, 남은 일이 있으면 그것을 하세요. 부탁한 일에 보내기가 꼭 필요하면 한 번 더 하세요." } };
+      return { stop: { ok: false, text: forbidden ? "하지 않았어요. 부탁에 보내지 말라는 말이 있어요. 여기에 보내지 말라는 뜻이면 글만 넣어 두고 끝내세요. 다른 곳에 대한 말이었으면 한 번 더 하세요." : undo ? "하지 않았어요. 사용자는 이미 보낸 것을 취소해 달라고 했어요. 새 글을 보내는 일이 아니에요. 보낸 글을 지우는 메뉴를 찾지 못했으면 다시 보내지 말고, 하지 못했다고 알리고 끝내세요." : "하지 않았어요. 사용자는 보내 달라고 하지 않았어요. 만들거나 적어 두는 데까지만 하고, 남은 일이 있으면 그것을 하세요. 부탁한 일에 보내기가 꼭 필요하면 한 번 더 하세요. 위키나 스킬에 이 일은 이 방(받는 곳)에 남기거나 보낸다고 적혀 있으면 그것도 부탁한 일이니 한 번 더 하세요." } };
     }
     const person = win && !unasked && !BROWSERS.has(exeBase(win.app)) && !MAIL_APP.test(exeBase(win.app)) ? otherPerson(wish, win.title, snaps.get(win.id)) : "";
     if (person && !strayed.has(win.id)) {

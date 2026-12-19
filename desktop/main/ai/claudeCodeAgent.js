@@ -91,7 +91,7 @@ const createClaudeCodeAgent = ({ find, spawnClaude = spawn, replay }) => {
    * @param {{ text: string, images?: {mime: string, data: string}[], session?: string, model?: string, cwd: string, mcp?: { command: string, args: string[], env?: object }, instructions?: string, signal?: AbortSignal, onStep: (text: string) => void, ask: (question: object) => Promise<boolean|"always"> }} job
    * @returns {Promise<{ text: string, session: string }>}
    */
-  const run = async ({ text, images = [], session = "", model = "", cwd, mcp, instructions = "", free = false, bare = false, signal, onStep = () => {}, ask }) => {
+  const runOnce = async ({ text, images = [], session = "", model = "", cwd, mcp, instructions = "", free = false, bare = false, signal, onStep = () => {}, ask }) => {
     if (signal?.aborted) throw stopped();
     // bare: 글을 읽고 쓰기만 한다. 명령·파일·화면 도구를 하나도 주지 않아, 읽는 문서에 적힌 말에 속아도 할 수 있는 일이 없다
     if (bare && !(await knows("--tools"))) throw new AIError("Claude Code가 오래된 판이에요. 새 판으로 바꾸면 할 수 있어요.", "OLD");
@@ -125,6 +125,7 @@ const createClaudeCodeAgent = ({ find, spawnClaude = spawn, replay }) => {
       let firstReplay = true;
       let notes = 0; // 일하는 동안 더 넣은 말
       let unread = 0; // 그중 Claude Code가 아직 읽었다고 알려 주지 않은 것
+      let awaitInit = () => false;
       let waiting = null; // 끝났는데 안 읽은 말이 있으면 그 말로 다시 일하는지 잠깐 본다
       const finish = (error, value) => {
         if (over) return;
@@ -157,7 +158,8 @@ const createClaudeCodeAgent = ({ find, spawnClaude = spawn, replay }) => {
         }
         asked += 1;
         const answer = await ask({ kind: verdict.kind, reason: `Claude Code가 ${step ? `'${clip(step, 50)}'을 하는데, ` : ""}${verdict.why}`, rows: verdict.rows, always: false }).catch(() => false);
-        if (answer) return reply({ continue: true });
+        // 묻는 모드에서는 허락으로 돌려 보내, 같은 일을 can_use_tool로 또 묻지 않게 한다
+        if (answer) return reply(free ? { continue: true } : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "사용자가 허락했어요" } });
         stop("사용자가 허락하지 않았어요. 다른 방법을 찾거나, 못 한다고 알려 주세요.");
       };
       const answerTool = async (message) => {
@@ -183,6 +185,7 @@ const createClaudeCodeAgent = ({ find, spawnClaude = spawn, replay }) => {
         } catch {
           return;
         }
+        if (awaitInit(message)) return;
         if (message.session_id) sessionId = message.session_id;
         // 더 넣은 말을 Claude Code가 읽으면 같은 말을 되돌려 준다 (맨 처음 부탁은 세지 않는다)
         if (message.type === "user" && message.isReplay) {
@@ -244,10 +247,40 @@ const createClaudeCodeAgent = ({ find, spawnClaude = spawn, replay }) => {
         }, 6000);
       };
       signal?.addEventListener("abort", onAbort, { once: true });
-      send({ type: "control_request", request_id: `init-${Date.now()}`, request: { subtype: "initialize", ...(free && !bare ? { hooks: { PreToolUse: [{ matcher: GUARDED_TOOLS, hookCallbackIds: ["mallo-guard"] }] } } : {}) } });
+      const initId = `init-${Date.now()}`;
+      // free에서는 이 판이 훅을 받아들였는지 초기화 답으로 확인한 뒤에야 부탁을 보낸다
+      let waitInit = free && !bare;
+      let initTimer = null;
       const content = images.length ? [...images.map((image) => ({ type: "image", source: { type: "base64", media_type: image.mime, data: image.data } })), { type: "text", text }] : text;
-      send({ type: "user", message: { role: "user", content } });
+      const sendFirst = () => send({ type: "user", message: { role: "user", content } });
+      const noHooks = () => finish(Object.assign(new AIError("훅을 받아들이지 않는 Claude Code예요.", "NOHOOKS"), { session: sessionId }));
+      awaitInit = (message) => {
+        if (!waitInit || message.type !== "control_response" || message.response?.request_id !== initId) return false;
+        waitInit = false;
+        clearTimeout(initTimer);
+        if (message.response?.subtype === "success" && message.response.response?.hooks_applied === true) sendFirst();
+        else noHooks();
+        return true;
+      };
+      const mustWait = waitInit; // 답이 보내자마자 올 수 있어, 보내기 전에 정해 둔다
+      send({ type: "control_request", request_id: initId, request: { subtype: "initialize", ...(!bare ? { hooks: { PreToolUse: [{ matcher: GUARDED_TOOLS, hookCallbackIds: ["mallo-guard"] }] } } : {}) } });
+      if (!mustWait) sendFirst();
+      else if (waitInit) initTimer = setTimeout(() => { if (waitInit) { waitInit = false; noHooks(); } }, 20_000);
     });
+  };
+
+  /**
+   * 부탁 하나를 끝까지 한다. 묻지 않고 바로 하기(free)인데 이 Claude Code가 훅을 받아들이지 않는 옛 판이면(초기화 답에 hooks_applied가 없다)
+   * 위험한 일을 걸러 낼 수 없으니, 바로 하지 않고 하나씩 묻는 방식으로 낮춰 다시 한다
+   */
+  const run = async (options) => {
+    try {
+      return await runOnce(options);
+    } catch (error) {
+      if (error?.code !== "NOHOOKS") throw error;
+      options.onStep?.("이 Claude Code는 위험한 일을 미리 걸러 내지 못해서, 하나씩 물어 가며 할게요");
+      return runOnce({ ...options, free: false });
+    }
   };
 
   /** 일하는 동안 사용자가 더 적은 말을 하던 일에 넣는다 (Claude Code가 다음 단계 전에 읽는다) */

@@ -210,7 +210,7 @@ body {
 .pill textarea {
   flex: 1;
   min-width: 0;
-  max-height: calc(var(--box) * 0.4);
+  max-height: calc(var(--box) * 0.3);
   padding: 7px 4px 8px 2px;
   background: none;
   border: 0;

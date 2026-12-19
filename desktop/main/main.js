@@ -1295,6 +1295,11 @@ function start() {
   on("ready", () => state);
   // 막 다른 부탁(휴대폰)이 시작됐으면 거짓을 돌려줘 적은 글을 화면이 되돌려 놓는다
   on("run", (text) => {
+    // 일하는 중에 적은 말은 대화 창과 같이 이 주제에 바로 넣는다
+    if (state.busy && state.run && !state.guest) {
+      talkSend({ text, topic: state.run.topic });
+      return true;
+    }
     const free = !state.busy;
     void run(text);
     return free;

@@ -20,6 +20,7 @@ app.commandLine.appendSwitch("disable-features", "OptimizationHints,MediaRouter,
 const { createAgent } = require("./agent");
 const { createApps } = require("./apps");
 const { writeAtomic } = require("./atomic");
+const { installCrashGuard } = require("./crash");
 const { wordAsk } = require("./asks");
 const { startBridge } = require("./bridge");
 const { createChatGPT, USAGE_URL } = require("./ai/chatgpt");
@@ -617,6 +618,16 @@ function start() {
   };
 
   let stopper = null;
+  // 받는 곳이 없는 오류는 오류 창 대신 한 일 기록에 남기고, 일하던 중이면 그 일을 멈춰 쉬운 말로 알린다. 앱은 계속 켜 둔다
+  let faulted = false;
+  installCrashGuard({
+    log,
+    onFault: () => {
+      if (!state.busy || !stopper || stopper.signal.aborted) return;
+      faulted = true;
+      stopper.abort();
+    },
+  });
   const stop = () => {
     stopper?.abort();
     // 도구와 도구 사이에 멈추면 다음 도구부터 거절한다
@@ -655,7 +666,7 @@ function start() {
     enter(topic);
     const images = Array.isArray(from.images) ? from.images.slice(0, 6) : [];
     // 기억하기를 켰으면 그림도 대화와 함께 잠가 둔다
-    const imageNames = settings.get("remember") ? images.map((image) => past.saveImage(image)).filter(Boolean) : [];
+    const imageNames = settings.get("remember") ? images.map((image) => { try { return past.saveImage(image); } catch { return null; } }).filter(Boolean) : []; // 디스크가 가득 차 그림을 못 잠가도 부탁은 한다
     state.run = { topic, text, notes: [], pending: [], steps: [], images: imageNames, count: images.length, at: Date.now() };
     // 어디서 시킨 부탁인지. 대화 창에서 시킨 것은 위젯을 펴거나 접지 않는다
     state.via = from.via || (from.phone ? "phone" : "widget");
@@ -706,7 +717,8 @@ function start() {
       remember(said(text), result.text, turnOf("done"));
       log.add({ type: "done", steps: result.steps });
     } catch (error) {
-      if (stopper.signal.aborted || error.code === "STOPPED") say("note", "멈췄어요.");
+      if (faulted) say("error", "문제가 생겨 멈췄어요. 다시 한 번 부탁해 주세요.");
+      else if (stopper.signal.aborted || error.code === "STOPPED") say("note", "멈췄어요.");
       else {
         say("error", error.message, error.manageUrl ? { link: "usage", linkText: "사용량 관리" } : {});
         if (error.code === "SIGNED_OUT") {
@@ -718,6 +730,7 @@ function start() {
       remember(said(text), stopped ? "(사용자가 중간에 멈췄다)" : `(문제가 생겨 끝내지 못했다: ${String(error.message || "").replace(/^(?:Claude Code|Codex)가 끝내지 못했어요\.\s*/, "").slice(0, 160)})`, turnOf(stopped ? "stopped" : "failed"));
       log.add(stopper.signal.aborted ? { type: "stopped" } : { type: "failed", code: error.code || "ERROR" });
     } finally {
+      faulted = false;
       reply = null;
       stopper = null;
       state.run = null;

@@ -31,7 +31,9 @@ const grow = () => {
   input.style.height = "";
   // 최소화한 동그라미 안에서는 칸 폭이 거의 0이라 글이 한 자씩 꺾여 높이가 터무니없이 커진다. 재지 않는다
   if (document.body.classList.contains("small") || input.clientWidth < 120) return;
-  if (input.clientHeight && input.scrollHeight > input.clientHeight) input.style.height = `${Math.min(input.scrollHeight, Math.round(document.body.clientHeight * 0.4))}px`;
+  // 시트를 덮지 않게 시트 높이의 30%까지만 키운다(그 위로는 칸 안에서 스크롤). 시트가 닫혀 있으면 다섯 줄쯤
+  const room = $("#sheet").hidden ? 132 : Math.max(96, Math.round($("#sheet").clientHeight * 0.3));
+  if (input.clientHeight && input.scrollHeight > input.clientHeight) input.style.height = `${Math.min(input.scrollHeight, room)}px`;
 };
 
 const setText = (name, value) => $$(`[data-text="${name}"]`).forEach((node) => { node.textContent = value || ""; });
@@ -170,7 +172,7 @@ const drawAsk = () => {
   $("#ask-yes").textContent = yes;
   $("#ask-always").textContent = ask.always === "이 일은 계속 허락" ? "이 종류의 일은 앞으로 묻지 않기" : ask.always || "";
   toggle($("#ask-always"), !!ask.always);
-  $(".ask-buttons").classList.toggle("three", !!ask.always);
+  $("#ask .ask-buttons").classList.toggle("three", !!ask.always);
   $("#ask-yes").className = `button ${careful ? "danger" : "primary"}`;
   $("#ask-rows").replaceChildren(
     ...ask.rows.flatMap(({ name, value }) => {
@@ -539,7 +541,9 @@ const draw = () => {
   const told = needFreeTold() && !showSettings && !asking;
   toggle($("#free-told"), told);
   if (told) $("#free-told-text").textContent = `${AGENT_NAMES[state.settings.ai]}는 명령 실행과 파일 고치기를 묻지 않고 바로 해요. 보내기·지우기처럼 화면에서 하는 위험한 일은 그래도 물어요.`;
-  const stepping = (!!state.step || atWork) && !state.listening;
+  // 일하는 중에도 입력 칸을 둔다: 적은 말은 같은 주제에 바로 들어간다(대화 창과 같다). 허락을 기다리거나 Claude 앱이 하는 일은 입력 대신 단계 글만 보인다
+  const typing = state.busy && !!state.run && !state.guest && !state.ask && !state.listening;
+  const stepping = (!!state.step || atWork) && !state.listening && !typing;
   toggle($("#step"), stepping);
   if (!stepping && input.hidden) backToInput = document.hasFocus() && [document.body, $("#ask")].includes(document.activeElement);
   toggle(input, !stepping);
@@ -560,7 +564,7 @@ const draw = () => {
   $("#mic").disabled = state.hearing || !connected;
   $("#mic").classList.toggle("on", state.listening);
   $("#mic").setAttribute("aria-label", state.listening ? "그만 듣기" : "말하기");
-  $("#input").placeholder = state.listening ? "듣고 있어요. 다 말하면" : connected ? "무엇을 해 드릴까요?" : state.settings.ai === "claude" && (state.apps.desktop || state.apps.code) ? "Desktop·Claude Code에서 부탁해요" : "먼저 AI를 연결해 주세요";
+  $("#input").placeholder = typing ? `${stepText} · 더 말하려면 적고 Enter` : state.listening ? "듣고 있어요. 다 말하면" : connected ? "무엇을 해 드릴까요?" : state.settings.ai === "claude" && (state.apps.desktop || state.apps.code) ? "Desktop·Claude Code에서 부탁해요" : "먼저 AI를 연결해 주세요";
   drawLive();
   grow();
   setText("hotkey", HOTKEY_NAME(state.settings.hotkey));
@@ -600,7 +604,7 @@ let sendAfter = false;
 const submit = () => $("#composer").requestSubmit();
 const send = () => {
   const text = input.value.trim();
-  if (!text || state.busy) return;
+  if (!text || (state.busy && (!state.run || state.guest || state.ask))) return;
   input.value = "";
   grow();
   // 설정을 연 채로 부탁해도 대화와 답이 보이게 설정을 닫는다

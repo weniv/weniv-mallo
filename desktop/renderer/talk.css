@@ -1282,3 +1282,31 @@ svg.ic {
   stroke: none !important;
   flex: none;
 }
+
+/* force-graph가 스스로 끼워 넣던 스타일. 화면은 인라인 스타일을 막으므로(CSP) 여기에 둔다 */
+.force-graph-container canvas {
+  display: block;
+  user-select: none;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.force-graph-container .clickable {
+  cursor: pointer;
+}
+.force-graph-container .grabbable {
+  cursor: grab;
+}
+.force-graph-container .grabbable:active {
+  cursor: grabbing;
+}
+.float-tooltip-kap {
+  position: absolute;
+  width: max-content;
+  max-width: max(50%, 150px);
+  padding: 3px 5px;
+  border-radius: 3px;
+  font: 12px sans-serif;
+  color: #eee;
+  background: rgb(0 0 0 / 60%);
+  pointer-events: none;
+}

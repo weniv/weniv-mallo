@@ -23,7 +23,8 @@ const unwrap = (command) => {
   return plain(parts.join("\n"))
     .replace(/`(?=[^\s`])/g, "") // PowerShell 이스케이프: c`url
     .replace(/\^(?=[^\s^])/g, "") // cmd 이스케이프: c^url
-    .replace(/(?<=[\w.-])(?:""|'')(?=[\w.-])/g, ""); // cu""rl
+    .replace(/(?<=[\w.-])(?:""|'')(?=[\w.-])/g, "") // cu""rl
+    .replace(/["']\s*\+\s*["']/g, ""); // ".e"+"nv"
 };
 
 // ── 열쇠 파일 ──
@@ -54,10 +55,28 @@ const pieces = (text) => {
 const redirected = (text) => new Set([...text.matchAll(/>>?\s*["']?([^\s"'|;&<>]+)/g)].map((m) => m[1]));
 const GIT_QUIET = /^\s*git\s+(add|rm|restore|check-ignore|status|reset|ls-files|commit|mv|stash|diff\s+--(stat|name-only))\b/i;
 
+/** 열쇠 파일·폴더 이름 조각. 경로로 보이지 않는 곳에 들어 있어도 알아본다 (process.env, dotenv 같은 보통 말은 걸리지 않는다) */
+const NAME_FRAGMENT = /(?<![\w$])\.(?:env(?!\.(?:example|sample|template|dist|defaults?)\b)|ssh|aws|gnupg|kube|netrc|npmrc|pgpass|pypirc|git-credentials)(?![\w-])|(?<!\w)id_(?:rsa|dsa|ecdsa|ed25519)(?![\w.])|login data\b|wallet\.dat|\.(?:kdbx?|pem|pfx|p12|ppk|ovpn)\b/i;
+/** 와일드카드가 열쇠 이름이나 폴더에 닿을 수 있는지 (.ss*, id_*, *.pem). 글자가 두 개 미만인 *·.* 같은 것은 보지 않는다 */
+const SECRET_NAMES = [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".env", ".netrc", ".npmrc", ".pgpass", ".pypirc", ".git-credentials", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "Login Data", "wallet.dat", "a.pem", "a.key", "a.pfx", "a.p12", "a.ppk", "a.kdbx", "a.ovpn"];
+const globReaches = (piece) => {
+  if (!/[*?[]/.test(piece) || piece.length > 200) return "";
+  for (const part of piece.split(/[\\/]/)) {
+    if (!/[*?[]/.test(part) || part.replace(/[*?[\]]/g, "").length < 2) continue;
+    let pattern;
+    try {
+      pattern = new RegExp(`^${part.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`, "i");
+    } catch { continue; }
+    if (SECRET_NAMES.some((name) => pattern.test(name))) return piece;
+  }
+  return "";
+};
+
 const secretIn = (text) => {
   if (GIT_QUIET.test(text) && !/[|;&]\s*(cat|type|curl)/i.test(text)) return "";
   const writes = redirected(text);
-  const piece = pieces(text).find((one) => !writes.has(one) && secretPath(one));
+  const all = pieces(text);
+  const piece = all.find((one) => !writes.has(one) && secretPath(one)) || all.find((one) => !writes.has(one) && globReaches(one)) || NAME_FRAGMENT.exec(text.replace(/>>?\s*["']?[^\s"'|;&<>]+/g, " "))?.[0];
   if (!piece) return "";
   // 띄어쓰기가 든 자리는 낱말로 쪼개져 있으니, 따옴표로 묶인 온전한 자리가 있으면 그것을 보인다
   const whole = [...text.matchAll(/(["'])((?:(?!\1)[^\r\n]){2,300})\1/g)].map((m) => m[2]).find((q) => q.includes(piece));

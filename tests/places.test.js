@@ -60,3 +60,12 @@ test("한 폴더에 파일이 많아도 다른 폴더를 보고, 남의 '문서'
   assert.equal(many.find("C:\\Users\\u\\Documents\\a.pdf").file, mine);
   assert.equal(many.find("C:\\Users\\u\\Projects\\문서\\a.pdf").file, undefined);
 });
+
+test("말을 덧붙여 짐작한 이름이어도 낱말이 겹치는 파일을 알려 준다", onWindows, () => {
+  put(desk, "발주서 1차.xlsx");
+  put(desk, "발주서 최종.xlsx");
+  const guess = find("바탕 화면\\발주서 바다물산");
+  assert.ok(!guess.file);
+  assert.ok(guess.text.includes("발주서 1차.xlsx") && guess.text.includes("발주서 최종.xlsx"));
+  assert.ok(!find("바탕 화면\\전혀 없는 서류").text.includes("발주서"));
+});

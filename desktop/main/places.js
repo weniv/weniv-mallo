@@ -70,10 +70,14 @@ const createPlaces = (places = {}, may = () => true) => {
     const same = files.filter((file) => path.basename(file).normalize("NFC").toLowerCase() === name.normalize("NFC").toLowerCase());
     if (same.length === 1 && parts.length === 1) return { file: same[0] };
     const stem = plain(name.replace(/\.[a-z0-9]{1,5}$/i, ""));
-    const near = same.length ? same : stem.length < 2 ? [] : files.filter((file) => {
+    let near = same.length ? same : stem.length < 2 ? [] : files.filter((file) => {
       const other = plain(path.basename(file).replace(/\.[a-z0-9]{1,5}$/i, ""));
       return other.includes(stem) || (other.length > 2 && stem.includes(other));
     });
+    // "견적서 바다물산"처럼 말을 덧붙여 짐작했으면 낱말 하나라도 겹치는 파일을 알려 준다 (고르는 것은 AI가 사용자에게 묻는다)
+    const words = name.replace(/\.[a-z0-9]{1,5}$/i, "").split(/[\s_\-()[\]]+/).map(plain).filter((word) => word.length >= 2);
+    const byWords = near.length || words.length < 2 ? [] : files.filter((file) => words.some((word) => plain(path.basename(file)).includes(word)));
+    if (byWords.length) near = byWords;
     // 이름을 일부만 부른 것이고("임대 계약서") 맞는 파일이 하나뿐이면 그것이다. 보내기 전에 파일 이름을 보여 주고 묻는다
     const partly = stem.length >= 3 && !/\.[a-z0-9]{1,5}$/i.test(name) && near.length === 1 && plain(path.basename(near[0])).includes(stem);
     const inside = at >= 0 && guessed ? folderOf(parts[at]) : "";

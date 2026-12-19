@@ -22,6 +22,16 @@ class AuthError extends Error {
   }
 }
 
+/** 인터넷이 끊기면 fetch는 영어 TypeError("fetch failed")를 던진다. 쉬운 말로 바꾼다 */
+const online = async (call) => {
+  try {
+    return await call();
+  } catch (error) {
+    if (error?.name === "TypeError" || error?.cause) throw new AuthError("ChatGPT에 연결하지 못했어요. 인터넷을 확인하고 다시 해 주세요.", "NETWORK");
+    throw error;
+  }
+};
+
 const random = (bytes = 32) => crypto.randomBytes(bytes).toString("base64url");
 const decode = (part) => JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
 
@@ -67,7 +77,7 @@ const createChatGPTAuth = ({ fetch, secrets, openBrowser, now = Date.now }) => {
   };
 
   const json = async (url) => {
-    const response = await fetch(url, { headers: { Accept: "application/json" } });
+    const response = await online(() => fetch(url, { headers: { Accept: "application/json" } }));
     if (!response.ok) throw new AuthError(`OpenAI가 답하지 않아요 (${response.status}).`, "NETWORK");
     return response.json();
   };
@@ -78,7 +88,7 @@ const createChatGPTAuth = ({ fetch, secrets, openBrowser, now = Date.now }) => {
   };
 
   const postForm = async (url, values) => {
-    const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: new URLSearchParams(values).toString() });
+    const response = await online(() => fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: new URLSearchParams(values).toString() }));
     const text = await response.text();
     let body = {};
     try {

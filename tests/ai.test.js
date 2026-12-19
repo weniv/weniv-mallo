@@ -264,3 +264,12 @@ test("설정: 메모장·PowerShell로 고쳐 BOM이 붙은 settings.json도 읽
   assert.equal(settings.get("ai"), "claude");
   assert.equal(settings.get("hotkey"), "F9");
 });
+
+test("ChatGPT: 모델 목록·열쇠 새로 받기도 인터넷이 끊기면 영어 오류 대신 쉬운 말로 알리고, 로그인을 지우지 않는다", async () => {
+  const client = createChatGPT({ auth: { accessToken: async () => "t" }, fetch: async () => { throw new TypeError("fetch failed"); } });
+  await assert.rejects(() => client.listModels(), (error) => error.code === "NETWORK" && /인터넷/.test(error.message));
+  const secrets = memory({ chatgpt: { accessToken: "a", refreshToken: "r", clientId: "c1", expiresAt: 0 } });
+  const auth = createChatGPTAuth({ fetch: async () => { throw new TypeError("fetch failed"); }, secrets, openBrowser: () => {} });
+  await assert.rejects(() => auth.accessToken(), (error) => error.code === "NETWORK" && /인터넷/.test(error.message));
+  assert.equal(secrets.get("chatgpt").refreshToken, "r");
+});

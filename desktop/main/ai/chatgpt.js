@@ -63,9 +63,13 @@ const sleep = (ms, signal) =>
 const createChatGPT = ({ fetch, auth }) => {
   const request = async (path, init = {}) => {
     const send = async (force) => fetch(`${BASE}${path}`, { ...init, headers: { ...init.headers, Authorization: `Bearer ${await auth.accessToken({ force })}` } });
-    const response = await send(false);
-    // 열쇠가 막 만료된 때만 한 번 새로 받아 다시 보낸다
-    return response.status === 401 ? send(true) : response;
+    try {
+      const response = await send(false);
+      // 열쇠가 막 만료된 때만 한 번 새로 받아 다시 보낸다
+      return response.status === 401 ? await send(true) : response;
+    } catch (error) {
+      throw netError(error, init.signal, false);
+    }
   };
   const fail = async (response) => {
     const text = await response.text().catch(() => "");

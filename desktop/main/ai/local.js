@@ -72,7 +72,9 @@ const hideThinking = (onText = () => {}) => {
   let shown = 0;
   let checked = 0;
   const clean = (done) => {
+    // 생각만 하는 모델(Qwen3 thinking)은 <think>를 프롬프트에 미리 열어 두어, 답에는 닫는 </think>만 온다
     let text = all.replace(/<think>[\s\S]*?(<\/think>\s*|$)/g, "");
+    if (!/<think>/.test(all) && /<\/think>/.test(all)) text = all.slice(all.indexOf("</think>") + 8);
     if (!done) text = text.replace(/<[a-z]{0,5}$/, "");
     return text.trimStart();
   };
@@ -129,7 +131,7 @@ const createLocal = ({ fetch, places = PLACES }) => {
       const can = info.capabilities || [];
       if (info.remote_host || (can.length && !can.includes("completion"))) continue;
       const max = Object.entries(info.model_info || {}).find(([key]) => key.endsWith(".context_length"))?.[1] || CONTEXT;
-      list.push({ id: `${home}|${name}`, name, home, kind: "ollama", program: "Ollama", tools: !can.length || can.includes("tools"), vision: can.includes("vision"), thinking: can.includes("thinking"), context: Math.min(max, CONTEXT) });
+      list.push({ id: `${home}|${name}`, name, home, kind: "ollama", program: "Ollama", tools: !can.length || can.includes("tools"), vision: can.includes("vision"), thinking: can.includes("thinking"), thinkOnly: /assistant\s*\n<think>\s*\n?\s*\{\{-?\s*end/.test(String(info.template || "")), context: Math.min(max, CONTEXT) });
     }
     return list;
   };
@@ -175,6 +177,7 @@ const createLocal = ({ fetch, places = PLACES }) => {
     const guess = () => Math.round((JSON.stringify(messages).length + JSON.stringify(wireTools).length) * 0.5);
     let context = CONTEXT;
     let chosen = null;
+    const stats = { lifted: 0, retried: 0, again: 0 }; // 시험이 보는 숫자: 글로 적은 도구 호출을 되살린 수, 깨진 값을 한 번 더 시킨 수, 되풀이로 다시 시킨 수
 
     const pick = async (signal) => {
       const id = typeof model === "function" ? await model() : model;
@@ -190,7 +193,7 @@ const createLocal = ({ fetch, places = PLACES }) => {
     };
 
     const viaOllama = async ({ signal, plain, out, again }) => {
-      const response = await ask(`${chosen.home}/api/chat`, { signal, body: { model: chosen.name, messages, ...(plain ? {} : { tools: wireTools }), ...(chosen.thinking ? { think: false } : {}), options: { num_ctx: context, num_predict: ANSWER, temperature: again ? 0.6 : 0.2, ...(again ? { repeat_penalty: 1.2 } : {}) }, keep_alive: "10m", stream: true } });
+      const response = await ask(`${chosen.home}/api/chat`, { signal, body: { model: chosen.name, messages, ...(plain ? {} : { tools: wireTools }), ...(chosen.thinking ? { think: !!chosen.thinkOnly } : {}), options: { num_ctx: context, num_predict: ANSWER, temperature: again ? 0.6 : 0.2, ...(again ? { repeat_penalty: 1.2 } : {}) }, keep_alive: "10m", stream: true } });
       const calls = [];
       let end = null;
       for await (const event of readLines(response.body)) {
@@ -237,6 +240,7 @@ const createLocal = ({ fetch, places = PLACES }) => {
           else messages.push({ role: "user", content: [{ type: "text", text }, { type: "image_url", image_url: { url: `data:${image.mime};base64,${image.data}` } }] });
         }
       },
+      stats,
       small: true, // 작은 AI를 거드는 규칙(coach.js)을 켠다
       /** 읽을 수 있는 길이를 거의 다 썼는지 (agent가 메모로 줄인다) */
       crowded: () => Math.max(tokens, guess()) > context - ROOM - ANSWER,
@@ -258,17 +262,19 @@ const createLocal = ({ fetch, places = PLACES }) => {
             // 모델이 도구의 값을 쓰다 만 것이면 프로그램이 오류를 낸다. 한 번 더 시키면 대개 된다
             if (signal?.aborted || error.code !== "LOCAL" || !/tool.?call|JSON/i.test(`${error.message} ${error.detail || ""}`) || out.text()) throw error;
             out = hideThinking(onText);
+            stats.retried += 1;
             return run();
           });
           // 같은 말을 되풀이하다 길이를 다 썼으면 쓰던 글을 지우고 조금 다르게 한 번 더 시킨다
           if (result.reason === "length") {
             if (out.text()) onRedo?.();
             out = hideThinking(onText);
+            stats.again += 1;
             result = await run(true);
           }
         } catch (error) {
           if (signal?.aborted) throw Object.assign(new Error("사용자가 멈췄어요."), { code: "STOPPED" });
-          throw error instanceof AIError ? error : new AIError("이 컴퓨터의 AI가 답하다 멈췄어요. 다시 해 주세요.", "LOCAL");
+          throw error instanceof AIError ? error : new AIError("이 컴퓨터의 AI가 답하다 멈췄어요. Ollama나 LM Studio가 꺼졌는지 확인하고 다시 해 주세요.", "LOCAL");
         }
         if (result.reason === "length") throw new AIError("답이 너무 길어 끊겼어요. 부탁을 나눠 주세요.", "INCOMPLETE");
         turn += 1;
@@ -277,6 +283,7 @@ const createLocal = ({ fetch, places = PLACES }) => {
         // 도구 부르는 모양을 글로 적었으면 도구 호출로 되살리고, 화면에 비친 그 글은 지운다
         const lifted = !plain && !found.length ? lift(text, tools) : null;
         if (lifted) {
+          stats.lifted += 1;
           onRedo?.();
           found = [lifted];
           text = "";

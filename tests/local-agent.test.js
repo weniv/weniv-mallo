@@ -138,3 +138,30 @@ test("로컬 AI: 글을 받는 도중 AI 프로그램이 꺼지면 멈추지 않
     server.close();
   }
 });
+
+test("로컬 AI: 생각만 하는 모델(템플릿이 <think>를 미리 열어 둔 것)은 생각을 따로 받고, 닫는 </think>만 오는 글은 걸러 낸다", async () => {
+  const { hideThinking } = require("../desktop/main/ai/local");
+  const sent = [];
+  const fetch = async (url, init) => {
+    const target = String(url);
+    if (target.endsWith("/api/tags")) return json({ models: [{ name: "think-only" }, { name: "hybrid" }] });
+    if (target.endsWith("/api/show")) {
+      const name = JSON.parse(init.body).model;
+      return json({ capabilities: ["completion", "tools", "thinking"], template: name === "think-only" ? '<|im_start|>assistant\n<think>\n{{ end }}\n{{- end }}' : '<|im_start|>assistant\n{{ if and $.IsThinkSet (not $.Think) -}}\n<think>\n\n</think>\n\n{{ end -}}' });
+    }
+    sent.push(JSON.parse(init.body));
+    return say("답");
+  };
+  const local = createLocal({ fetch, places: ["http://127.0.0.1:11434"] });
+  const models = await local.listModels();
+  for (const model of models) {
+    const conversation = local.createConversation({ system: "s", tools: TOOLS, model: model.id });
+    conversation.addUser("안녕");
+    await conversation.next();
+  }
+  assert.deepEqual(sent.map((body) => body.think), [true, false]);
+  const hide = hideThinking();
+  hide.add("Okay, let's see.\n");
+  hide.add("</think>\n\n391입니다.");
+  assert.equal(hide.text(), "391입니다.");
+});

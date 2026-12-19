@@ -725,6 +725,8 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       const result = await hand.call(tool, args, 40000);
       const code = result.structuredContent?.code || result.structuredContent?.refusal?.code;
       if (!result.isError) return { ok: true, where: "뒤에서" };
+      // 손의 안내(bring_to_front)는 AI에게 없는 도구다. 할 수 있는 일을 알려 준다
+      if (code === "window_minimized") return { ok: false, text: "창이 최소화돼 있어서 뒤에서 누를 수 없어요. 읽기·글 넣기·넘기기는 최소화된 채로 되지만 누르기는 안 돼요. 꼭 눌러야 하면 front: true로 한 번 더 부르세요 (창이 잠깐 앞으로 나와요)." };
       if (code !== "background_unavailable") return { ok: false, text: clip(textOf(result), 500) };
     }
     if (!free && !(await waitUntilFree(signal))) return { ok: false, text: BUSY };
@@ -807,9 +809,10 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     if (!(await waitUntilFree(signal))) return { ok: false, text: BUSY };
     alive();
     const putBack = await keepClipboard();
-    const copied = await hand.call("copy_file", { path: file });
-    if (copied.isError) return { ok: false, text: clip(textOf(copied), 200) };
     try {
+      // 복사에 실패해도 손이 클립보드를 이미 비웠을 수 있다. 그 경우에도 사용자가 복사해 둔 것을 돌려놓는다
+      const copied = await hand.call("copy_file", { path: file });
+      if (copied.isError) return { ok: false, text: clip(textOf(copied), 200) };
       const done = await deliver("hotkey", { ...base(win), keys: ["ctrl", "v"] }, { front: true, free: true });
       await nap(settleMs * 3);
       return done;
@@ -1322,11 +1325,14 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       if (!gate.ok) return gate;
       onStep("화면을 넘기고 있어요");
       void show("stay", "화면 넘기기");
-      const spot = Number.isFinite(args.x) && Number.isFinite(args.y) && snaps.get(win.id).scale && inside(win, [args.x, args.y]) ? { x: args.x, y: args.y } : {};
+      // 목록·영역을 번호로 정하면 그 자리를 뒤에서 넘긴다. 창 전체에 넘기면 안쪽 목록이 못 받는 프로그램이 많고, 브라우저는 앞으로 나와야 한다
+      const aimed = Number.isInteger(args.element) ? pick(win, args.element) : null;
+      if (Number.isInteger(args.element) && !aimed) return { text: "그 번호가 없어요. look으로 다시 보세요." };
+      const spot = aimed ? { element_token: aimed.token } : Number.isFinite(args.x) && Number.isFinite(args.y) && snaps.get(win.id).scale && inside(win, [args.x, args.y]) ? { x: args.x, y: args.y } : {};
       const amount = Math.min(Math.max(Math.round(args.amount || 5), 1), 30);
       const wheel = { ...base(win), ...spot, direction: args.direction, amount, by: "line" };
       const done = await deliver("scroll", wheel, { front: wheelInFront.has(exeBase(win.app)) });
-      if (done.ok && done.where === "뒤에서" && (await ignoresWheel(win))) {
+      if (done.ok && done.where === "뒤에서" && !aimed && (await ignoresWheel(win))) {
         wheelInFront.add(exeBase(win.app));
         await deliver("scroll", wheel, { front: true });
       }

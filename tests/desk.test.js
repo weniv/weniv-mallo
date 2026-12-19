@@ -465,6 +465,33 @@ test("뒤에서 넘겨도 그대로인 Qt 프로그램(카카오톡)은 앞에�
   assert.deepEqual(hand.calls.filter(([tool]) => tool === "scroll").map(([, args]) => args.delivery_mode || "background"), ["background", "foreground", "foreground"]);
 });
 
+test("넘길 목록을 번호로 정하면 그 칸만 뒤에서 넘기고, 창 전체에 넘기던 길은 쓰지 않는다", async () => {
+  const room = { id: 1, app: "tool.exe", title: "목록 창", elements: [{ role: "List", label: "긴목록" }, { role: "ListItem", label: "줄 0" }] };
+  const { hand, desk } = setup([room], { answer: true });
+  await desk.call("look", { window: 1 });
+  const result = await desk.call("scroll", { window: 1, element: 0, direction: "down", amount: 3 });
+  const scrolls = hand.calls.filter(([tool]) => tool === "scroll");
+  assert.equal(scrolls.length, 1, "창 전체에 넘겨 보는 확인용 부름이 없어야 한다");
+  assert.match(scrolls[0][1].element_token, /^s\d+:0$/);
+  assert.equal(scrolls[0][1].delivery_mode, undefined);
+  assert.match(result.text, /아래로 넘겼어요/);
+  assert.match((await desk.call("scroll", { window: 1, element: 99, direction: "down" })).text, /그 번호가 없어요/);
+  assert.equal(validate("scroll", { window: 1, element: 0, direction: "down" }), null);
+});
+
+test("최소화된 창을 뒤에서 누르지 못하면, AI에게 없는 도구(bring_to_front) 대신 할 수 있는 일을 알려 준다", async () => {
+  const room = chat();
+  const { hand, desk } = setup([room], { answer: true });
+  const call = hand.call.bind(hand);
+  hand.call = async (tool, args) => (tool === "click" ? { isError: true, structuredContent: { code: "window_minimized" }, content: [{ type: "text", text: "refused (window_minimized): ... Call bring_to_front with this window_id" }] } : call(tool, args));
+  await desk.call("look", { window: 1 });
+  const { text } = await desk.call("click", { window: 1, element: 2, label: "닫기" });
+  assert.match(text, /최소화돼 있어서/);
+  assert.match(text, /front: true/);
+  assert.doesNotMatch(text, /bring_to_front/);
+  assert.equal(hand.calls.filter(([tool, args]) => tool === "click" && args.delivery_mode === "foreground").length, 0, "알려 주기만 하고 앞으로 가져오지 않는다");
+});
+
 test("보내 달라고 하지 않은 부탁이면 보내기를 한 번 돌려보내고, 또 하면 그 사실을 알리며 묻는다", async () => {
   const room = chat({ elements: [{ role: "Edit", label: "메시지 입력", value: "초안" }, { role: "Button", label: "전송" }] });
   const { desk, asked } = setup([room], { answer: true });

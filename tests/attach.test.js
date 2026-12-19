@@ -15,7 +15,7 @@ test.after(() => fs.rmSync(folder, { recursive: true, force: true }));
 const report = path.join(folder, "결과보고서.hwpx");
 fs.writeFileSync(report, "문서");
 
-const setup = ({ answer = true, during = () => {}, room = {}, waitUntilFree, buttons = [], popup = null, pickError = "", openPicker = false } = {}) => {
+const setup = ({ answer = true, during = () => {}, room = {}, waitUntilFree, buttons = [], popup = null, pickError = "", openPicker = false, copyError = "" } = {}) => {
   const win = { id: 1, app: "KakaoTalk.exe", title: "김하나", value: "", ...room };
   const calls = [];
   const asked = [];
@@ -35,7 +35,10 @@ const setup = ({ answer = true, during = () => {}, room = {}, waitUntilFree, but
       }
       if (tool === "picker_open") return { open: openPicker };
       calls.push([tool, args]);
-      if (tool === "copy_file") clipboard = "";
+      if (tool === "copy_file") {
+        clipboard = "";
+        if (copyError) return { isError: true, content: [{ type: "text", text: copyError }] };
+      }
       if (tool === "hotkey") sent = path.basename(calls.at(-2)[1].path);
       if (tool === "pick_file") {
         if (pickError) return { isError: true, content: [{ type: "text", text: pickError }] };
@@ -61,6 +64,14 @@ test("받는 곳과 파일을 보여 주고 묻고, 허용하면 붙인 뒤 클�
   assert.deepEqual(calls[1][1].keys, ["ctrl", "v"]);
   assert.equal(clipboard(), "복사해 둔 글");
   assert.match(result.text, /화면에서 확인했어요/);
+});
+
+test("파일을 복사하다 실패해도 사용자가 복사해 둔 것을 돌려놓는다", onWindows, async () => {
+  // 손이 클립보드를 비운 채 실패하는 경우 (다른 프로그램이 클립보드를 잡고 있을 때)
+  const { send, calls, clipboard } = setup({ copyError: "클립보드를 쓰지 못했어요." });
+  assert.match((await send(report)).text, /붙이지 못했어요/);
+  assert.deepEqual(calls.map(([tool]) => tool), ["copy_file"]);
+  assert.equal(clipboard(), "복사해 둔 글");
 });
 
 test("거절하면 클립보드도 손도 움직이지 않는다", onWindows, async () => {

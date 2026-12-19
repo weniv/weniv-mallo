@@ -1755,6 +1755,8 @@ function start() {
   app.on("window-all-closed", () => {});
 
   fs.rmSync(path.join(USER_DATA, "voice"), { recursive: true, force: true });
+  // 앱이 갑자기 꺼져 Codex에 넘기던 그림 파일(잠그지 않은 사본)이 남았을 수 있다
+  fs.rmSync(path.join(USER_DATA, "tmp"), { recursive: true, force: true });
   app.setAppUserModelId("kr.weniv.mallo");
   Menu.setApplicationMenu(null);
   state.autoStart = app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin;

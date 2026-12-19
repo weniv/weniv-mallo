@@ -35,6 +35,12 @@ const siteName = (value) => {
 /** 저장한 사이트의 로그인 화면이 맞는지. 이름이 비슷한 다른 사이트나 사이트 아래의 아무 주소나 받지 않는다 */
 const matches = (site, host) => host === site || PREFIXES.some((prefix) => host === `${prefix}.${site}`) || (LOGIN_HOSTS[site] || []).includes(host);
 
+/** 화면에 되비칠 수 있는 비밀번호의 모양들: 그대로, 주소에 실린 모양(%40), HTML·JSON으로 적은 모양. 긴 것부터 지운다 */
+const shapes = (password) => {
+  const html = password.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  return [...new Set([password, encodeURIComponent(password), encodeURI(password), encodeURIComponent(password).replace(/%20/g, "+"), html, JSON.stringify(password).slice(1, -1)])].filter((shape) => shape.length >= 4).sort((a, b) => b.length - a.length);
+};
+
 const createLogins = ({ file, safeStorage }) => {
   const canLock = () => safeStorage.isEncryptionAvailable();
   let items = [];
@@ -77,7 +83,7 @@ const createLogins = ({ file, safeStorage }) => {
     /** 이 주소의 로그인 화면에 쓸 것. 딱 맞는 것을 먼저 고른다 */
     find: (host) => items.find((item) => item.site === host) || items.find((item) => matches(item.site, host)) || null,
     /** AI에게 갈 글에 저장한 비밀번호가 섞여 있으면 지운다 */
-    hide: (text) => items.reduce((all, { password }) => (password.length >= 4 ? all.split(password).join("(비밀번호)") : all), String(text ?? "")),
+    hide: (text) => items.reduce((all, { password }) => (password.length >= 4 ? shapes(password).reduce((rest, shape) => rest.split(shape).join("(비밀번호)"), all) : all), String(text ?? "")),
   };
 };
 

@@ -10,7 +10,7 @@ const { spawn: spawnProcess } = require("node:child_process");
 const { dress } = require("./dress");
 const { onLines } = require("./lines");
 const { judgeFolder, realOf } = require("./folders");
-const { checkUrl } = require("./safety");
+const { checkUrl, checkWritePath } = require("./safety");
 const INSTALLERS = require("./installers.json");
 
 /** 새 문서의 서식은 mallo가 입힌다(dress.js). AI는 그것을 알고 내용만 쓴다 */
@@ -103,6 +103,8 @@ const judgeApp = (name, tool, args = {}, { exists = fs.existsSync, made = () => 
   for (const [key, value] of texts) if (PATH_NAME.test(key) && (/^\s*([\\/]{2}|[a-z][a-z0-9+.-]+:)/i.test(value) && !/^tab:\d+$/i.test(value.trim()))) return { verdict: "deny", reason: `이 컴퓨터 안의 파일만 쓸 수 있어요: ${clip(value, 80)}` };
   // mallo 자신의 기억·스킬·설정은 다른 앱으로도 고치지 않는다
   for (const [key, value] of texts) if (PATH_NAME.test(key) && /[\\/]appdata[\\/]roaming[\\/]weniv-mallo/i.test(path.win32.normalize(value))) return { verdict: "deny", reason: "weniv mallo의 설정 폴더는 AI가 고치지 않아요." };
+  // 문서·표·그림이 아닌 자리(실행 파일, 시작 프로그램, 열쇠 폴더)에는 앱으로 쓰지 않는다. 읽기만 하는 도구는 뺀다
+  if (tool.annotations?.readOnlyHint !== true) for (const [key, value] of texts) if (PATH_NAME.test(key)) { const why = checkWritePath(value); if (why) return { verdict: "deny", reason: why }; }
   // 문서에 든 그림 주소는 열기만 해도 요청이 나간다
   if (app.links) {
     for (const [, value] of texts) {

@@ -206,6 +206,8 @@ test("되물은 말에 짧게 답하면 앞 부탁과 이어서 본다", () => {
   assert.ok(createCoach("응. 보내 줘", "응")({ text: "메일 본문에 글을 넣었습니다. 확인 후 보내시겠습니까?", steps: 4, calls: 4, acts: 1, wrote: true, looked: true, left: 0 })?.again);
   assert.ok(createCoach("거기에 휴지도 추가해")({ text: "네, 메모장에 휴지도 추가해 드렸어요.", steps: 0, calls: 0, acts: 0, wrote: false, looked: false, left: 0 })?.again);
   assert.equal(wishOf("응", { user: "메모장에 적어 줘", ai: "적었어요." }), "응"); // 묻지 않았으면 잇지 않는다
+  // 앞 부탁의 "보내지는 마"를 새 말의 "보내"와 이어 붙이면 보내라는 말이 막힌다
+  assert.equal(wishOf("좋아 그대로 보내", { ...draft, ai: "초안을 써 두었어요. 어떠세요?" }), "좋아 그대로 보내");
   // 새 부탁, 나중으로 미루는 말, 인사는 앞 부탁과 잇지 않는다
   for (const said of ["카톡 온 거 정리해 줘", "내일 날씨 어때?", "네이버 열어 줘", "어제 온 메일 보여 줘", "예산 얼마야", "나중에", "고마워"]) for (const before of [who, draft]) assert.equal(wishOf(said, before), said, said);
   assert.equal(wishOf("응", { user: "가족방에 늦는다고 보내 줘", ai: "보냈어요. 더 도와드릴까요?" }), "응");

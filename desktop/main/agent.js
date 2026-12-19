@@ -41,6 +41,8 @@ const wishOf = (request, last) => {
   if (!last || said.length > 40 || NO.test(said) || (!yes && WHOLE.test(said))) return request;
   const answer = String(last.ai || "").replace(/\n\(만든 파일: [^\n]*\)$/, "").trim();
   const asked = answer.slice(-160);
+  // 앞 부탁에 "보내지는 마"가 있었는데 이번에 보내라고 했으면, 앞 부탁을 이어 붙여 그 금지가 되살아나게 하지 않는다
+  if (/(보내|전송하|발송하)지\s*(는|도|만)?\s*(마|말|않)/.test(String(last.user || "")) && /(보내|전송|발송)/.test(said)) return request;
   if (!/\?|까요|습니까|주세요|알려 ?주|말씀해/.test(asked) || /(더|다른|또) [^.?!\n]{0,14}(까요|있으면|있으시면|주세요)[^?\n]*\??$/.test(asked)) return request;
   // 초안만 써 달라고 했던 부탁이라도, 보낼지 물은 말에 그러라고 했으면 보내 달라는 말이다
   if (yes && /(보낼까요|보내 ?(드릴|줄)까요|보내도 (될|돼|되)|전송할까요|(보내|전송하)시겠(습니까|어요))/.test(asked)) return `${said}. 보내 줘`;

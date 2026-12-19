@@ -48,9 +48,16 @@ const createHand = ({ file, spawnImpl = spawn, onLog = () => {} }) => {
     await start();
     return new Promise((resolve, reject) => {
       const id = ++next;
-      const timer = setTimeout(() => { waiting.delete(id); reject(new HandError("프로그램이 제때 답하지 않았어요.", "TIMEOUT")); }, timeout);
+      const own = child;
+      const timer = setTimeout(() => {
+        waiting.delete(id);
+        reject(new HandError("프로그램이 제때 답하지 않았어요.", "TIMEOUT"));
+        // 멈춰 버린 손은 다음 부탁에 또 막힌다. 끝내고 다음 부탁 때 새로 띄운다 (함께 기다리던 부탁도 멈췄다고 알린다)
+        if (child === own) { drop(new HandError("멈췄어요.", "STOPPED")); own.kill(); }
+      }, timeout);
       waiting.set(id, { resolve, reject, timer });
-      child.stdin.write(`${JSON.stringify({ id, tool, args })}\n`);
+      if (!own || child !== own) { clearTimeout(timer); waiting.delete(id); reject(new HandError("손 프로그램이 꺼졌어요.", "STOPPED")); return; }
+      own.stdin.write(`${JSON.stringify({ id, tool, args })}\n`);
     });
   };
 

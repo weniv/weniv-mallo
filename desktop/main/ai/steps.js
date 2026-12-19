@@ -26,6 +26,47 @@ const unquote = (value) => {
   return text;
 };
 
+/**
+ * 셸 낱말 하나를 푼다: '…'는 그대로, "…"는 \" \\ \$ \` 만 풀고, 따옴표 밖 글은 그대로 이어 붙인다.
+ * Codex가 작은따옴표가 든 명령을 '앞부분'"'따옴표 든 뒷부분"처럼 이어 붙여 보낼 때 쓴다. 끝까지 풀리지 않으면 null
+ */
+const decodeWord = (text) => {
+  let out = "";
+  for (let i = 0; i < text.length; ) {
+    const char = text[i];
+    if (char === "'") {
+      const end = text.indexOf("'", i + 1);
+      if (end < 0) return null;
+      out += text.slice(i + 1, end);
+      i = end + 1;
+    } else if (char === '"') {
+      i += 1;
+      for (;;) {
+        if (i >= text.length) return null;
+        if (text[i] === '"') break;
+        if (text[i] === "\\" && '"\\$`'.includes(text[i + 1] || "x")) i += 1;
+        out += text[i];
+        i += 1;
+      }
+      i += 1;
+    } else {
+      out += char;
+      i += 1;
+    }
+  }
+  return out;
+};
+/** 따옴표를 푼다. 처음과 끝이 같은 따옴표면 하나로 감싼 것이고, 아니면 이어 붙인 셸 낱말일 수 있다 */
+const unwrapQuotes = (value) => {
+  const text = String(value || "").trim();
+  const first = text[0];
+  if ((first === "'" || first === '"') && text.at(-1) !== first) {
+    const word = decodeWord(text);
+    if (word !== null) return { text: word, decoded: true };
+  }
+  return { text: unquote(text), decoded: false };
+};
+
 /** PowerShell(powershell·pwsh)로 감싼 명령은 안쪽만 보인다. 경로·옵션(-NoProfile 등)·따옴표는 걷어 낸다 */
 const innerCommand = (text) => {
   const shell = /^\s*(?:"[^"]*(?:powershell|pwsh)(?:\.exe)?"|\S*(?:powershell|pwsh)(?:\.exe)?)\s+([\s\S]*)$/i.exec(text);
@@ -38,20 +79,21 @@ const innerCommand = (text) => {
       rest = rest.slice(option[0].length);
     }
     const command = /^-(?:Command|c)\s+([\s\S]*)$/i.exec(rest);
-    if (command) return unquote(command[1]);
-    if (/^-(?:EncodedCommand|e|ec)\b/i.test(rest)) return "";
-    return unquote(rest);
+    if (command) return unwrapQuotes(command[1]);
+    if (/^-(?:EncodedCommand|e|ec)\b/i.test(rest)) return { text: "", decoded: false };
+    return unwrapQuotes(rest);
   }
-  return /^(?:cmd(?:\.exe)?\s+\/[cC]\s+)([\s\S]*)$/.exec(text)?.[1] || "";
+  return { text: /^(?:cmd(?:\.exe)?\s+\/[cC]\s+)([\s\S]*)$/.exec(text)?.[1] || "", decoded: false };
 };
 
 /** 명령 한 줄을 읽을 수 있게. 풀지 못하면 빈 글(호출한 쪽이 '명령 실행'만 보인다) */
 const shortCommand = (command, size = 90) => {
   const text = Array.isArray(command) ? command.join(" ") : String(command || "");
-  const inner = innerCommand(text);
+  const { text: inner, decoded } = innerCommand(text);
   // 풀었는데 비었으면(-EncodedCommand) 원문은 보이지 않는다
   if (!inner && /(?:powershell|pwsh)(?:\.exe)?"?\s/i.test(text)) return "";
-  return clip((inner || text).replace(/\\"/g, '"').replace(/\\\\/g, "\\"), size);
+  // 셸 낱말로 이미 푼 글은 그대로, 아니면 겉에 남은 \" \\ 이스케이프를 푼다
+  return clip(decoded ? inner : (inner || text).replace(/\\"/g, '"').replace(/\\\\/g, "\\"), size);
 };
 
 /** 자주 쓰는 PowerShell 명령은 하는 일로 말한다 */

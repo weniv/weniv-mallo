@@ -256,3 +256,14 @@ test("Codex(묻는 모드): 옛 방식 그대로 사용자에게 묻는다", asy
   assert.equal(asked.length, 1);
   codex.close();
 });
+
+test("Codex가 보낸 명령 글의 따옴표(작은따옴표를 큰따옴표로 감싼 모양)를 원래 명령으로 풀어 보인다", () => {
+  const { shortCommand } = require("../desktop/main/ai/steps");
+  const raw = '"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command \'$p = \'"\'C:\\\\Users\\\\x\\\\y\'; Write-Output \\""\'$p and \'"\\\\\\\\server\\\\share\\""';
+  assert.equal(shortCommand(raw, 400), '$p = \'C:\\Users\\x\\y\'; Write-Output "$p and \\\\server\\share"');
+  assert.equal(shortCommand('"C:\\x\\powershell.exe" -Command \'$x = \'"\'Stop\'\nWrite-Output \\"a b\\""', 400), "$x = 'Stop' Write-Output \"a b\"");
+  // 지금까지 읽던 모양은 그대로
+  assert.equal(shortCommand("powershell -NoProfile -Command \"Get-Content 'a.txt'\"", 400), "Get-Content 'a.txt'");
+  assert.equal(shortCommand("powershell -Command 'it''s'", 400), "it's");
+  assert.equal(shortCommand("cmd /c dir", 400), "dir");
+});

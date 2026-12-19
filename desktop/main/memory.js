@@ -3,6 +3,7 @@
 //   일하며 읽은 화면 글은 남기지 않는다 (다음 부탁 때는 화면을 다시 읽는다).
 const fs = require("node:fs");
 const path = require("node:path");
+const { writeAtomic } = require("./atomic");
 
 const RECENT = 50; // AI에게 늘 주는 대화 수 (부탁과 답 한 쌍이 하나)
 const STEP = 10; // 한 번에 이만큼씩 밀어낸다. 앞부분이 그대로여야 AI가 읽어 둔 것을 다시 쓴다
@@ -81,10 +82,7 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
   const saveNames = () => {
     if (!canLock()) return;
     if (!Object.keys(names).length) return fs.rmSync(namesFile, { force: true });
-    fs.mkdirSync(path.dirname(namesFile), { recursive: true });
-    const temp = `${namesFile}.${process.pid}.tmp`;
-    fs.writeFileSync(temp, safeStorage.encryptString(JSON.stringify(names)), { mode: 0o600 });
-    fs.renameSync(temp, namesFile);
+    writeAtomic(namesFile, safeStorage.encryptString(JSON.stringify(names)));
   };
 
   // 붙인 그림. 한 장에 파일 하나로 잠가 둔다 (지난 대화 파일은 켤 때마다 다 읽으므로 그림을 넣지 않는다)
@@ -96,9 +94,7 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
     const saved = turns.filter((turn) => !turn.brief);
     if (!canLock()) return; // 잠긴 글을 읽지 못한 채로 다시 쓰면 앞의 대화를 잃는다
     if (!saved.length && !odd.length) return fs.rmSync(file, { force: true });
-    const temp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(temp, `${[...odd, ...saved.map(lock)].join("\n")}\n`, { mode: 0o600 });
-    fs.renameSync(temp, file);
+    writeAtomic(file, `${[...odd, ...saved.map(lock)].join("\n")}\n`);
   };
   /** 앞에서 쓰다 끊긴 줄(꺼짐, 디스크 가득)에 새 줄이 이어 붙지 않게 한다 */
   const torn = () => {
@@ -242,7 +238,7 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
       if (!kind || !canLock() || typeof data !== "string") return "";
       const name = `${now()}-${Math.random().toString(36).slice(2, 8).padEnd(6, "0")}.${kind}`;
       fs.mkdirSync(imageFolder, { recursive: true });
-      fs.writeFileSync(path.join(imageFolder, name), safeStorage.encryptString(JSON.stringify({ mime, data })), { mode: 0o600 });
+      writeAtomic(path.join(imageFolder, name), safeStorage.encryptString(JSON.stringify({ mime, data })));
       return name;
     },
     readImage(name) {
@@ -303,8 +299,7 @@ const createWiki = ({ folder }) => {
   const keepOld = (title) => {
     const text = read(title);
     if (text === null) return;
-    fs.mkdirSync(OLD, { recursive: true });
-    fs.writeFileSync(path.join(OLD, path.basename(fileOf(title))), text);
+    writeAtomic(path.join(OLD, path.basename(fileOf(title))), text, { mode: 0o666 });
   };
 
   return {
@@ -336,7 +331,7 @@ const createWiki = ({ folder }) => {
       if (body.length > PAGE_SIZE) throw new Error(`한 쪽은 ${PAGE_SIZE}자까지예요. 줄이거나 나누세요.`);
       fs.mkdirSync(folder, { recursive: true });
       keepOld(title);
-      fs.writeFileSync(file, `${body}\n`);
+      writeAtomic(file, `${body}\n`, { mode: 0o666 });
     },
     /** 사용자가 지운 쪽은 앞의 글도 남기지 않는다 */
     forget: (title) => fs.rmSync(path.join(OLD, path.basename(fileOf(title))), { force: true }),

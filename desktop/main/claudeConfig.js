@@ -112,7 +112,13 @@ const createClaudeConfig = ({ serverName }) => {
     try { const entry = readConfig(file).mcpServers?.[serverName]; return entry ? [entry] : []; } catch { return []; }
   });
   const readServerEntry = (paths = configPaths()) => entries(paths)[0] || null;
-  const update = (entryOrChange, paths = configPaths()) => {
+  const update = (entryOrChange, paths = configPaths(), strict = false) => {
+    // Claude Desktop이 없는 자리에는 폴더를 만들지 않는다 (만들면 설치된 것으로 잘못 보인다)
+    paths = (typeof paths === "string" ? [paths] : paths).filter((file) => fs.existsSync(path.dirname(file)));
+    if (!paths.length) {
+      if (strict) throw new Error("Claude Desktop이 설치되어 있지 않아요. 먼저 설치해 주세요.");
+      return [];
+    }
     // 하나라도 깨졌으면 어느 설정도 먼저 고치지 않는다.
     paths.forEach(readConfig);
     const changed = [];
@@ -144,8 +150,8 @@ const createClaudeConfig = ({ serverName }) => {
   return { SERVER_NAME: serverName, configPaths, readConfig, readServerEntry, serverEntry,
     isClaudeInstalled: (paths = configPaths()) => paths.some((file) => fs.existsSync(path.dirname(file))),
     isConnected: (paths = configPaths()) => entries(livePaths(paths)).some(active),
-    installServer: (entry, paths) => update(entry, paths),
-    connectServer: (entry, paths) => update((current) => activateEntry(entry, current), paths),
+    installServer: (entry, paths) => update(entry, paths, true),
+    connectServer: (entry, paths) => update((current) => activateEntry(entry, current), paths, true),
     refreshServerEntry,
     uninstallServer: (paths) => update(null, paths) };
 };

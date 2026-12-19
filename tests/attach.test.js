@@ -15,7 +15,7 @@ test.after(() => fs.rmSync(folder, { recursive: true, force: true }));
 const report = path.join(folder, "결과보고서.hwpx");
 fs.writeFileSync(report, "문서");
 
-const setup = ({ answer = true, during = () => {}, room = {}, waitUntilFree, buttons = [], popup = null, pickError = "", openPicker = false, copyError = "" } = {}) => {
+const setup = ({ answer = true, during = () => {}, room = {}, waitUntilFree, buttons = [], popup = null, pickError = "", openPicker = false, copyError = "", copyThrows = false } = {}) => {
   const win = { id: 1, app: "KakaoTalk.exe", title: "김하나", value: "", ...room };
   const calls = [];
   const asked = [];
@@ -38,6 +38,7 @@ const setup = ({ answer = true, during = () => {}, room = {}, waitUntilFree, but
       if (tool === "copy_file") {
         clipboard = "";
         if (copyError) return { isError: true, content: [{ type: "text", text: copyError }] };
+        if (copyThrows) throw Object.assign(new Error("멈췄어요."), { code: "STOPPED" });
       }
       if (tool === "hotkey") sent = path.basename(calls.at(-2)[1].path);
       if (tool === "pick_file") {
@@ -218,4 +219,10 @@ test("같은 파일을 두 번 붙이거나, 카카오톡에 붙인 뒤 빈 전�
   desk.begin(null, "보고서 한 번 더 보내 줘");
   await send(report);
   assert.equal(asked.length, 3, "다음 부탁에서는 다시 보낼 수 있다");
+});
+
+test("파일을 복사하는 중에 손이 멈춰도(멈추기·시간 초과) 사용자가 복사해 둔 것을 돌려놓는다", onWindows, async () => {
+  const { send, clipboard } = setup({ copyThrows: true });
+  await assert.rejects(() => send(report), { code: "STOPPED" });
+  assert.equal(clipboard(), "복사해 둔 글");
 });

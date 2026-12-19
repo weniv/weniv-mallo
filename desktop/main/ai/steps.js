@@ -83,9 +83,12 @@ const commandStep = (command) => {
 /** 읽기만 하는 명령인가: 파일·폴더를 보고 글을 찾기만 한다 */
 const READ_ONLY = /^(?:Get-ChildItem|Get-Content|Get-Item|Get-ItemProperty|Test-Path|Select-String|Resolve-Path|dir|ls|type|cat|findstr|rg)\b/i;
 const WRITES = /[>;&`{]|\[[\w.]+\]::|\$\(|\b(?:Remove|Set|New|Move|Copy|Rename|Out|Add|Clear|Invoke|Start|Stop|Write|Expand|Compress)-|\b(?:iex|del|rm|rmdir|erase|move|copy|ren)\b/i;
+/** 파이프 뒤에 와도 파일을 쓰지 않는, 걸러서 보여 주기만 하는 명령 (tee·sc·ni·mv 같은 별칭은 파일을 쓰므로 여기 없다) */
+const FILTERS = /^(?:Select-String|Select-Object|Where-Object|Sort-Object|Measure-Object|Group-Object|Format-List|Format-Table|Format-Wide|Get-Unique|ConvertTo-Json|select|sort|measure|where|group|ft|fl|fw|sls|findstr|rg|head|tail|more|uniq)\b/i;
 const readOnlyCommand = (command) => {
   const short = shortCommand(command, 400);
-  return !!short && READ_ONLY.test(short) && !WRITES.test(short);
+  if (!short || !READ_ONLY.test(short) || WRITES.test(short)) return false;
+  return short.split("|").slice(1).every((stage) => FILTERS.test(stage.trim()));
 };
 
 /** 명령을 허락받을 때 보일 줄과 종류. 읽기만 하는 일은 가볍게, 원문은 맨 아래에 작게 */
@@ -207,7 +210,7 @@ const waitingStep = (seconds) => (seconds >= 60 ? `아직 일하고 있어요. $
 const WHYS = [
   [/no conversation found|session.*not found|thread.*not found/i, "이어 가던 대화를 찾지 못했어요. 새 대화로 다시 해 볼게요"],
   [/unknown option|unrecognized (?:option|argument|subcommand)|unexpected argument|invalid option|no such option/i, "이 프로그램이 오래된 판이라 weniv mallo가 시키는 일을 알아듣지 못해요. 새 판으로 바꿔 주세요"],
-  [/context.*(?:length|window)|too long|prompt is too long/i, "대화가 너무 길어졌어요. 새 대화로 다시 부탁해 주세요"],
+  [/context.*(?:length|window)|(?:prompt|conversation|input|message|request|context) is too long/i, "대화가 너무 길어졌어요. 새 대화로 다시 부탁해 주세요"],
   [/rate.?limit|usage.?limit|quota|too many requests|\b429\b|limit reached|exceeded/i, "사용 한도에 닿았어요. 잠시 뒤나 한도가 풀린 뒤에 다시 부탁해 주세요"],
   [/overloaded|\b529\b|\b50[0234]\b|temporarily unavailable|server ?error|bad gateway|service unavailable/i, "AI 쪽이 지금 바빠요. 잠시 뒤 다시 부탁해 주세요"],
   [/issue with the selected model|model.*(?:not (?:found|available|exist|supported)|unavailable)|unknown model|invalid model|model_?not_?found/i, "고른 모델을 쓸 수 없어요. 설정에서 모델을 '알아서'로 바꿔 보세요"],

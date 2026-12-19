@@ -816,7 +816,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     alive();
     const putBack = await keepClipboard();
     try {
-      // 복사에 실패해도 손이 클립보드를 이미 비웠을 수 있다. 그 경우에도 사용자가 복사해 둔 것을 돌려놓는다
+      // 복사에 실패하거나 복사하는 중에 멈추기·시간 초과로 던져도 사용자가 복사해 둔 것을 돌려놓는다 (보낼 파일이 클립보드에 남지 않게)
       const copied = await hand.call("copy_file", { path: file });
       if (copied.isError) return { ok: false, text: clip(textOf(copied), 200) };
       const done = await deliver("hotkey", { ...base(win), keys: ["ctrl", "v"] }, { front: true, free: true });

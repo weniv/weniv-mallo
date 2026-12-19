@@ -807,9 +807,10 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     if (!(await waitUntilFree(signal))) return { ok: false, text: BUSY };
     alive();
     const putBack = await keepClipboard();
-    const copied = await hand.call("copy_file", { path: file });
-    if (copied.isError) return { ok: false, text: clip(textOf(copied), 200) };
     try {
+      // 복사하는 중에 멈추기·시간 초과로 던져도 클립보드를 돌려놓는다 (보낼 파일이 클립보드에 남지 않게)
+      const copied = await hand.call("copy_file", { path: file });
+      if (copied.isError) return { ok: false, text: clip(textOf(copied), 200) };
       const done = await deliver("hotkey", { ...base(win), keys: ["ctrl", "v"] }, { front: true, free: true });
       await nap(settleMs * 3);
       return done;

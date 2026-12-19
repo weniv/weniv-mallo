@@ -9,6 +9,7 @@ const { onLines } = require("../lines");
 const { AIError } = require("./chatgpt");
 const { codexStep, commandAsk, clip, reasonOf, SIGNED_OUT } = require("./steps");
 const { killTree } = require("./killTree");
+const { judgeCodex } = require("./guard");
 
 const IDLE = 3 * 60_000; // 이만큼 쓰지 않으면 앱 서버를 끈다 (사용자가 Codex에 붙여 둔 다른 도구도 함께 떠 있어 오래 두지 않는다)
 const CALL_LIMIT = 60_000;
@@ -215,7 +216,7 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
     if (signal?.aborted) throw stopped();
     const s = await start();
     const config = mcp ? { mcp_servers: { "weniv-mallo": { command: mcp.command, args: mcp.args, env: mcp.env || {} } } } : undefined;
-    const common = { cwd, approvalPolicy: free ? "never" : "on-request", sandbox: free ? "danger-full-access" : "workspace-write", ...(bare ? { approvalPolicy: "never", sandbox: "read-only", ephemeral: true } : {}), ...(config ? { config } : {}), ...(instructions ? { developerInstructions: instructions } : {}), ...(model ? { model } : {}) };
+    const common = { cwd, approvalPolicy: free ? "untrusted" : "on-request", sandbox: free ? "danger-full-access" : "workspace-write", ...(bare ? { approvalPolicy: "never", sandbox: "read-only", ephemeral: true } : {}), ...(config ? { config } : {}), ...(instructions ? { developerInstructions: instructions } : {}), ...(model ? { model } : {}) };
     let threadId = "";
     if (session) {
       try {
@@ -252,6 +253,18 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
         if (error) reject(Object.assign(error, { session: error.code === "NO_SESSION" ? "" : error.session || threadId }));
         else resolve(value);
       };
+      const items = new Map(); // 일 번호 → 일 (파일 고치기 허락 물음에는 파일 자리가 없어, 먼저 본 일에서 찾는다)
+      // 묻지 않고 바로 하기: 보통 일은 바로 허락하고, 열쇠 파일 읽기·밖으로 보내기·지우기 같은 위험한 것만 묻거나 막는다
+      const guarded = async (message, params, yes, no) => {
+        const verdict = judgeCodex(message.method, params, { cwd }, items.get(params.itemId));
+        if (verdict.verdict === "allow") return void s.respond(message.id, yes);
+        if (verdict.verdict === "deny") {
+          onStep(`막았어요 · ${clip(verdict.why, 60)}`);
+          return void s.respond(message.id, no);
+        }
+        const answer = await ask({ kind: verdict.kind, reason: `Codex가 ${verdict.why}`, rows: verdict.rows, always: false }).catch(() => false);
+        s.respond(message.id, answer ? yes : no);
+      };
       const decide = async (message, question, yes) => {
         const answer = await ask(question).catch(() => false);
         s.respond(message.id, yes(answer));
@@ -263,6 +276,11 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
         // Codex가 묻는 것
         if (message.id !== undefined && message.method) {
           const always = (answer) => (answer === "always" ? "acceptForSession" : answer ? "accept" : "decline");
+          if (free && !bare) {
+            if (message.method === "item/commandExecution/requestApproval" || message.method === "item/fileChange/requestApproval") return void guarded(message, params, { decision: "accept" }, { decision: "decline" });
+            // 이미 모든 권한으로 일하고 있어 더 달라는 물음은 그대로 허락한다
+            if (message.method === "item/permissions/requestApproval") return void s.respond(message.id, { permissions: { ...(params.permissions?.network ? { network: params.permissions.network } : {}), ...(params.permissions?.fileSystem ? { fileSystem: params.permissions.fileSystem } : {}) }, scope: "turn" });
+          }
           if (message.method === "item/commandExecution/requestApproval") {
             return void decide(message, { kind: "run", reason: reasonText(params.reason, "Codex가 이 컴퓨터에서 명령을 돌리려고 해요."), ...askCommand(params), always: true }, (answer) => ({ decision: always(answer) }));
           }
@@ -281,6 +299,7 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
             if (!job.turnId) job.turnId = params.turn?.id || "";
             break;
           case "item/started": {
+            if (params.item?.id) items.set(params.item.id, params.item);
             const step = codexStep(params.item);
             if (step) onStep(step);
             break;

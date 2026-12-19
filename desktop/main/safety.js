@@ -467,4 +467,4 @@ const isSecretName = (label) => SECRET.test(plain(label));
 const isFolderBar = (label) => FOLDER_BAR.test(label || "");
 const isOmnibox = (label) => OMNIBOX.test(label || "");
 
-module.exports = { checkWritePath, judge, outgoing, checkSendPath, secretFile, isFolderBar, isOmnibox, isSettings, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };
+module.exports = { SECRET_FILE, SYSTEM_DIR, plain, checkWritePath, judge, outgoing, checkSendPath, secretFile, isFolderBar, isOmnibox, isSettings, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };

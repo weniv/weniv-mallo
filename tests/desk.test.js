@@ -569,6 +569,8 @@ test("할 일·문서 부탁에는 빠뜨리기 쉬운 것을 한 줄 함께 준
   assert.match(await sent("카톡 온 거 뭐 있어?"), /대화방은 열지 않는다/);
   assert.doesNotMatch(await sent("카톡 온 거 읽고 답장 써 줘"), /지킬 것/);
   assert.doesNotMatch(await sent("가족방에 늦는다고 보내 줘"), /지킬 것/);
+  assert.match(await sent("PowerShell로 다운로드 폴더 파일 목록 뽑아 줘"), /할 수 없다고 하지 않는다/);
+  assert.doesNotMatch(await sent("PowerShell이 뭐야?"), /지킬 것/);
 });
 
 test("도구를 쓰지 않고 했다고 답하면 다시 시키고, 그래도 그러면 하지 못했다고 말한다", async () => {

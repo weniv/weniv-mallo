@@ -254,3 +254,13 @@ test("한 일 기록: 앱을 며칠째 켜 두어도 날이 바뀌면 보관 기
   assert.equal(fs.existsSync(old), false);
   assert.ok(fs.existsSync(path.join(folder, "2026-11-05.jsonl")));
 });
+
+test("설정: 메모장·PowerShell로 고쳐 BOM이 붙은 settings.json도 읽는다", (context) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mallo-set-"));
+  context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const file = path.join(folder, "settings.json");
+  fs.writeFileSync(file, `\uFEFF${JSON.stringify({ ai: "claude", hotkey: "F9" })}`);
+  const settings = createSettings(file);
+  assert.equal(settings.get("ai"), "claude");
+  assert.equal(settings.get("hotkey"), "F9");
+});

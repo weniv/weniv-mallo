@@ -18,7 +18,7 @@ const fits = (key, value) => typeof value === typeof DEFAULTS[key] && (!ONE_OF[k
 const createSettings = (file) => {
   let values = { ...DEFAULTS };
   try {
-    const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+    const saved = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "")); // 메모장·PowerShell이 붙이는 BOM
     for (const key of Object.keys(DEFAULTS)) if (fits(key, saved[key])) values[key] = saved[key];
   } catch {
     // 처음이거나 깨졌으면 기본값으로 시작한다

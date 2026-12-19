@@ -56,8 +56,9 @@ const lift = (text, tools) => {
   try {
     const call = JSON.parse(body);
     const name = call.name || call.function?.name;
-    const args = call.arguments ?? call.parameters ?? call.function?.arguments ?? {};
-    return tools.some((tool) => tool.name === name) && args && typeof args !== "number" ? { name, args } : null;
+    const args = call.arguments ?? call.parameters ?? call.function?.arguments; // 값 자리가 없으면 호출이 아니라 그냥 JSON이다
+    // 없는 도구 이름이어도 호출 모양(name+arguments)이면 되살린다. 검사에서 "모르는 도구예요"라고 돌려보내 AI가 다시 고르게 한다
+    return typeof name === "string" && name && args && typeof args === "object" && !Array.isArray(args) ? { name, args } : null;
   } catch {
     return null;
   }

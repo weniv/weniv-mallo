@@ -67,10 +67,12 @@ test("로컬 AI: 글 속의 JSON이나 우리 도구가 아닌 이름은 도구 
   const tools = [{ name: "look" }];
   assert.deepEqual(lift('{"name":"look","arguments":{"a":1}}', tools), { name: "look", args: { a: 1 } });
   assert.deepEqual(lift('<tool_call>\n{"name":"look","parameters":{}}\n</tool_call>', tools), { name: "look", args: {} });
-  assert.equal(lift('{"name":"rm_rf","arguments":{}}', tools), null);
+  assert.deepEqual(lift('{"name":"rm_rf","arguments":{}}', tools), { name: "rm_rf", args: {} }); // 없는 도구: 검사가 돌려보낸다
+  assert.equal(lift('{"name":"look"}', tools), null);
   assert.equal(lift('이렇게 부르면 돼요: {"name":"look","arguments":{}}', tools), null);
   assert.equal(lift("{ 깨진", tools), null);
   assert.equal(lift('{"name":"look","arguments":3}', tools), null);
+  assert.equal(lift('{"title":"보고서","parameters":{}}', tools), null);
 });
 
 test("로컬 AI: 모델이 값을 깨뜨려 보내면 AI에게 다시 부르라고 알리고, 프로그램이 꺼지면 쉬운 말로 끝낸다", async () => {
@@ -164,4 +166,12 @@ test("로컬 AI: 생각만 하는 모델(템플릿이 <think>를 미리 열어 �
   hide.add("Okay, let's see.\n");
   hide.add("</think>\n\n391입니다.");
   assert.equal(hide.text(), "391입니다.");
+});
+
+test("로컬 AI: 없는 도구를 글로 부르면 '모르는 도구'라고 돌려보내 AI가 다시 고르게 한다", async () => {
+  const calls = [];
+  const { result, sent } = await work([() => say('{"name": "send_message", "parameters": {"text": "늦어요"}}'), () => call("list_windows", {}), () => say("창이 세 개 있어요.")], "열려 있는 창을 알려 줘", calls);
+  assert.deepEqual(calls, ["list_windows"]);
+  assert.equal(result.text, "창이 세 개 있어요.");
+  assert.ok(sent[1].messages.some((message) => /모르는 도구예요: send_message/.test(message.content || "")));
 });

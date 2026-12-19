@@ -38,6 +38,22 @@ const stamp = (at) => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 };
 
+// 지난 대화 찾기(find_past): 낱말로만 찾는다. 조사를 떼고, 띄어쓰기는 무시한다
+const JOSA = /(?:으로는|에서는|에게서|으로|에서|에게|한테|까지|부터|이랑|하고|에는|은|는|이|가|을|를|에|의|로|도|과|와|만)$/;
+const squash = (text) => String(text || "").toLowerCase().replace(/\s+/g, "");
+const stem = (word) => {
+  const base = squash(word).replace(/[?!.,"'()\[\]]/g, "");
+  const cut = base.replace(JOSA, "");
+  return cut.length >= 2 ? cut : base;
+};
+const dayStart = (text, end) => {
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(text || "").trim());
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + (end ? 1 : 0));
+  return Number.isNaN(date.getTime()) ? null : date.getTime();
+};
+const FOUND = 8; // 한 번에 보이는 최대 개수 (가까운 둘은 길게, 나머지는 한 줄씩)
+
 /** 지난 대화. 한 줄에 하나씩 Windows 암호화로 잠가 둔다. 잠글 수 없는 컴퓨터에서는 켜 둔 동안만 기억한다 */
 const createHistory = ({ file, safeStorage, now = Date.now }) => {
   const canLock = () => safeStorage.isEncryptionAvailable();
@@ -165,6 +181,22 @@ const createHistory = ({ file, safeStorage, now = Date.now }) => {
         size -= first.user.length + first.ai.length;
       }
       return out;
+    },
+    /** 낱말로 지난 대화를 찾는다 (find_past). 맞은 낱말이 많은 순, 같으면 새것부터. from·to는 YYYY-MM-DD */
+    search({ query = "", from = "", to = "", sessionOnly = false } = {}) {
+      const words = [...new Set(String(query).split(/\s+/).map(stem).filter((word) => word.length >= 2 || /[\d]/.test(word)))];
+      const since = dayStart(from, false);
+      const until = dayStart(to, true);
+      const need = Math.max(1, Math.ceil(words.length / 2));
+      const found = [];
+      for (const turn of sessionOnly ? turns.filter((item) => item.id > begun) : turns) {
+        if ((since !== null && turn.at < since) || (until !== null && turn.at >= until)) continue;
+        const hay = squash(`${turn.user}\n${turn.ai}\n${(turn.files || []).join("\n")}`);
+        const score = words.filter((word) => hay.includes(word)).length;
+        if (words.length ? score >= need : since !== null || until !== null) found.push({ turn, score });
+      }
+      found.sort((a, b) => b.score - a.score || b.turn.at - a.turn.at);
+      return { total: found.length, words, hits: found.slice(0, 200).map(({ turn, score }) => ({ at: turn.at, user: turn.user, ai: turn.ai, files: turn.files || [], score })) };
     },
     /** 사용자가 볼 때. 새것부터 */
     list({ query = "", before = Infinity, count = 50 } = {}) {

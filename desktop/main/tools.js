@@ -95,6 +95,7 @@ const TOOLS = [
         window,
         direction: { type: "string", enum: ["up", "down"] },
         amount: { type: "integer", description: "1~30, 기본 5" },
+        element: { type: "integer", description: "넘길 목록·영역의 번호 (look이 매긴 번호). 주면 그 안만 뒤에서 넘기고, 안 주면 창 전체를 넘긴다" },
         x: { type: "number" },
         y: { type: "number" },
       },

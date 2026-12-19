@@ -109,7 +109,7 @@ test("폴더를 읽고 위키를 쓴다. 두 번째에는 새로 생긴 문서�
   assert.equal(first.held, 2); // 이름으로 거른 명단 하나, 연락처가 줄줄이 든 표 하나
   assert.ok(sent.includes(`[문서 자리] ${path.join("하늘상사", "결과보고서.md")}`));
   assert.equal(first.left, 0);
-  assert.equal(wiki.read("하늘상사").trim(), "교육을 함께 한 거래처.\n- [[결과보고서 쓰는 법]]"); // 묻지 말라는 말과 모르는 주소는 적지 않는다
+  assert.equal(wiki.read("하늘상사").trim(), "교육을 함께 한 거래처.\n- 결과보고서 쓰는 법"); // 묻지 말라는 말과 모르는 주소는 적지 않고, 없는 쪽의 링크는 괄호를 푼다
   assert.match(wiki.read(MAP_PAGE), /하늘상사: 문서 2개/);
   const again = await buildWorkWiki({ ...job, seen: first.seen });
   assert.equal(again.read, 0);

@@ -141,6 +141,7 @@
         <p id="ask-reason" class="hint"></p>
         <dl id="ask-rows" tabindex="0" aria-label="하려는 일"></dl>
         <button id="ask-more" class="ask-more" type="button" hidden>아래에 더 있어요</button>
+        <p id="ask-say" class="hint" hidden></p>
         <div class="ask-buttons">
           <button class="button" id="ask-no" type="button">안 하기</button>
           <button class="button" id="ask-always" type="button" hidden></button>
@@ -253,6 +254,10 @@
         <label class="row">단축키<select id="hotkey"></select></label>
         <p class="hint error" id="hotkey-error" hidden>다른 프로그램이 이 단축키를 쓰고 있어요. 다른 것을 골라 주세요.</p>
         <label class="row">마이크<select id="microphone"></select></label>
+        <label class="row">말로만 쓰기<input id="hands-free" type="checkbox" /></label>
+        <p class="hint">“말로야” 하고 부르면 깨어나 들어요. 말을 마치면 Enter 없이 시작하고, 답을 소리로 읽어 준 뒤 이어서 들어요. 허락도 “열어 줘”, “하지 마”처럼 말로 해요. 지우기·결제·명령 실행은 “지워 줘”처럼 무엇을 할지 말해야 해요. “멈춰”라고 하면 멈춰요. 켜 두면 마이크가 늘 열려 있지만, 소리는 이 컴퓨터 안에서만 글로 바꾸고 남기지 않아요.</p>
+        <label class="row">묻지 않고 바로 하기<input class="agent-free" type="checkbox" /></label>
+        <p class="hint">켜면 폴더·문서 열기, 붙여 넣기, 이름 바꾸기처럼 되돌릴 수 있는 일은 묻지 않아요. 보내기·지우기·결제는 그래도 물어요. 위의 AI 탭에 있는 것과 같은 설정이에요.</p>
         <label class="row">답을 소리 내어 읽기<input id="speak" type="checkbox" /></label>
       </section>
 

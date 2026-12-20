@@ -332,7 +332,8 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
   /** 앱을 켠다. 없거나 너무 옛 판이면 묻고 설치한다. 새 판이 있으면 바꿀지 묻는다 */
   const ready = async (name, signal) => {
     if (!installed(name) && !(await offer(name, signal, false))) return null;
-    if (!open.get(name)?.link.alive()) await offerUpdate(name, signal);
+    // 바로 하기를 켰으면 새 판 이야기로 일을 멈추지 않는다 (설정의 앱 목록에 업데이트 단추가 있다)
+    if (!free() && !open.get(name)?.link.alive()) await offerUpdate(name, signal);
     onStep(`${name} 앱을 준비하고 있어요`);
     try {
       return await start(name, signal);
@@ -438,7 +439,8 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
       const file = APPS[app].saves.includes(toolName) ? await fileOf(app, entry, target, signal) : target;
       const verdict = judgeApp(app, tool, args, { made: () => isMine(file) });
       if (verdict.verdict === "deny") return { text: verdict.reason, error: true };
-      if (verdict.verdict === "confirm") {
+      // 바로 하기를 켰으면 앱 안의 그림을 쓰는 AI에게 보이는 것은 묻지 않는다
+      if (verdict.verdict === "confirm" && !(verdict.kind === "see" && free())) {
         const answer = await ask({ kind: verdict.kind, reason: verdict.reason, rows: [{ name: "앱", value: app }, { name: "할 일", value: tool.title || tool.annotations?.title || clip((tool.description || toolName).split(/[.。]\s/)[0], 80) }, ...(target ? [{ name: "파일", value: String(file || target) }] : []), ...(verdict.rows || [])] });
         if (signal?.aborted) throw stopped();
         if (!answer) return refused;
@@ -486,6 +488,7 @@ const createApps = ({ download, programs, roaming, temp, places = {}, home, ask,
     tools,
     list,
     install,
+    installed,
     /** 설치된 앱의 판을 읽는다 (설정의 업데이트 단추에 쓴다) */
     readVersions: readVersionsOnce,
     /** 켜 둔 앱의 도구 이름 (커서의 이름표에 쓴다) */

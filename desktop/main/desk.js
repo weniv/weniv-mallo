@@ -2,7 +2,8 @@
 // 한 뒤에는 화면을 다시 읽어 무엇이 바뀌었는지 AI에게 돌려준다.
 const fs = require("node:fs");
 const path = require("node:path");
-const { judge, outgoing, checkSendPath, isFolderBar, isOmnibox, isSettings, checkWindow, normalizeKeys, isSecretField, exeBase, BROWSERS, EDITORS } = require("./safety");
+const { judge, outgoing, checkSendPath, isFolderBar, isOmnibox, isSettings, checkWindow, normalizeKeys, isSecretField, exeBase, checkOpenPath, isPicker, BROWSERS, EDITORS } = require("./safety");
+const { isEasy } = require("./ease");
 const { createPlaces } = require("./places");
 const { validate } = require("./tools");
 const { hintsFor } = require("./hints");
@@ -167,6 +168,8 @@ const ASKS = {
   delete: /지우|지워|삭제|휴지통|없애|비우|비워|정리|제거|빼 ?줘|버려|버리|닫|꺼|끄|끝내|종료|나가|나와|초기화|바꿔|바꾸|고쳐|고치|수정|덮어|저장|다시 ?(써|쓰|만들|시작)|차단|해지|해제|취소|탈퇴|업데이트|delete|remove|clear|close|quit|replace|reset|cancel|restart|save|edit|change/i,
   pay: /사 ?(줘|주|자|고)|사다|구매|구입|결제|주문|시켜|예매|예약|송금|이체|보내|충전|구독|후원|환불|담아|장바구니|쇼핑|계산|buy|order|pay|purchase|book|subscribe|checkout/i,
 };
+/** 문서를 만들거나 고치는 부탁 */
+const MAKING = /만들|작성|써 ?줘|써서|고쳐|고치|수정|편집|바꿔|바꾸|변환|합쳐|합치|나눠|나누|잘라|자르|추가|채워|서명|압축|번역|자막|설치|edit|create|merge|split|convert/i;
 const ASKED = { delete: "지우거나 닫아", pay: "사거나 결제해" };
 /** 그 켜고 끄는 단추가 부탁에서 말한 바로 그것인지. 음소거처럼 켜면 꺼지는 것은 거꾸로라 빼 둔다 */
 const toggles = (label, wish) => {
@@ -241,7 +244,7 @@ const selectedNames = (snap) => {
   return files.length ? files : chosen(/^treeitem$/i);
 };
 
-const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null, wiki = null, past = null, skills = null, ask, readClipboard = async () => "", keepClipboard = async () => async () => {}, reopen = async () => null, openFolder = null, ownPids = () => [], waitUntilFree = async () => true, isAway = () => false, browserFile = async () => null, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, limit = () => TREE_LIMIT, sees = () => true, settleMs = 450 }) => {
+const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null, wiki = null, past = null, skills = null, ask, readClipboard = async () => "", keepClipboard = async () => async () => {}, reopen = async () => null, openFolder = null, free = () => false, ownPids = () => [], waitUntilFree = async () => true, isAway = () => false, browserFile = async () => null, onFront = () => {}, onStep = () => {}, onAct = async () => {}, log = () => {}, limit = () => TREE_LIMIT, sees = () => true, settleMs = 450 }) => {
   const beat = Math.round((settleMs * 10) / 9); // 새 창이 떴는지 다시 볼 때까지 (보통 0.5초)
   const files = createPlaces(places, (file) => checkSendPath(file).verdict === "allow");
   const windows = new Map();
@@ -639,6 +642,23 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     return { ok: false, text: `사용자가 확인했다고 했어요. 아래 화면에서 하던 일을 이어서 하세요.\n<screen>\n${fit(snap.tree, limit()).text}\n</screen>` };
   };
 
+  /** 탐색기에서 열려는 것들의 이름과, 폴더인지 */
+  const chosenFiles = (action) => {
+    const snap = action.win && snaps.get(action.win.id);
+    if (!snap) return [];
+    const list = action.type === "click" && action.double && action.element ? [action.element] : [...snap.elements.values()].filter((element) => element.selected === true && /^(listitem|dataitem)$/i.test(element.role || ""));
+    return list.map((element) => ({ name: element.label || "", folder: isFolder(snap, element) }));
+  };
+  /** '이 .pdf 파일을 열 앱 선택' 창에 적힌 확장자 */
+  const extensionIn = (win) => {
+    const texts = [win.title, ...[...(snaps.get(win.id)?.elements.values() || [])].map((element) => element.label || "")];
+    for (const text of texts) {
+      const found = /(\.[a-z0-9]{1,8})\s*(파일|files?)/i.exec(text || "");
+      if (found) return found[1];
+    }
+    return "";
+  };
+
   const pass = async (action) => {
     alive();
     const { win } = action;
@@ -667,6 +687,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       pressed: win && touched.id === win.id ? touched.role : "",
       mailing: win ? isMailing(win, snaps.get(win.id)) : false,
       leaving: win ? isLeaving(snaps.get(win.id)) : false,
+      opening: win && isPicker(win) ? extensionIn(win) : "",
     });
     if (verdict.verdict === "allow") {
       if (!mayType.has(place)) spent += outgoing(action, note);
@@ -675,6 +696,16 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     if (verdict.verdict === "deny") {
       log({ type: "deny", action: action.type, app: win?.app, reason: verdict.reason });
       return { ok: false, text: `하지 않았어요. ${verdict.reason}` };
+    }
+    // '묻지 않고 바로 하기': 되돌릴 수 있고 밖으로 나가지 않는 일은 묻지 않는다
+    if (free()) {
+      const clipboard = verdict.kind === "paste" ? await readClipboard() : "";
+      if (isEasy(verdict, action, { wish, clipboard, typed: note, selected: chosenFiles(action) })) {
+        if (verdict.kind === "type") mayType.add(place);
+        else if (!mayType.has(place)) spent += outgoing(action, note);
+        log({ type: "eased", action: action.type, kind: verdict.kind, app: win?.app });
+        return { ok: true };
+      }
     }
     if (verdict.kind === "send" && action.type === "press_keys" && sent.has(win.id) && !composerText(snaps.get(win.id))) return { ok: false, text: "하지 않았어요. 방금 이 창에서 이미 보냈고 입력 칸이 비어 있어요. 또 누르지 말고, 보냈다고 말하고 끝내세요." };
     if (verdict.kind === "send" && action.type === "click" && !BROWSERS.has(exeBase(win.app)) && !note?.text && action.element && writable(snaps.get(win.id)).length && isBlank(snaps.get(win.id)) && !emptied.has(win.id)) {
@@ -928,8 +959,23 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     note.value = String(field.value);
   };
 
+  /** '앱 선택' 창에서 이미 골라져 있는 기본 앱으로 '한 번만' 연다. 기본 앱이 없거나 단추를 못 찾으면 false */
+  const useDefault = async (win) => {
+    const { snap } = await snapshot(win);
+    const all = [...snap.elements.values()];
+    const once = all.find((element) => /^button$/i.test(element.role || "") && /^(한 번만|just once)$/i.test((element.label || "").trim()));
+    if (!once || !all.some((element) => element.selected === true && /^(listitem|dataitem|radiobutton)$/i.test(element.role || ""))) return false;
+    return (await deliver("click", { ...base(win), element_token: pick(win, once.element_index).token, count: 1 })).ok;
+  };
   const stale = (win) => {
     if (typed.get(win.id)) typed.get(win.id).fresh = false;
+  };
+
+  /** 설치되지 않은 위니브 앱을 부르면, 만들거나 고치는 부탁이 아닌 한 한 번 돌려보낸다. 열어 보기만 할 파일 때문에 설치를 묻지 않게 */
+  const needless = (name) => {
+    if (!apps?.installed || apps.installed(name) || MAKING.test(wish) || strayed.has(`app:${name}`)) return null;
+    strayed.add(`app:${name}`);
+    return { ok: false, text: `${name}는 이 컴퓨터에 없어요. 파일을 열어 보여 주기만 하는 일이면 설치하지 말고 open_file로 기본 프로그램에서 여세요. 만들거나 고치는 데 꼭 필요하면 한 번 더 부르세요. 그러면 사용자에게 설치할지 물어요.` };
   };
 
   const tools = {
@@ -969,6 +1015,56 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       if (loginNote(win, snap)) parts.push(loginNote(win, snap).trim());
       log({ type: "look", app: win.app, image: !!image });
       return { text: parts.join("\n"), image };
+    },
+
+    async open_file(args) {
+      if (!openFolder) return { text: "지금은 파일을 열 수 없어요.", error: true };
+      const asked = String(args.path || "").trim().replace(/^["']|["']$/g, "").replace(/\//g, "\\");
+      const place = files.folder(asked);
+      let file = place ? place.at : asked;
+      // 바깥 컴퓨터의 자리는 있는지 보기만 해도 로그인 정보가 나간다. 들여다보기 전에 거른다
+      const first = place || !/^([a-z]:|\\\\)/i.test(file) ? { verdict: "allow" } : checkOpenPath(file, true);
+      if (first.verdict !== "allow") return { ok: false, text: `하지 않았어요. ${first.reason}` };
+      const kindOf = async (at) => {
+        // 네트워크 드라이브가 끊겨 있으면 답이 오지 않을 수 있다
+        const stat = await Promise.race([fs.promises.stat(at).catch(() => null), nap(8000).then(() => null)]);
+        return stat ? (stat.isDirectory() ? "folder" : "file") : "";
+      };
+      let kind = /^([a-z]:|\\\\)/i.test(file) ? await kindOf(file) : "";
+      alive();
+      if (!kind) {
+        const found = files.find(asked);
+        if (!found.file) return { text: found.text };
+        file = found.file;
+        kind = await kindOf(file);
+        if (!kind) return { text: `그 자리에 파일이나 폴더가 없어요: ${file}` };
+      }
+      const verdict = checkOpenPath(file, kind === "folder");
+      if (verdict.verdict === "deny") return { ok: false, text: `하지 않았어요. ${verdict.reason}` };
+      const name = path.win32.basename(file) || file;
+      if (verdict.verdict === "confirm") {
+        const answer = await ask({ kind: verdict.kind, reason: verdict.reason, rows: [{ name: "파일", value: shown(file) }] });
+        alive();
+        log({ type: "ask", action: "open_file", kind: verdict.kind, answer: answer ? "허용" : "거절" });
+        if (!answer) return { ok: false, refused: true, text: "사용자가 거절했어요. 같은 일을 다른 방법으로 다시 하지 말고, 거절했다고 짧게 말하고 끝내세요." };
+      }
+      onStep(`${clip(name, 40)} 여는 중이에요`);
+      const before = new Map((await readWindows()).map((win) => [win.id, win.title]));
+      const problem = await openFolder(file);
+      if (problem) return { text: `열지 못했어요: ${clip(problem, 300)}` };
+      log({ type: "open_file", kind, ext: kind === "file" ? path.win32.extname(file).toLowerCase() : "" });
+      let there = [];
+      for (let i = 0; i < 12 && !there.length; i += 1) {
+        await nap(beat);
+        alive();
+        const now = await readWindows();
+        // 새 앱이 깔리면 Windows가 무엇으로 열지 다시 묻는다. 이미 정해 둔 기본 앱으로 연다
+        const picker = now.find((win) => isPicker(win) && !before.has(win.id));
+        if (picker && !(await useDefault(picker))) return { text: `Windows가 어느 앱으로 열지 묻고 있어요 (창 ${picker.id}). look으로 보고, 목록에서 맞는 앱을 누른 뒤 '한 번만'을 누르세요.` };
+        if (picker) before.set(picker.id, picker.title);
+        there = usable(now).filter((win) => !isPicker(win) && before.get(win.id) !== win.title);
+      }
+      return { text: `기본 프로그램으로 열었어요: ${file}${there.length ? `\n${there.map(describe).join("\n")}` : "\n이미 열려 있던 창에 떴을 수 있어요. 더 할 일이 없으면 열었다고 말하고 끝내세요."}` };
     },
 
     async open_app(args) {
@@ -1472,6 +1568,8 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     },
 
     async app_tools(args) {
+      const without = needless(args.app);
+      if (without) return without;
       return apps ? apps.tools.app_tools(args, signal) : { text: "지금은 앱을 부를 수 없어요.", error: true };
     },
 
@@ -1518,6 +1616,8 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       return { text: `스킬을 넣었어요: ${skills.save(args)}` };
     },
     async use_app(args) {
+      const without = needless(args.app);
+      if (without) return without;
       if (apps) void showApp(args.app, apps.titleOf?.(args.app, args.tool) || "일하는 중");
       return apps ? apps.tools.use_app(args, signal) : { text: "지금은 앱을 부를 수 없어요.", error: true };
     },

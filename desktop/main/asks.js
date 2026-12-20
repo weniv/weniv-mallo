@@ -1,3 +1,5 @@
+const { wordFor } = require("./spoken");
+
 // 물을 때 보이는 말. 이 컴퓨터의 화면과 휴대폰 화면이 함께 쓴다.
 const ASKS = {
   send: ["보낼까요?", "보내기"],
@@ -29,7 +31,7 @@ const CAREFUL = new Set(["delete", "pay", "grant", "run"]);
 /** 물음에 제목과 단추 글을 붙인다 */
 const wordAsk = ({ id, kind, reason, rows }) => {
   const [title, yes] = ASKS[kind] || ASKS.unknown;
-  return { id, title, yes, careful: CAREFUL.has(kind), reason, rows };
+  return { id, kind, title, yes, say: wordFor(kind), careful: CAREFUL.has(kind), reason, rows };
 };
 
 module.exports = { ASKS, wordAsk };

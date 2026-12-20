@@ -167,6 +167,7 @@ const drawMore = () => {
 const drawAsk = () => {
   const { ask } = state;
   toggle($("#ask"), !!ask);
+  toggle($("#ask-say"), !!ask?.say && ["awake", "answer"].includes(state.ears));
   if (!ask || shownAsk === ask.id) return;
   shownAsk = ask.id;
   const { title, yes, careful } = ask;
@@ -174,6 +175,7 @@ const drawAsk = () => {
   $("#ask-title").textContent = title;
   $("#ask-reason").textContent = ask.reason;
   $("#ask-yes").textContent = yes;
+  $("#ask-say").textContent = ask.say ? `말로 하려면 “${ask.say}” 또는 “하지 마”` : "";
   $("#ask-always").textContent = ask.always === "이 일은 계속 허락" ? "이 종류의 일은 앞으로 묻지 않기" : ask.always || "";
   toggle($("#ask-always"), !!ask.always);
   $("#ask .ask-buttons").classList.toggle("three", !!ask.always);
@@ -446,6 +448,7 @@ const drawSettings = () => {
   fillSelect($("#hotkey"), state.hotkeys.map((value) => [value, HOTKEY_NAME(value)]), settings.hotkey);
   toggle($("#hotkey-error"), !state.hotkeyOk);
   $("#speak").checked = settings.speak;
+  $("#hands-free").checked = settings.handsFree;
   $$(".agent-free").forEach((box) => { box.checked = settings.agentFree; });
   $("#size").value = settings.size || "medium";
   $("#show-cursors").checked = settings.cursors;
@@ -514,7 +517,7 @@ const draw = () => {
   const sheet = open || asking;
   // 일하는 중에는 동그라미 상태여도 입력 막대 크기로 펴서 단계 글과 멈추기를 보인다(시트는 펴지 않는다). 대화 창이 열려 있으면 그쪽에서 본다
   const showWork = atWork && !state.talkOpen;
-  document.body.classList.toggle("small", small && !sheet && !state.listening && !state.hearing && !showWork);
+  document.body.classList.toggle("small", small && !sheet && !state.listening && !state.hearing && !showWork && state.ears !== "awake");
   if (document.body.classList.contains("small")) input.style.height = "";
   // 도는 고리는 실제로 일하는 동안만. Claude 앱의 다음 부탁을 기다릴 때는 돌리지 않는다
   document.body.classList.toggle("working", state.busy || state.hearing);
@@ -555,10 +558,11 @@ const draw = () => {
   toggle($("#mic"), !atWork);
   toggle($("#send"), !atWork);
   toggle($("#enter"), state.listening);
-  toggle($("#meter"), state.listening);
-  if (!state.listening) document.body.style.setProperty("--level", "0");
+  const hears = state.ears === "awake" || state.ears === "answer";
+  toggle($("#meter"), state.listening || hears);
+  if (!state.listening && !state.ears) document.body.style.setProperty("--level", "0");
   const waiting = state.guest && !state.busy;
-  const stepText = state.ask ? (state.talkOpen ? "대화 창에서 허락을 기다려요" : "허락을 기다리고 있어요") : waiting ? "Claude 앱의 다음 부탁을 기다려요" : state.step || "일하고 있어요";
+  const stepText = state.ask && hears && !state.talkOpen ? "듣고 있어요. 말로 대답해 주세요" : state.ask ? (state.talkOpen ? "대화 창에서 허락을 기다려요" : "허락을 기다리고 있어요") : waiting ? "Claude 앱의 다음 부탁을 기다려요" : state.step || "일하고 있어요";
   $("#step-text").textContent = stepText;
   $("#step").title = `${stepText} (누르면 대화 보기)`;
   $("#orb").title = atWork ? "일하는 중이에요. 막대의 멈추기 단추로 멈춰요" : "누르면 펴거나 최소화해요. 끌면 옮겨요";
@@ -566,9 +570,9 @@ const draw = () => {
   $("#new-chat").disabled = state.busy || !state.messages.length;
   $("#send").disabled = state.hearing || !connected;
   $("#mic").disabled = state.hearing || !connected;
-  $("#mic").classList.toggle("on", state.listening);
-  $("#mic").setAttribute("aria-label", state.listening ? "그만 듣기" : "말하기");
-  $("#input").placeholder = typing ? `${stepText} · 더 말하려면 적고 Enter` : state.listening ? "듣고 있어요. 다 말하면" : connected ? "무엇을 해 드릴까요?" : state.settings.ai === "claude" && (state.apps.desktop || state.apps.code) ? "Desktop·Claude Code에서 부탁해요" : "먼저 AI를 연결해 주세요";
+  $("#mic").classList.toggle("on", state.listening || hears);
+  $("#mic").setAttribute("aria-label", state.listening || hears ? "그만 듣기" : "말하기");
+  $("#input").placeholder = typing ? `${stepText} · 더 말하려면 적고 Enter` : state.listening ? "듣고 있어요. 다 말하면" : state.heard ? `“${state.heard}”` : state.ears === "awake" ? "듣고 있어요. 말해 주세요" : state.ears === "asleep" ? "“말로야” 하고 불러 주세요" : connected ? "무엇을 해 드릴까요?" : state.settings.ai === "claude" && (state.apps.desktop || state.apps.code) ? "Desktop·Claude Code에서 부탁해요" : "먼저 AI를 연결해 주세요";
   drawLive();
   grow();
   setText("hotkey", HOTKEY_NAME(state.settings.hotkey));
@@ -614,12 +618,16 @@ const send = () => {
   // 설정을 연 채로 부탁해도 대화와 답이 보이게 설정을 닫는다
   if (showSettings) openSettings(false);
   window.voice.hush();
-  void call("run", text).then((took) => {
+  const byVoice = spoken;
+  spoken = false;
+  void call("run", text, byVoice).then((took) => {
     if (took !== false || input.value) return;
     input.value = text;
     grow();
   });
 };
+const micProblem = (error) => (error.name === "NotAllowedError" ? "마이크를 쓸 수 없어요. Windows 설정의 개인 정보 → 마이크에서 데스크톱 앱을 허용해 주세요." : error.name === "NotFoundError" ? "마이크가 없어요. 마이크를 연결하거나 글로 적어 주세요." : `마이크를 켜지 못했어요: ${error.message}`);
+let spoken = false; // 입력 칸의 글이 말로 적은 것인지. 그러면 일하다 묻는 것에도 말로 대답할 수 있다
 const listen = async (deviceId) => {
   window.voice.hush();
   sendAfter = false;
@@ -638,20 +646,42 @@ const listen = async (deviceId) => {
         sendAfter = false;
         const text = pcm ? await call("voice", pcm, lastLoud) : "";
         if (!pcm) await call("listening", false);
-        if (text) write(text);
+        if (text) {
+          write(text);
+          spoken = true;
+        }
         if (document.hasFocus()) input.focus();
         if (go && (text || !pcm)) send();
       },
     });
   } catch (error) {
-    const denied = error.name === "NotAllowedError";
-    const problem = denied ? "마이크를 쓸 수 없어요. Windows 설정의 개인 정보 → 마이크에서 데스크톱 앱을 허용해 주세요." : error.name === "NotFoundError" ? "마이크가 없어요. 마이크를 연결하거나 글로 적어 주세요." : `마이크를 켜지 못했어요: ${error.message}`;
-    call("listening", false, problem);
+    call("listening", false, micProblem(error));
   }
 };
 window.mallo.on("listen-start", listen);
 window.mallo.on("listen-stop", () => window.voice.stop());
-window.mallo.on("speak", (text) => window.voice.speak(text));
+window.mallo.on("speak", (line) => {
+  if (typeof line === "string") window.voice.speak(line);
+  else window.voice.speak(line.text, () => line.tell && !window.voice.speaking() && call("spoke"));
+});
+// 말로만 쓰기: 본체가 귀를 열고 닫으라고 한다. 소리는 토막으로 잘라 본체에 넘기고, 무엇을 할지는 본체가 정한다
+window.mallo.on("ears", async ({ on, deviceId }) => {
+  if (!on) {
+    window.voice.listenOff();
+    if (!state?.listening) document.body.style.setProperty("--level", "0");
+    return;
+  }
+  try {
+    await window.voice.listenOn({
+      deviceId,
+      onLevel: (value) => document.body.style.setProperty("--level", String(value)),
+      onTalking: (active) => call("ears-talking", active),
+      onSegment: (pcm, began) => call("ears-heard", pcm, began),
+    });
+  } catch (error) {
+    call("ears-failed", micProblem(error));
+  }
+});
 window.mallo.on("state", (next) => {
   const before = state;
   state = next;
@@ -817,7 +847,10 @@ $("#composer").addEventListener("submit", (event) => {
   }
   if (!state.hearing) send();
 });
-input.addEventListener("input", grow);
+input.addEventListener("input", () => {
+  if (!input.value.trim()) spoken = false;
+  grow();
+});
 // 듣는 동안 입력 칸을 누르면 듣기를 멈추고, 알아들은 글을 고칠 수 있게 둔다. 평소에는 대화를 편다
 input.addEventListener("pointerdown", () => {
   if (state?.listening) window.voice.cancel();
@@ -946,6 +979,7 @@ $("#phone-copy").addEventListener("click", async (event) => {
   setTimeout(() => { event.target.textContent = "연결 주소 복사"; }, 1500);
 });
 $("#speak").addEventListener("change", (event) => call("settings", { speak: event.target.checked }));
+$("#hands-free").addEventListener("change", (event) => call("settings", { handsFree: event.target.checked }));
 $$(".agent-free").forEach((box) => box.addEventListener("change", (event) => call("settings", { agentFree: event.target.checked })));
 $("#size").addEventListener("change", (event) => call("settings", { size: event.target.value }));
 $("#show-cursors").addEventListener("change", (event) => call("settings", { cursors: event.target.checked }));

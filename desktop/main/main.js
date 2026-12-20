@@ -23,6 +23,7 @@ const { writeAtomic } = require("./atomic");
 const { installCrashGuard } = require("./crash");
 const { addMessage } = require("./messages");
 const { wordAsk } = require("./asks");
+const { createEars } = require("./ears");
 const { startBridge } = require("./bridge");
 const { createChatGPT, USAGE_URL } = require("./ai/chatgpt");
 const { keepClipboard } = require("./clipboard");
@@ -161,6 +162,9 @@ function start() {
     listening: false,
     hearing: false,
     ask: null,
+    ears: "", // 말로만 쓰기: "asleep"(부르기를 기다림)·"awake"(듣는 중)·"answer"(물음의 대답만 듣는 중)·""(닫힘)
+    heard: "", // 알아들었지만 아직 시작하지 않은 말
+    earsError: "",
     welcome: false,
     chatgpt: { connected: false, email: "", planEnabled: false, signing: false, models: [], error: "" },
     claude: { connected: false, models: CLAUDE_MODELS, error: "" },
@@ -195,6 +199,7 @@ function start() {
   let talk = null; // 대화 창
   const push = () => {
     phone?.changed();
+    syncEars();
     if (sending) return;
     sending = setTimeout(() => {
       sending = null;
@@ -203,6 +208,28 @@ function start() {
     }, 30);
   };
   let phone = null;
+  // ── 말로만 쓰기 ──
+  let ears = null;
+  let askAt = 0;
+  let earsSent = "";
+  /** 화면의 마이크를 열고 닫는다. 잠금 화면에서와, 글로 받아 적는 동안에는 닫는다 */
+  const syncEars = () => {
+    if (!ears || !panel || panel.isDestroyed()) return;
+    const { awake, pending } = ears.status();
+    const free = settings.get("handsFree");
+    const may = !locked && !state.listening && !state.hearing && state.sttReady && !state.earsError;
+    state.ears = !may ? "" : free && provider().connected ? (awake || state.ask ? "awake" : "asleep") : state.ask && state.run?.spoken ? "answer" : "";
+    state.heard = pending;
+    const want = JSON.stringify([!!state.ears, settings.get("microphone")]);
+    if (want === earsSent) return;
+    earsSent = want;
+    panel.webContents.send("ears", { on: !!state.ears, deviceId: settings.get("microphone") });
+  };
+  const speakOut = (text) => {
+    if (!text || locked || !panel || panel.isDestroyed()) return;
+    ears.voicing(true);
+    panel.webContents.send("speak", { text, tell: true });
+  };
   let locked = false;
   let lastMessage = Date.now();
   const say = (role, text, extra = {}) => {
@@ -303,6 +330,7 @@ function start() {
 
   // ── 묻기 ──
   let answerAsk = null;
+  let askOnTop = null;
   let byPhone = false; // 지금 하는 일을 휴대폰에서 부탁했다
   const askQueue = []; // 한 번에 하나만 보인다. 나머지는 차례를 기다린다
   let askSeq = 0;
@@ -331,6 +359,7 @@ function start() {
       showNextAsk();
     };
     const topic = item.topic;
+    askAt = Date.now();
     state.ask = { ...wordAsk({ id, kind: item.kind, reason: item.reason, rows: item.rows }), always: item.always ? ALWAYS_TEXT : "", topic: topic || 0, topicTitle: topic ? past.titleOf(topic) || titleFrom(state.run?.text) : "" };
     cursors.finish(); // 묻는 글을 커서가 가리지 않게 들어가 있는다
     if (!state.talkOpen) showPanel({ focus: false });
@@ -340,7 +369,14 @@ function start() {
       talk.moveTop();
       talk.flashFrame(true);
     }
+    // 늦게 뜬 다른 창이 물음을 덮지 않게 한다
+    clearInterval(askOnTop);
+    askOnTop = setInterval(() => {
+      if (!state.ask) clearInterval(askOnTop);
+      else if (!state.talkOpen && panel && !panel.isDestroyed() && panel.isVisible()) panel.moveTop();
+    }, 1500);
     push();
+    if (!item.byPhone && state.ears) ears.asked(state.ask);
   };
   /** always: '계속 허락' 단추도 보인다. 그것을 누르면 "always"로 답한다 */
   const ask = ({ kind, reason, rows, always = false }) =>
@@ -401,7 +437,7 @@ function start() {
   };
 
   let used = []; // 지금 부탁에서 AI가 읽은 위키 쪽 (답 아래에 보여 준다)
-  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), keepClipboard: () => keepClipboard(clipboard, ClipboardItem), reopen, openFolder: (folder) => shell.openPath(folder), hints: hints(), logins, places, apps: family, skills, past: { search: (options) => past.search({ ...options, sessionOnly: !settings.get("remember") }) }, wiki: { on: () => settings.get("remember"), index: wiki.index, read: (title) => {
+  const newDesk = () => createDesk({ hand, readClipboard: () => clipboard.readText(), keepClipboard: () => keepClipboard(clipboard, ClipboardItem), reopen, openFolder: (folder) => shell.openPath(folder), free: () => settings.get("agentFree"), hints: hints(), logins, places, apps: family, skills, past: { search: (options) => past.search({ ...options, sessionOnly: !settings.get("remember") }) }, wiki: { on: () => settings.get("remember"), index: wiki.index, read: (title) => {
     const text = wiki.read(title);
     if (text !== null && !used.includes(title)) used.push(title);
     return text;
@@ -667,7 +703,7 @@ function start() {
     const images = Array.isArray(from.images) ? from.images.slice(0, 6) : [];
     // 기억하기를 켰으면 그림도 대화와 함께 잠가 둔다
     const imageNames = settings.get("remember") ? images.map((image) => { try { return past.saveImage(image); } catch { return null; } }).filter(Boolean) : []; // 디스크가 가득 차 그림을 못 잠가도 부탁은 한다
-    state.run = { topic, text, notes: [], pending: [], steps: [], images: imageNames, count: images.length, at: Date.now() };
+    state.run = { topic, text, spoken: from.spoken === true, notes: [], pending: [], steps: [], images: imageNames, count: images.length, at: Date.now() };
     // 어디서 시킨 부탁인지. 대화 창에서 시킨 것은 위젯을 펴거나 접지 않는다
     state.via = from.via || (from.phone ? "phone" : "widget");
     state.topicsRev += 1;
@@ -713,13 +749,15 @@ function start() {
       const result = AGENTS.has(runAi) ? await agentRun(text, { images, topic }) : await agent.run(text, stopper.signal, { images, inbox: () => state.run.pending.splice(0) });
       const answer = state.messages.findLast((message) => message.role === "ai");
       if (answer && used.length) answer.wiki = [...used];
-      if (settings.get("speak")) panel?.webContents.send("speak", result.text);
+      if (settings.get("handsFree") && !byPhone) ears.finished(result.text);
+      else if (settings.get("speak")) panel?.webContents.send("speak", result.text);
       remember(said(text), result.text, turnOf("done"));
       log.add({ type: "done", steps: result.steps });
     } catch (error) {
       if (faulted) say("error", "문제가 생겨 멈췄어요. 다시 한 번 부탁해 주세요.");
       else if (stopper.signal.aborted || error.code === "STOPPED") say("note", "멈췄어요.");
       else {
+        if (settings.get("handsFree") && !byPhone) ears.finished(error.message);
         say("error", error.message, error.manageUrl ? { link: "usage", linkText: "사용량 관리" } : {});
         if (error.code === "SIGNED_OUT") {
           refreshAccounts();
@@ -756,6 +794,7 @@ function start() {
   };
   const AGENT_HINT = (index, skillList) => `너는 weniv mallo 창에서 사용자의 부탁을 받는다. 사용자는 개발자가 아닐 수 있다.
 - 파일·폴더를 만들고 읽고 지우고 옮기는 일은 먼저 명령이나 파일 도구로 한다. 폴더 이름이 '문서'여도 파일 탐색기 화면을 누르지 않는다. 화면을 보고 누르는 weniv-mallo 도구는 사용자가 화면의 프로그램(카카오톡, 브라우저, 메일, 메모장 등)을 쓰라고 했거나 다른 길이 없을 때만 쓴다.
+- 파일이나 폴더를 열어 보여 달라고 하면 weniv-mallo의 open_file로 기본 프로그램에서 연다. 열거나 보기만 하는 일에 앱을 설치하지 않는다.
 - 그런 화면 일은 weniv-mallo 도구로 한다. 먼저 look으로 화면을 읽는다.
 - 한글 문서(hwpx)·엑셀·PDF는 weniv-mallo의 app_tools로 쓰는 법을 읽고 use_app으로 만든다.
 - 새로 만드는 파일은 따로 말이 없으면 이 폴더(문서\\weniv mallo)에 둔다.
@@ -1247,7 +1286,28 @@ function start() {
 
   // ── 듣기 ──
   let voiceTo = ""; // "talk"이면 알아들은 글을 대화 창의 입력 칸에 넣는다
+  ears = createEars({
+    context: () => ({ on: settings.get("handsFree"), busy: state.busy || state.guest, guest: state.guest, ask: state.ask, askAt }),
+    run: (text) => void run(text, { spoken: true, via: "widget" }),
+    note: (text) => (state.run ? talkSend({ text, topic: state.run.topic }) : null),
+    stop: () => stop(),
+    answer: (id, value) => {
+      log.add({ type: "voice-answer", answer: value === false ? "거절" : "허용" });
+      answerAsk?.(id, value);
+    },
+    speak: speakOut,
+    changed: () => {
+      if (ears.status().awake && !panel?.isVisible()) showPanel({ focus: false });
+      push();
+    },
+  });
   const listen = () => {
+    // 말로만 쓰기를 켜 두었으면 받아 적지 않고 바로 듣는다
+    if (settings.get("handsFree") && state.ears && !state.hearing) {
+      showPanel({ focus: false });
+      ears.toggle();
+      return;
+    }
     if (state.busy || state.hearing) return;
     if (!state.listening) voiceTo = "";
     state.sttReady = stt.ready();
@@ -1295,14 +1355,14 @@ function start() {
 
   on("ready", () => state);
   // 막 다른 부탁(휴대폰)이 시작됐으면 거짓을 돌려줘 적은 글을 화면이 되돌려 놓는다
-  on("run", (text) => {
+  on("run", (text, spoken) => {
     // 일하는 중에 적은 말은 대화 창과 같이 이 주제에 바로 넣는다
     if (state.busy && state.run && !state.guest) {
       talkSend({ text, topic: state.run.topic });
       return true;
     }
     const free = !state.busy;
-    void run(text);
+    void run(text, { spoken: spoken === true });
     return free;
   });
   on("stop", stop);
@@ -1383,6 +1443,30 @@ function start() {
     setTrayMenu();
     push();
   });
+  // 말로만 쓰기: 화면이 말 한 토막의 소리를 보내면 글로 바꿔 뜻을 정한다
+  on("ears-talking", (active) => {
+    ears.talking(active === true);
+    if (active && state.ears) stt.warm();
+  });
+  let earLine = Promise.resolve(); // 말한 차례대로 듣는다
+  on("ears-heard", (pcm, began) => {
+    earLine = earLine.then(async () => {
+      if (!state.ears || !(pcm?.byteLength > 0)) return ears.heard("", 0);
+      let text = "";
+      try {
+        text = await stt.transcribe(Buffer.from(pcm));
+      } catch (error) {
+        log.add({ type: "stt-error", message: error.message });
+      }
+      if (state.ears) ears.heard(text, Number(began) || 0);
+    });
+    return earLine;
+  });
+  on("ears-failed", (problem) => {
+    state.earsError = String(problem || "");
+    if (problem) say("error", problem);
+  });
+  on("spoke", () => ears.voicing(false));
   // 말하는 동안 지금까지의 소리를 글로 바꿔 보여 준다
   let live = [];
   const dropLive = (keep) => {
@@ -1428,6 +1512,12 @@ function start() {
   on("settings", (changes) => {
     const before = settings.all();
     settings.set(changes || {});
+    if (before.handsFree !== settings.get("handsFree")) {
+      state.earsError = "";
+      if (settings.get("handsFree")) ears.wake();
+      else ears.sleep();
+    }
+    if (before.microphone !== settings.get("microphone")) state.earsError = "";
     if (before.hotkey !== settings.get("hotkey")) applyHotkey();
     if (before.remember && !settings.get("remember")) {
       tidying?.abort();

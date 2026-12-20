@@ -87,6 +87,9 @@ const RUNS = /\.(exe|msi|msix|msixbundle|appx|appxbundle|appinstaller|bat|cmd|co
 const RUNS_NAME = /\.(exe|msi|msix|msixbundle|appx|appxbundle|appinstaller|bat|cmd|com|ps1|psm1|psd1|vbs|vbe|jse?|wsf|wsh|wsc|sct|hta|scr|pif|lnk|url|website|reg|jar|cpl|msc|inf|pyw?|appref-ms|application|gadget|ahk|settingcontent-ms|library-ms|search-ms|scf|jnlp|ps1xml|dll|ocx|sys|chm|xll|xlam|xla|ppam|wll|iso|img|vhdx?|theme|themepack|rdp)["'.\s]*$/i;
 /** 열어도 되는 문서·그림 (매크로가 든 문서는 뺀다) */
 const DOCUMENT = /\.(txt|md|pdf|docx|xlsx|pptx|hwp|hwpx|csv|png|jpe?g|gif|webp|bmp|mp4|mov|mkv|mp3|wav|m4a)$/i;
+/** 기본 프로그램으로 바로 열어도 되는 것. 문서·그림에 웹 문서와 글 파일을 더한다 */
+const OPENABLE = /\.(html?|svg|json|xml|log|srt|vtt|zip|heic|webm|avi|m4v|ogg|flac)$/i;
+const isOpenable = (name) => DOCUMENT.test(String(name || "").trim()) || OPENABLE.test(String(name || "").trim());
 /** 열쇠·비밀번호가 든 파일. 화면의 글에 속아 보내지 않게 아예 막는다 */
 const SECRET_FILE = /([\\/]\.(ssh|aws|gnupg|kube|docker|claude|codex|config|azure|oci|terraform\.d)[\\/]|[\\/]\.git[\\/]config$|[\\/]\.(gitconfig|claude\.json|vault-token|[a-z]+_history)$|[\\/]wallet\.dat$|[\\/]\.env[^\\/]*$|\.env$|[\\/]\.(git-credentials|npmrc|netrc|pgpass|pypirc)$|\.(pem|pfx|p12|key|ppk|kdbx?|jks|keystore)$|[\\/](id_(rsa|dsa|ecdsa|ed25519)|login data|cookies|credentials?(\.json)?|token(s)?\.(json|md|txt))$|[\\/]npki[\\/]|[\\/]ssh_host_[a-z0-9_]+_key$|[\\/]_netrc$|[\\/]\.htpasswd$|[\\/]client_secret[^\\/]*\.json$|[\\/]service[-_ ]?account[^\\/]*\.json$|[\\/]secrets?\.(json|ya?ml|toml|ini)$|\.ovpn$|[\\/]appdata[\\/](local|locallow|roaming)[\\/])/i;
 /** 윈도우 시스템 폴더와 프로그램 공용 자료 (계정 DB·열쇠가 있다). 보내거나 앱으로 고치지 않는다 */
@@ -344,6 +347,8 @@ const judge = (action, context = {}) => {
   // 줄 지우기(Ctrl+U)·되돌려 지우기(백스페이스)·ESC 같은 제어 문자는 화면에 보이는 글과 실제로 남는 글을 다르게 만든다. 쓸 일이 없다
   if (type === "type_text" && CONTROL.test(String(action.text ?? ""))) return deny("글에 화면에 보이지 않는 제어 문자가 들어 있어 넣지 않아요. 보이는 글자만 넣으세요.");
 
+  if (isPicker(win) && (type === "click" || type === "press_keys")) return checkPicker(action, context.opening);
+
   if (TERMINALS.has(exeBase(win.app))) {
     if (type === "type_text") {
       const text = String(action.text ?? "");
@@ -451,6 +456,31 @@ const checkSendPath = (file) => {
 };
 
 /**
+ * 파일이나 폴더를 기본 프로그램으로 열어도 되는지. 폴더와 문서는 묻지 않고, 실행될 수 있는 것은 묻는다
+ * @param {string} file 전체 경로
+ * @param {boolean} folder 폴더인 것을 확인했는지
+ */
+const checkOpenPath = (file, folder = false) => {
+  const value = String(file || "").trim();
+  if (farShare(value)) return deny(NO_REMOTE);
+  if (!/^([a-z]:[\\/]|\\\\[^\\/]+[\\/])/i.test(value)) return deny("이 컴퓨터에 있는 파일이나 폴더의 전체 경로(C:\\부터)를 주세요.");
+  if (CONTROL.test(value) || NEWLINE.test(value) || value.slice(2).includes(":")) return deny("파일 이름이 올바르지 않아요.");
+  if (folder) return allow();
+  // 다른 프로그램이 임시 폴더에 만든 문서는 열어도 된다 (AppData의 다른 곳에는 설정과 열쇠가 있다)
+  if (secretFile([value.replace(/[\\/]appdata[\\/]local[\\/]temp[\\/]/i, "\\temp\\")])) return deny(NO_SECRET);
+  if (isOpenable(value) && !RUNS_NAME.test(value)) return allow();
+  return confirm("open", `열면 프로그램이 실행될 수 있는 파일이에요: ${path.basename(value)}`);
+};
+
+/** Windows의 '이 파일을 열 앱 선택' 창. opening은 그 창에 적힌 확장자(.pdf) */
+const isPicker = (win) => exeBase(win?.app) === "openwith";
+const checkPicker = (action, opening) => {
+  if (action.type === "press_keys") return /^(escape|esc|up|down|tab)$/.test(normalizeKeys(action.keys).join("+")) ? allow() : deny("앱을 고르는 창이에요. 키를 누르지 말고 목록에서 기본 앱을 누른 뒤 '한 번만'을 click으로 누르세요.");
+  if (/(항상|always)/i.test(`${plain(action.element?.label)} ${action.label || ""}`)) return confirm("change", "이 종류의 파일을 여는 기본 앱이 바뀌어요. '한 번만'을 누르면 묻지 않고 열려요.");
+  return isOpenable(`파일${opening || ""}`) ? allow() : confirm("open", "고른 앱으로 파일을 열어요. 어떤 파일인지 확인해 주세요.");
+};
+
+/**
  * 위니브 앱으로 만들거나 고치려는 파일의 자리가 괜찮은지. 문서·표·그림이 아닌 것(실행되는 파일, 시작 프로그램 폴더, 열쇠·시스템 폴더)에는 쓰지 않는다.
  * 괜찮으면 null, 아니면 까닭
  */
@@ -481,4 +511,6 @@ const isSecretName = (label) => SECRET.test(plain(label));
 const isFolderBar = (label) => FOLDER_BAR.test(label || "");
 const isOmnibox = (label) => OMNIBOX.test(label || "");
 
-module.exports = { SECRET_FILE, SYSTEM_DIR, plain, checkWritePath, judge, outgoing, checkSendPath, secretFile, isFolderBar, isOmnibox, isSettings, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };
+const isRunnableName = (name) => RUNS_NAME.test(String(name || ""));
+
+module.exports = { TERMINALS, isOpenable, isRunnableName, isPicker, isNear, carries, restOf, checkOpenPath, SECRET_FILE, SYSTEM_DIR, plain, checkWritePath, judge, outgoing, checkSendPath, secretFile, isFolderBar, isOmnibox, isSettings, isSecretName, checkWindow, checkUrl, riskOfLabel, isSecretField, normalizeKeys, exeBase, BLOCKED_EXE, BROWSERS, EDITORS };

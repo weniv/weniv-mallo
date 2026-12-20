@@ -12,7 +12,7 @@ test("묻기 창의 세 단추 표시는 묻기 창 안의 묶음에 붙는다",
 
 test("위젯에서 일하는 중에 적은 말도 대화 창처럼 같은 주제에 바로 들어간다", () => {
   const main = read("desktop/main/main.js");
-  assert.match(main, /on\("run", \(text\) => \{[\s\S]{0,400}talkSend\(\{ text, topic: state\.run\.topic \}\)/);
+  assert.match(main, /on\("run", \(text, spoken\) => \{[\s\S]{0,400}talkSend\(\{ text, topic: state\.run\.topic \}\)/);
   assert.match(read("desktop/renderer/app.js"), /const typing = state\.busy && !!state\.run/);
 });
 

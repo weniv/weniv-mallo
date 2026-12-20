@@ -1,33 +1,33 @@
 {
   "wedocs": {
-    "version": "1.7.3",
-    "url": "https://github.com/weniv/wenote-releases/releases/download/wedocs-v1.7.3/wedocs-1.7.3-windows-x64-setup.exe",
-    "size": 160108056,
-    "sha256": "6376717c3f504ecd984b07f9528466ce27857ec2020795dd3910c6683735de2f"
+    "version": "1.7.4",
+    "url": "https://github.com/weniv/wenote-releases/releases/download/wedocs-v1.7.4/wedocs-1.7.4-windows-x64-setup.exe",
+    "size": 160120040,
+    "sha256": "7a46a3ee2e4c87bd13298ec42d524bbbe900e83479c5e3add646d164645fe534"
   },
   "wesheet": {
-    "version": "0.8.1",
-    "url": "https://github.com/weniv/wenote-releases/releases/download/wesheet-v0.8.1/wesheet-0.8.1-windows-x64-setup.exe",
-    "size": 112971184,
-    "sha256": "6ba13c4fa5a1af00d9154141004a14f88641f5e8c7114be9afa8b36a62c305d7"
+    "version": "0.8.2",
+    "url": "https://github.com/weniv/wenote-releases/releases/download/wesheet-v0.8.2/wesheet-0.8.2-windows-x64-setup.exe",
+    "size": 112980328,
+    "sha256": "6a54050b2a6ac0d34677be4a07b18512d1e7bc73370ce9c1533e17c704049a84"
   },
   "wepdf": {
-    "version": "0.9.2",
-    "url": "https://github.com/weniv/wenote-releases/releases/download/wepdf-v0.9.2/wepdf-0.9.2-windows-x64-setup.exe",
-    "size": 135547648,
-    "sha256": "a2485edf26c646f7f52dbed8103b29d6d863929358f4da636dd32812a79bc084"
+    "version": "0.10.0",
+    "url": "https://github.com/weniv/wenote-releases/releases/download/wepdf-v0.10.0/wepdf-0.10.0-windows-x64-setup.exe",
+    "size": 135594104,
+    "sha256": "45f924375680c692f4376bf499b4a28f8a8dffa93af69e5d36555d91a825f644"
   },
   "wecut": {
-    "version": "0.11.0",
-    "url": "https://github.com/weniv/wenote-releases/releases/download/wecut-v0.11.0/wecut-0.11.0-windows-x64-setup.exe",
-    "size": 161778360,
-    "sha256": "b813ec2147084df1db3fb8bf12ae878cebf6ad8682a3700f4246cf00641a5af9"
+    "version": "0.11.1",
+    "url": "https://github.com/weniv/wenote-releases/releases/download/wecut-v0.11.1/wecut-0.11.1-windows-x64-setup.exe",
+    "size": 161814344,
+    "sha256": "c815c10776f01ce4832b4562917af32450df39cb956a9e73231f3374528eba5b"
   },
   "wenote": {
-    "version": "0.11.2",
-    "url": "https://github.com/weniv/wenote-releases/releases/download/wenote-v0.11.2/wenote-0.11.2-windows-x64-setup.exe",
-    "size": 131089784,
-    "sha256": "8159d77874f340248917792e88854bd90231d70a6f5fa0f3f54510aadc3bcc71"
+    "version": "0.11.3",
+    "url": "https://github.com/weniv/wenote-releases/releases/download/wenote-v0.11.3/wenote-0.11.3-windows-x64-setup.exe",
+    "size": 131100752,
+    "sha256": "abddb4da8bdd7ae7b827ca4e5c22e6e027c734904519f74f5cc73045cd3028d7"
   },
   "wepick": {
     "version": "0.4.1",

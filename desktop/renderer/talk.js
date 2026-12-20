@@ -468,9 +468,9 @@ const drawAsk = () => {
       for (const item of buttons) item.disabled = false;
     }, 500);
   }
-  yes.addEventListener("click", () => call("answer", ask.id, true));
+  yes.addEventListener("click", (event) => event.isTrusted && call("answer", ask.id, true));
   no.addEventListener("click", () => call("answer", ask.id, false));
-  always?.addEventListener("click", () => call("answer", ask.id, "always"));
+  always?.addEventListener("click", (event) => event.isTrusted && call("answer", ask.id, "always"));
   const go = here || !owner ? null : button("그 대화로 가기");
   go?.addEventListener("click", () => pick(owner));
   pin.replaceChildren(

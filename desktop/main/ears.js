@@ -2,21 +2,26 @@
 //
 // 자는 중에는 "말로야"라고 불러야만 깬다. 깨면 듣다가, 말이 끝나고 잠깐 조용하면 일을 시작한다.
 // 일하는 중에는 "멈춰"와 더 하는 말을, 묻는 중에는 대답을 듣는다. 한동안 말이 없으면 다시 잔다.
-const { answerOf, wordFor, callOf, isStop, isSleep, isWhole, questionOf, briefly } = require("./spoken");
+const { answerOf, wordFor, callOf, isStop, isSleep, isWhole, questionOf, portion, wantOf, statusLine } = require("./spoken");
 
 const AWAKE_MS = 45_000; // 마지막 말이나 답 뒤로 이만큼 조용하면 잔다
 /** 말이 멎고 시작하기까지 (소리를 모으는 쪽이 이미 0.7초를 기다린 뒤다). 다 한 말 같으면 짧게, 이어질 말 같으면 길게 */
 const WHOLE_MS = 1300;
 const PART_MS = 3500;
+/** 말로 시킨 일이 길어지면 지금 무엇을 하는지 알린다: 처음과, 그 뒤로 */
+const FIRST_NEWS_MS = 20_000;
+const NEWS_MS = 60_000;
+/** 물음에 대답이 없으면 한 번 더 알려 준다 */
+const NUDGE_MS = 20_000;
 
 /**
  * @param {{
- *   context: () => { on: boolean, busy: boolean, guest: boolean, ask: object|null, askAt: number },
+ *   context: () => { on: boolean, busy: boolean, guest: boolean, ask: object|null, askAt: number, work?: { step: string, at: number } },
  *   run: (text: string) => void, note: (text: string) => void, stop: () => void, answer: (id: number, value: any) => void,
- *   speak: (text: string) => void, changed: () => void, now?: () => number
- * }} options on: 말로만 쓰기를 켰는지. 꺼 두어도 말로 시킨 일의 물음에는 말로 대답할 수 있다
+ *   speak: (text: string) => void, view?: (want: string) => void, renew?: (ask: object) => object|null, changed: () => void, now?: () => number
+ * }} options view: 대화를 펴고 접거나 글씨를 키운다. renew: 물음을 다시 읽기 전에 번호를 바꿔 앞서 누른 허락을 못 쓰게 한다. on: 말로만 쓰기를 켰는지. 꺼 두어도 말로 시킨 일의 물음에는 말로 대답할 수 있다
  */
-const createEars = ({ context, run, note, stop, answer, speak, changed, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) => {
+const createEars = ({ context, run, note, stop, answer, speak, view = () => {}, renew = (ask) => ask, changed, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) => {
   let awake = false;
   let pending = "";
   let commit = null;
@@ -24,6 +29,30 @@ const createEars = ({ context, run, note, stop, answer, speak, changed, now = Da
   let hinted = 0; // 어떻게 대답하는지 이미 알려 준 물음
   let talking = false; // 사용자가 말하는 중
   let voicing = false; // 앱이 소리 내어 말하는 중
+  let told = { now: "", later: "" }; // 마지막에 읽은 답과, 아직 읽지 않은 나머지
+  let news = null;
+  let nudge = null;
+  let newsStep = "";
+
+  /** 답을 읽을 만큼 읽고, 남으면 이어 들을 수 있다고 알린다 */
+  const read = (text) => {
+    told = portion(text);
+    if (told.now) speak(told.later ? `${told.now} 더 들으려면 계속 읽어 줘 라고 해 주세요.` : told.now);
+  };
+  /** 말로 시킨 일이 오래 걸리면 화면을 보지 않아도 알게 소리로 알린다 */
+  const tellNews = (wait) => {
+    clearTimer(news);
+    news = setTimer(() => {
+      const { on, busy, guest, ask, work } = context();
+      if (!on || !busy || guest) return;
+      if (!ask && !talking && !voicing) {
+        const line = statusLine(work, now());
+        speak(work?.step && work.step === newsStep ? "조금 더 걸려요." : `아직 하고 있어요. ${line}`);
+        newsStep = work?.step || "";
+      }
+      tellNews(NEWS_MS);
+    }, wait);
+  };
 
   const rest = () => {
     clearTimer(nap);
@@ -61,23 +90,50 @@ const createEars = ({ context, run, note, stop, answer, speak, changed, now = Da
       changed();
       // 기다리는 사이에 다른 일이 시작됐으면 하던 일에 보탠다
       if (context().busy) note(text);
-      else run(text);
+      else {
+        speak("네, 잠시만요.");
+        newsStep = "";
+        run(text);
+        tellNews(FIRST_NEWS_MS);
+      }
     }, isWhole(pending) ? WHOLE_MS : PART_MS);
   };
 
+  const howTo = (ask) => `${wordFor(ask.kind)}, 또는 하지 마 라고 말해 주세요.`;
   const reply = (ask, text) => {
-    const said = answerOf(text, { kind: ask.kind, always: !!ask.always });
-    if (said === "yes") answer(ask.id, true);
-    else if (said === "always") answer(ask.id, "always");
+    const said = answerOf(text, { kind: ask.kind, always: !!ask.always, runs: !!ask.runs });
+    if (said) clearTimer(nudge);
+    if (said === "yes" || said === "always") answer(ask.id, said === "always" ? "always" : true);
     else if (said === "no") {
       answer(ask.id, false);
       // "아니, 그거 말고 194번 폴더 열어 줘"처럼 이어 한 말은 하던 일에 알린다
       if (text.replace(/\s/g, "").length > 10) note(text);
     } else if (isStop(text)) stop();
-    else if (hinted !== ask.id) {
+    else if (said === "again") {
+      const fresh = renew(ask) || ask;
+      hinted = fresh.id;
+      speak(questionOf(fresh));
+    } else if (hinted !== ask.id) {
       hinted = ask.id;
-      speak(said === "careful" ? `중요한 일이라 확실히 말해 주세요. ${wordFor(ask.kind)}, 또는 하지 마.` : `${wordFor(ask.kind)}, 또는 하지 마 라고 말해 주세요.`);
+      speak(`${said === "careful" ? "확실히 말해 주세요. " : ""}${howTo(ask)}`);
     }
+  };
+  /** 일을 시키는 말이 아니라 mallo에게 바로 하는 말이면 하고 true */
+  const serve = (text) => {
+    const want = wantOf(text);
+    if (!want) return false;
+    const { busy, work } = context();
+    if (want === "status" || (busy && want === "again")) {
+      if (!busy) return false; // "다 했어?"는 앞의 일을 묻는 말일 수 있어 AI가 답한다
+      speak(statusLine(work, now()));
+    } else if (want === "again") {
+      if (!told.now) return false;
+      speak(told.now);
+    } else if (want === "more") {
+      if (!told.later) return false;
+      read(told.later);
+    } else view(want);
+    return true;
   };
 
   return {
@@ -85,7 +141,7 @@ const createEars = ({ context, run, note, stop, answer, speak, changed, now = Da
     sleep,
     /** 단축키나 마이크 단추: 자고 있으면 깨우고, 듣고 있으면 재운다 */
     toggle: () => (awake ? sleep() : wake()),
-    status: () => ({ awake, pending }),
+    status: () => ({ awake, pending, voicing }),
     /** 말소리가 시작되거나 멎었다. 말하는 동안에는 시작하지 않는다 */
     talking(active) {
       talking = active;
@@ -120,7 +176,7 @@ const createEars = ({ context, run, note, stop, answer, speak, changed, now = Da
         } else if ((awake || called) && after && !guest) {
           if (!awake) wake();
           rest();
-          note(after);
+          if (!serve(after)) note(after);
         }
         return;
       }
@@ -140,6 +196,7 @@ const createEars = ({ context, run, note, stop, answer, speak, changed, now = Da
         drop();
         return changed();
       }
+      if (!pending && serve(after)) return;
       pending = [pending, after].filter(Boolean).join(" ").slice(0, 4000);
       arm();
       changed();
@@ -149,19 +206,26 @@ const createEars = ({ context, run, note, stop, answer, speak, changed, now = Da
       drop();
       if (context().on) wake();
       speak(questionOf(ask));
+      clearTimer(nudge);
+      nudge = setTimer(() => {
+        if (context().ask?.id !== ask.id || talking || hinted === ask.id) return;
+        hinted = ask.id;
+        speak(`대답을 기다리고 있어요. ${howTo(ask)}`);
+      }, NUDGE_MS);
     },
     /** 일이 끝났다. 답을 읽고 이어서 듣는다 */
     finished(text) {
+      clearTimer(news);
       if (!context().on) return;
       wake();
-      speak(briefly(text));
+      read(text);
     },
     close() {
-      clearTimer(nap);
+      for (const timer of [nap, news, nudge]) clearTimer(timer);
       drop();
       awake = false;
     },
   };
 };
 
-module.exports = { createEars, AWAKE_MS, WHOLE_MS, PART_MS };
+module.exports = { createEars, AWAKE_MS, WHOLE_MS, PART_MS, FIRST_NEWS_MS, NEWS_MS, NUDGE_MS };

@@ -6,7 +6,7 @@ const { writeAtomic } = require("./atomic");
 
 const writeFile = (file, data) => writeAtomic(file, data);
 
-const DEFAULTS = { ai: "chatgpt", chatgptModel: "", claudeModel: "claude-opus-5-5", codexModel: "", claudeCodeModel: "", agentFree: true, freeTold: false, talkZoom: 0, localModel: "", localUrl: "", skillsOff: "", hotkey: "Control+Alt+H", speak: false, handsFree: false, microphone: "", keepLogDays: 30, welcomed: false, phone: false, phoneAwake: true, clear: 15, size: "medium", cursors: true, spot: "", remember: true, workFolder: "", told: false, tidied: 0, jobsAuto: true, jobsMine: "", jobsPicked: "" };
+const DEFAULTS = { ai: "chatgpt", chatgptModel: "", claudeModel: "claude-opus-5-5", codexModel: "", claudeCodeModel: "", agentFree: true, freeTold: false, talkZoom: 0, localModel: "", localUrl: "", skillsOff: "", hotkey: "Control+Alt+H", speak: false, handsFree: false, microphone: "", keepLogDays: 30, welcomed: false, phone: false, phoneAwake: true, clear: 15, size: "medium", reading: false, cursors: true, spot: "", remember: true, workFolder: "", told: false, tidied: 0, jobsAuto: true, jobsMine: "", jobsPicked: "" };
 
 /** 정해진 말만 받는 설정. 손으로 고쳤거나 다른 판이 적은 값은 기본값으로 둔다 */
 const ONE_OF = { ai: ["chatgpt", "claude", "local", "codex", "claudeCode"], size: ["small", "medium", "large"] };

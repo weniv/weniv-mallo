@@ -24,6 +24,8 @@ let freeShown = false; // 이 알림을 위해 시트를 한 번 폈다
 let open = false;
 /** 알약도 접어 동그라미만 남긴 상태 */
 let small = true;
+/** 일하는 동안 사용자가 직접 편 것. 다른 창을 눌러도 접지 않는다 */
+let pinned = false;
 
 const input = $("#input");
 /** 글이나 안내 글이 길면 칸을 키운다. 숨어 있을 때 재면 높이가 0이 되므로 그때는 한 줄로 둔다 */
@@ -114,7 +116,16 @@ new ResizeObserver(() => {
   listHeight = list.clientHeight;
   if (stick) toEnd();
 }).observe($("#messages"));
+/** 자라는 답을 통째로 다시 해석하는 사이 (ms). 새 글은 30ms마다 오지만 그때마다 하면 긴 답일수록 느려진다 */
+const REDRAW = 120;
+let drawnAt = 0;
+let redraw = null;
+/** 대화가 화면에 보일 때만 그린다. 접어 둔 동안의 것은 펼 때 한 번에 그린다 */
+const seesMessages = () => open && (!showSettings || (!!state.ask && !state.talkOpen)) && state.messages.length > 0;
 const drawMessages = () => {
+  clearTimeout(redraw);
+  redraw = null;
+  if (!seesMessages()) return;
   const list = $("#messages");
   const before = list.children.length;
   // 오래된 것이 앞에서 밀려 나가면(200개가 넘을 때) 남은 줄을 다시 그리지 않고 밀려난 줄만 뗀다. 한 칸씩 밀릴 때마다 모두 다시 그리면 긴 답(표·코드)이 쌓인 화면이 계속 메모리를 먹는다
@@ -131,6 +142,13 @@ const drawMessages = () => {
     item.className = [message.role, message.phone ? "phone" : "", asMd ? "md" : ""].filter(Boolean).join(" ");
     const key = `${message.id}|${asMd ? "md:" : ""}${asMd ? message.md : message.text}\n${(message.wiki || []).join()}`;
     if (item.dataset.text !== key) {
+      // 쓰는 중인 답은 조금씩 모아 그린다. 다 쓴 답은 바로 그린다
+      const rest = REDRAW - (performance.now() - drawnAt);
+      if (asMd && state.busy && index === state.messages.length - 1 && item.dataset.id === String(message.id) && rest > 0) {
+        redraw = setTimeout(drawMessages, rest);
+        return;
+      }
+      if (asMd) drawnAt = performance.now();
       item.dataset.text = key;
       item.dataset.id = message.id;
       if (asMd) drawMarkdown(item, message.md);
@@ -156,6 +174,51 @@ const drawMessages = () => {
   if (stick) toEnd();
 };
 
+/** 지금 하는 일과 지금까지 한 일. 시트를 폈을 때만 보이고, 묻는 동안에는 물음에 자리를 내준다 */
+let clock = null;
+const drawClock = () => {
+  const at = (state.run || state.guestRun)?.at;
+  const seconds = at ? Math.max(0, Math.floor((Date.now() - at) / 1000)) : 0;
+  $("#progress-time").textContent = !at ? "" : seconds < 60 ? `${seconds}초` : `${Math.floor(seconds / 60)}분 ${seconds % 60}초`;
+};
+const drawProgress = (stepText) => {
+  const seen = open && !showSettings && !state.ask && (state.busy || state.guest);
+  toggle($("#progress"), seen);
+  clearInterval(clock);
+  clock = null;
+  if (!seen) return;
+  $("#progress-step").textContent = stepText;
+  drawClock();
+  clock = setInterval(drawClock, 1000);
+  const list = $("#progress-steps");
+  // 지금 하는 일은 위에 크게 적혀 있으니 목록에는 끝낸 일만 남긴다
+  const all = (state.guest ? state.guestRun : state.run)?.steps || [];
+  const steps = all.at(-1) === stepText ? all.slice(0, -1) : all;
+  toggle(list, steps.length > 0);
+  const key = JSON.stringify(steps);
+  if (list.dataset.key === key) return;
+  // 사용자가 위로 올려 읽는 중이면 그 자리에 둔다
+  const end = list.scrollHeight - list.scrollTop - list.clientHeight < 24;
+  list.dataset.key = key;
+  list.replaceChildren(...steps.map((text) => Object.assign(document.createElement("li"), { textContent: text })));
+  if (end) list.scrollTop = list.scrollHeight;
+};
+/** 화면을 읽어 주는 프로그램에 알린다. 몇 초째 기다린다는 말처럼 자주 바뀌는 것은 빼고, 바뀐 것만 한 번 */
+let wasBusy = false;
+const tell = (stepText) => {
+  const said = $("#said");
+  let text = said.textContent;
+  if (state.talkOpen) text = "";
+  else if (state.ask) text = stepText;
+  else if (state.busy || state.guest) text = /기다리는 중이에요/.test(stepText) ? text : stepText;
+  else if (wasBusy) {
+    const last = state.messages.at(-1);
+    text = last?.role === "ai" ? "답이 도착했어요" : last?.text || ""; // 멈췄거나 끝내지 못했으면 그 까닭
+  }
+  wasBusy = state.busy;
+  if (said.textContent !== text) said.textContent = text;
+};
+
 /** 물음의 글이 길어 아래에 더 있으면 알린다 */
 const drawMore = () => {
   const rows = $("#ask-rows");
@@ -175,7 +238,7 @@ const drawAsk = () => {
   $("#ask-title").textContent = title;
   $("#ask-reason").textContent = ask.reason;
   $("#ask-yes").textContent = yes;
-  $("#ask-say").textContent = ask.say ? `말로 하려면 “${ask.say}” 또는 “하지 마”` : "";
+  $("#ask-say").textContent = !ask.say ? "" : `말로 하려면 “${ask.say}” 또는 “하지 마”`;
   $("#ask-always").textContent = ask.always === "이 일은 계속 허락" ? "이 종류의 일은 앞으로 묻지 않기" : ask.always || "";
   toggle($("#ask-always"), !!ask.always);
   $("#ask .ask-buttons").classList.toggle("three", !!ask.always);
@@ -523,6 +586,8 @@ const draw = () => {
   document.body.classList.toggle("working", state.busy || state.hearing);
   document.body.classList.toggle("down", state.side === "down");
   document.body.classList.toggle("flip", state.flip);
+  document.body.classList.toggle("reading", state.settings.reading);
+  $("#reading").setAttribute("aria-pressed", String(state.settings.reading));
   // 창은 동그라미를 가운데 둔 넉넉한 크기이고, 시트는 그 안의 이 칸에 그린다
   for (const name of ["top", "right", "bottom", "left"]) document.body.style.setProperty(`--${name}`, `${state.box[name]}px`);
   document.body.style.setProperty("--glass", String(1 - state.settings.clear / 100));
@@ -544,7 +609,11 @@ const draw = () => {
   toggle($("#start-local"), starting && state.settings.ai === "local");
   toggle($("#start-agent"), starting && !!AGENT_NAMES[state.settings.ai]);
   toggle($("#empty"), connected && !state.messages.length);
+  toggle($("#how-keys"), !state.settings.handsFree);
+  toggle($("#how-voice"), state.settings.handsFree);
   toggle($("#messages"), state.messages.length > 0);
+  // 쓰는 중인 답은 글자가 늘 때마다 읽지 않고 다 쓴 뒤에 읽게 한다
+  $("#messages").setAttribute("aria-busy", String(state.busy));
   const told = needFreeTold() && !showSettings && !asking;
   toggle($("#free-told"), told);
   if (told) $("#free-told-text").textContent = `${AGENT_NAMES[state.settings.ai]}는 명령 실행과 파일 고치기를 묻지 않고 바로 해요. 보내기·지우기처럼 화면에서 하는 위험한 일은 그래도 물어요.`;
@@ -555,6 +624,11 @@ const draw = () => {
   if (!stepping && input.hidden) backToInput = document.hasFocus() && [document.body, $("#ask")].includes(document.activeElement);
   toggle(input, !stepping);
   toggle($("#stop"), atWork);
+  const unfold = $("#unfold");
+  if (!showWork && document.activeElement === unfold) backToInput = true;
+  toggle(unfold, showWork);
+  unfold.setAttribute("aria-expanded", String(open));
+  unfold.title = open ? "진행 상황 접기" : "진행 상황 펼치기";
   toggle($("#mic"), !atWork);
   toggle($("#send"), !atWork);
   toggle($("#enter"), state.listening);
@@ -572,7 +646,7 @@ const draw = () => {
   $("#mic").disabled = state.hearing || !connected;
   $("#mic").classList.toggle("on", state.listening || hears);
   $("#mic").setAttribute("aria-label", state.listening || hears ? "그만 듣기" : "말하기");
-  $("#input").placeholder = typing ? `${stepText} · 더 말하려면 적고 Enter` : state.listening ? "듣고 있어요. 다 말하면" : state.heard ? `“${state.heard}”` : state.ears === "awake" ? "듣고 있어요. 말해 주세요" : state.ears === "asleep" ? "“말로야” 하고 불러 주세요" : connected ? "무엇을 해 드릴까요?" : state.settings.ai === "claude" && (state.apps.desktop || state.apps.code) ? "Desktop·Claude Code에서 부탁해요" : "먼저 AI를 연결해 주세요";
+  $("#input").placeholder = typing ? (open && !showSettings ? (state.ears ? "더 시킬 말이 있으면 말하거나 적어 주세요" : "더 시킬 말이 있으면 적어 주세요") : stepText) : state.listening ? "듣고 있어요. 다 말하면" : state.heard ? `“${state.heard}”` : state.ears === "awake" ? "듣고 있어요. 말해 주세요" : state.ears === "asleep" ? "“말로야” 하고 불러 주세요" : connected ? "무엇을 해 드릴까요?" : state.settings.ai === "claude" && (state.apps.desktop || state.apps.code) ? "Desktop·Claude Code에서 부탁해요" : "먼저 AI를 연결해 주세요";
   drawLive();
   grow();
   setText("hotkey", HOTKEY_NAME(state.settings.hotkey));
@@ -582,6 +656,8 @@ const draw = () => {
   });
   drawJobs(state.jobs.filter(Boolean));
   drawMessages();
+  drawProgress(stepText);
+  tell(stepText);
   drawAsk();
   drawPlan(connected);
   drawSettings();
@@ -664,6 +740,13 @@ window.mallo.on("speak", (line) => {
   if (typeof line === "string") window.voice.speak(line);
   else window.voice.speak(line.text, () => line.tell && !window.voice.speaking() && call("spoke"));
 });
+window.mallo.on("hush", () => window.voice.hush());
+// "펼쳐 줘", "접어 줘"
+window.mallo.on("view", (want) => {
+  open = pinned = want === "unfold";
+  showSettings = false;
+  wake();
+});
 // 말로만 쓰기: 본체가 귀를 열고 닫으라고 한다. 소리는 토막으로 잘라 본체에 넘기고, 무엇을 할지는 본체가 정한다
 window.mallo.on("ears", async ({ on, deviceId }) => {
   if (!on) {
@@ -690,7 +773,8 @@ window.mallo.on("state", (next) => {
   if (before && !showSettings && next.via !== "talk" && !next.talkOpen) {
     const last = next.messages[next.messages.length - 1];
     const was = before.messages[before.messages.length - 1];
-    if (!before.busy && next.busy) open = false;
+    // 크게 보기를 켜 뒀으면 접지 않고 진행을 보여 준다
+    if (!before.busy && next.busy) open = pinned = next.settings.reading;
     else if (!next.busy && !next.guest && last && last.role !== "user" && (before.busy || last.id !== was?.id)) open = true;
   }
   if (needFreeTold() && !freeShown && !next.talkOpen && !next.busy) {
@@ -726,13 +810,16 @@ const wake = () => {
 /** 동그라미로 줄인다 */
 const shrink = () => {
   open = false;
+  pinned = false;
   showSettings = false;
   small = true;
   draw();
 };
 window.addEventListener("blur", () => {
   // 답을 펴 둔 채 다른 창을 누르면 접는다. 설정은 브라우저에 다녀올 일이 많아 그대로 둔다
-  if (!showSettings && state && state[state.settings.ai].connected && !state.ask) open = false;
+  // 일하는 동안 직접 편 진행 상황과 '크게 보기'는 사용자가 접을 때까지 둔다
+  const keep = state?.settings.reading || (pinned && (state?.busy || state?.guest));
+  if (!keep && !showSettings && state && state[state.settings.ai].connected && !state.ask) open = false;
   rest();
   draw();
 });
@@ -741,14 +828,19 @@ input.addEventListener("focus", () => {
   wake();
 });
 $("#widget").addEventListener("pointerleave", rest);
-$("#step").addEventListener("click", () => {
+const unfoldSheet = () => {
   open = !open;
+  pinned = open;
   draw();
-});
+};
+$("#step").addEventListener("click", unfoldSheet);
+$("#unfold").addEventListener("click", unfoldSheet);
+$("#reading").addEventListener("click", () => call("settings", { reading: !state.settings.reading }));
 // 접기 단추는 위(대화·설정)만 접고 입력 막대는 남긴다. 막대만 남았을 때 한 번 더 누르면 동그라미로 접는다
 $("#fold").addEventListener("click", () => {
   if (!open && !showSettings) return shrink();
   open = false;
+  pinned = false;
   showSettings = false;
   small = false;
   draw();
@@ -856,6 +948,7 @@ input.addEventListener("pointerdown", () => {
   if (state?.listening) window.voice.cancel();
   else if (!open) {
     open = true;
+    pinned = !!state?.busy;
     wake();
   }
 });
@@ -919,9 +1012,10 @@ $("#agent-login").addEventListener("click", () => {
 });
 $("#ask-rows").addEventListener("scroll", drawMore);
 $("#ask-more").addEventListener("click", () => $("#ask-rows").scrollBy({ top: $("#ask-rows").clientHeight - 24, behavior: "smooth" }));
-$("#ask-yes").addEventListener("click", () => state.ask && call("answer", state.ask.id, true));
+// 화면 안의 스크립트가 꾸며 낸 클릭은 허락으로 보내지 않는다
+$("#ask-yes").addEventListener("click", (event) => event.isTrusted && state.ask && call("answer", state.ask.id, true));
 $("#ask-no").addEventListener("click", () => state.ask && call("answer", state.ask.id, false));
-$("#ask-always").addEventListener("click", () => state.ask && call("answer", state.ask.id, "always"));
+$("#ask-always").addEventListener("click", (event) => event.isTrusted && state.ask && call("answer", state.ask.id, "always"));
 $("#free-ok").addEventListener("click", () => {
   freeToldHere = true;
   call("settings", { freeTold: true });

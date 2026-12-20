@@ -37,29 +37,62 @@ const YES = /^(으?응+|어+|네+|넵|넹|예|그래요?|그렇게해(줘|요)?|
 const WONDER = /(까요?|나요?|(?<!아)니|냐|되지|돼요?|될까|인가요?|뭐야|뭐지|뭔데|무엇|왜|어떻게|어디|누구|무슨)$|\?|뭐야|무슨|어떻게/;
 /** "안녕", "안내"에는 걸리지 않게 뒤따르는 말을 함께 본다 */
 /** "하지만" 한마디만 들린 것은 "하지 마"를 잘못 적은 것이다 */
-const NO = /^하지만$|^(아니|아뇨|노+$|no$|싫)|안(돼|되|해|할|열|보내|지워|눌러|바꿔|만들|가도|써도)|지(는|도)?마|지말|하지않|말아|말고|취소|거절|됐어요?$|필요없/;
-const ALWAYS = /(계속|앞으로|항상|이제부터|다음부터).*(허락|허용|묻지|물어보지)|묻지(말고|마)|물어보지(말고|마)/;
+const NO = /^하지만$|^(아니|아뇨|노+$|no$|싫)|안(돼|되|해|할|합|열|보내|지워|눌러|바꿔|만들|가도|써도)|지(는|도)?마|지말|하지않|말아|말고|취소|거절|됐어요?$|필요없/;
+/** 하고 나면 되돌리기 어려운 일. 문장 전체가 아는 말일 때만 허락으로 듣는다 ("보내기 전에 읽어 줘", "김대리가 보내 줘", "그거 빼고 지워 줘"는 허락이 아니다) */
+const FIRM = new Set(["send", "file", "delete", "pay", "grant", "login", "install", "update", "save", "folder", "run", "unknown"]);
+/** 되돌리기 어려운 일에서 하라는 낱말 앞에 올 수 있는 말 */
+const HEAD = /^(으?응|네|어|그래|좋아|오케이|알았어|그럼|이제|지금|바로|빨리|그냥|좀|이거|그거|이것|이|그|원래|파일|메일|메시지|문자|글|답장|버튼|단추|명령|앱|계정|폴더|을|를|에|로|으로)*$/;
+/** 하라는 낱말 뒤에 올 수 있는 말. 다른 말이 이어지면 다른 부탁이거나 옮긴 말이다. "쳐"는 음성 인식이 "줘"를 잘못 적은 것 */
+const TAIL = /^(버튼|단추|으로|을|를|눌러|진행|시켜|처리|넣어|써|버려|해|줘|쳐$|주세요|주십시오|봐$|라$|요|으?응|네|그래|좋아|고마워|부탁|빨리|바로|지금)*$/;
+/** 이름만으로는 하라는 말이 아니다: "결제", "삭제" */
+const NOUN = /^(전송|발송|답장|삭제|결제|구매|주문|송금|이체|허용|허락|동의|승인|로그인|설치|저장|실행|업데이트|입력|이동|사용|지우|닫고|바꾸)$/;
+const URGES = /해|줘|쳐|주세요|주십시오|시켜|눌러/;
+/** 지금 하라는 말이 아니다 */
+const LATER = /나중|이따|다음에|내일|모레|아직|기전|끝나고|확인하고|보고나서|(하|되|오|끝나|으)면|잠깐|잠시|기다려/;
+const NOT_NOW = /(못|왜|누가|절대|그만|내가|제가|직접)$/;
+/** 하려는 일을 다시 들려 달라는 말 */
+const AGAIN = /(읽어|말해|말씀해|얘기해|들려|알려)(줘|줘요|주세요|줄래|봐)$|^(뭐라고|못들었어|다시)/;
+const ALWAYS = /(계속|앞으로|항상|이제부터|다음부터).*(허락|허용)(해|할게)?(줘|줘요|주세요|요)?$|(묻지|물어보지)(말고|마|마세요|말아줘|말아주세요|말고계속해줘)$/;
 const STOP = /^(잠깐)?(야)?(멈춰|멈추|그만|정지|스톱|스탑|stop|중지|중단)(해|해줘|해주세요|하세요|줘|주세요|둬)?$/;
 const SLEEP = /^(이제)?(그만(들어|듣기|들을게)|듣지마|대화끝|끝|잘자|쉬어|들어가쉬어|이제됐어|됐어(고마워)?|수고했어|고마워이제됐어)(줘|요|도돼)?$/;
 /** "말로야"는 음성 인식이 여러 가지로 적는다 */
 const CALL = /^\s*(?:(?:헤이[\s,]*|(?:하이|야|저기|hey|hi|ok(?:ay)?)[\s,]+))?(?:(?:말로|멜로|몰로|말루|마알로|말러)(?:야|아)|(?:말로|멜로|몰로)(?=\s*[,.!?]|\s*$)|mallo(?:야)?|malloya)(?=$|[\s,.!?])[\s,.!?]*/i;
 
+/** 그 일을 지금 하라는 말인지. firm이면 앞말까지 모두 아는 말이어야 한다 */
+const orders = (text, word, firm) => {
+  if (LATER.test(text)) return false;
+  const said = text.replace(/^(.+?)\1+$/, "$1"); // "보내 줘. 보내 줘."
+  return [...said.matchAll(new RegExp(word.source, "g"))].some((found) => {
+    const head = said.slice(0, found.index);
+    const tail = said.slice(found.index + found[0].length);
+    if (firm ? !HEAD.test(head) : NOT_NOW.test(head)) return false;
+    if (/^(허용|허락|동의|승인)$/.test(found[0]) && /^(할게|해줄게)요?$/.test(tail)) return true;
+    return TAIL.test(tail) && (!NOUN.test(found[0]) || URGES.test(tail));
+  });
+};
+
 /**
  * 허락 창에 대한 대답.
- * @returns {"yes"|"always"|"no"|"careful"|""} careful: 조심할 일인데 무엇을 할지 말하지 않았다. 빈 글: 대답이 아니다
+ * @returns {"yes"|"always"|"no"|"careful"|"again"|""} careful: 무엇을 할지 말해야 하는 일인데 "응"이라고만 했다. again: 다시 들려 달라고 한다. 빈 글: 대답이 아니다
  */
-const answerOf = (text, { kind = "unknown", always = false } = {}) => {
+const answerOf = (text, { kind = "unknown", always = false, runs = false } = {}) => {
   const said = tight(text);
   if (!said) return "";
-  if (ALWAYS.test(said) && said.length <= 24) return always ? "always" : SAY[kind] ? "careful" : "yes";
+  const strict = !!SAY[kind] || (runs && kind !== "open");
   const raw = String(text).trim();
-  const asking = /\?\s*$/.test(raw) || /(까요?|나요|(?<!아)니|냐|뭐야|뭐지|왜|어떻게)$/.test(said);
+  const asking = /\?["'”’\s]*$/.test(raw) || /(까요?|나요|(?<!아)니|냐|뭐야|뭐지|왜|어떻게)$/.test(said);
+  if (ALWAYS.test(said) && said.length <= 24 && !asking) return always ? "always" : strict ? "careful" : "yes";
   const wonder = asking || WONDER.test(said);
-  if (kind === "human") return /아직|못했|안됐/.test(said) ? "" : DO.human.test(said) || YES.test(said) ? "yes" : NO.test(said) ? "no" : "";
+  if (kind === "human") return asking || /아직|못했|안됐/.test(said) ? "" : DO.human.test(said) || YES.test(said) ? "yes" : NO.test(said) ? "no" : "";
   if (NO.test(said) && !asking) return "no";
-  if (said.length > 18 || wonder) return "";
-  if ((DO[kind] || DO.unknown).test(said)) return "yes";
-  if (YES.test(said)) return SAY[kind] ? "careful" : "yes";
+  const word = DO[kind] || DO.unknown;
+  const firm = FIRM.has(kind) || !DO[kind];
+  const brief = said.length <= 18 && !wonder;
+  if (brief && orders(said, word, firm)) return "yes";
+  if (AGAIN.test(said) && said.length <= 24) return "again";
+  // "어…" 하고 망설이는 소리로 되돌리기 어려운 일을 하지 않는다
+  if (!brief || (firm && /^어+$/.test(said))) return "";
+  if (YES.test(said)) return strict ? "careful" : "yes";
   return "";
 };
 
@@ -82,7 +115,7 @@ const isWhole = (text) => {
 };
 
 /** 허락 창을 소리로 묻는 말. 받는 사람과 보낼 글은 들어야 대답할 수 있다 */
-const questionOf = (ask) => {
+const detailsOf = (ask) => {
   const row = (pattern) => ask.rows?.find(({ name }) => pattern.test(name))?.value || "";
   const brief = (value, size) => {
     const line = String(value).replace(/\s+/g, " ").trim();
@@ -98,16 +131,48 @@ const questionOf = (ask) => {
     const what = row(/^(누를 곳|고른 것|파일)$/) || row(/^창$/);
     if (what) parts.push(`${brief(what, 40)}.`);
   } else if (ask.kind === "run" || ask.kind === "install") parts.push(`${brief(row(/^(명령|앱)$/), 50)}.`);
-  return `${parts.filter((part) => part !== ".").join(" ")} ${ask.title} ${SAY[ask.kind] ? `하려면 ${SAY[ask.kind]}라고 말해 주세요.` : ""}`.trim();
+  else if (ask.kind === "open") parts.push(`${brief(row(/^(고른 것|파일)$/) || row(/^(누를 곳|넣어 둔 글)$/), 60)}.`);
+  else if (ask.kind === "url") parts.push(`${brief(row(/^주소$/), 60)}.`);
+  else if (FIRM.has(ask.kind)) parts.push(`${brief(row(/파일|폴더|앱|사이트|자리/), 50)}.`);
+  return parts.filter((part) => part !== ".").join(" ");
 };
+const questionOf = (ask) => `${detailsOf(ask)} ${ask.title} ${SAY[ask.kind] ? `하려면 ${SAY[ask.kind]}라고 말해 주세요.` : ""}`.trim();
 
-/** 소리 내어 읽을 만큼만: 앞의 두세 문장. 주소와 꾸밈 글자는 뺀다 */
-const briefly = (text, size = 180) => {
-  const clean = String(text || "").replace(/```[\s\S]*?```/g, " ").replace(/https?:\/\/\S+/g, "주소").replace(/[*_#`>|]/g, "").replace(/\s+/g, " ").trim();
-  if (clean.length <= size) return clean;
+/** 읽을 글: 주소와 꾸밈 글자는 뺀다 */
+const plain = (text) => String(text || "").replace(/```[\s\S]*?```/g, " ").replace(/https?:\/\/\S+/g, "주소").replace(/[*_#`>|]/g, "").replace(/\s+/g, " ").trim();
+/** 한 번에 읽을 만큼만: 앞의 두세 문장과, 남은 글 */
+const portion = (text, size = 180) => {
+  const clean = plain(text);
+  if (clean.length <= size) return { now: clean, later: "" };
   const cut = clean.slice(0, size);
   const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("요."), cut.lastIndexOf("다."), cut.lastIndexOf("? "));
-  return `${end > 40 ? cut.slice(0, end + 2).trim() : cut} 나머지는 화면에 적어 뒀어요.`;
+  const at = end > 40 ? end + 2 : size;
+  return { now: clean.slice(0, at).trim(), later: clean.slice(at).trim() };
 };
 
-module.exports = { answerOf, wordFor, callOf, isStop, isSleep, isWhole, questionOf, briefly };
+/**
+ * 일을 시키는 말이 아니라 mallo에게 바로 하는 말. 그 말만 했을 때만 알아듣는다 ("메일 다시 읽어 줘"는 시키는 일이다).
+ * status 어디까지 했는지 / again 다시 말하기 / more 이어서 읽기 / unfold·fold 대화 펴고 접기 / bigger·smaller 글씨 크게·원래대로
+ */
+const PLEASE = "(줘|줘요|주세요|줄래|봐|봐요)";
+const WANTS = {
+  status: /^(지금)?(일)?(어디까지(했어|됐어|왔어|하고있어)|얼마나(했어|됐어|남았어|더걸려|걸려)|뭐하고있어|뭐해|뭐하는중이야|뭐하는거야|잘(돼가|되고있어|하고있어)|아직(이야|멀었어|도해|도하고있어|안끝났어|안됐어)|다(했어|됐어)|끝났어)요?$/,
+  again: new RegExp(`^((방금|아까)(한말|한거|거)?|그거)?(다시|한번더|한번만더|다시한번)(말해|말씀해|얘기해|읽어|들려)${PLEASE}$|^(뭐라고(했어|그랬어|했지)?|못들었어|잘못들었어|안들렸어)요?$`),
+  more: new RegExp(`^(계속|이어서|마저|나머지|나머지도|끝까지|더|전부|다)(계속|마저|다|더)?(읽어|말해|들려|얘기해)${PLEASE}$`),
+  unfold: new RegExp(`^(대화|대화창|창|답|화면)?(을|를|좀)?(펼쳐|펴)${PLEASE}$`),
+  fold: new RegExp(`^(대화|대화창|창|답|화면)?(을|를|좀)?접어${PLEASE}$`),
+  bigger: new RegExp(`^(글씨|글자)(를|좀|더)*(크게(해|보여)?|키워)${PLEASE}?$|^크게(보기|보여${PLEASE}|보기켜${PLEASE})$`),
+  smaller: new RegExp(`^(글씨|글자)(를|좀|다시)*(작게|원래대로|줄여)(해|보여)?${PLEASE}?$|^(작게보여${PLEASE}|크게보기꺼${PLEASE})$`),
+};
+const wantOf = (text) => {
+  const said = tight(callOf(text).rest).replace(/\?/g, "");
+  return Object.keys(WANTS).find((name) => WANTS[name].test(said)) || "";
+};
+
+/** 일하는 중에 어디까지 했는지 물으면 하는 말 */
+const statusLine = ({ step = "", at = 0 } = {}, now = Date.now()) => {
+  const minutes = at ? Math.floor((now - at) / 60_000) : 0;
+  return `${plain(step) || "생각하고 있어요"}. ${minutes ? `시작한 지 ${minutes}분 됐어요.` : ""}`.trim();
+};
+
+module.exports = { answerOf, wordFor, callOf, isStop, isSleep, isWhole, questionOf, portion, wantOf, statusLine };

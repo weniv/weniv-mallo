@@ -13,6 +13,7 @@
       <h1 class="bar-title">weniv mallo</h1>
       <button class="icon-button" id="new-chat" type="button" aria-label="새 대화" title="새 대화 (화면을 비워요)" data-icon="new"></button>
       <button class="icon-button" id="open-past" type="button" aria-label="대화 창 열기" title="대화 창 (지난 대화·위키)" data-icon="talk"></button>
+      <button class="icon-button read" id="reading" type="button" aria-label="크게 보기" aria-pressed="false" title="크게 보기 (글씨와 창을 키워요)"><span aria-hidden="true">가</span></button>
       <button class="icon-button" id="open-settings" type="button" aria-label="설정" title="설정" data-icon="settings"></button>
       <button class="icon-button" id="fold" type="button" aria-label="접기" title="접기 (입력 막대는 남겨요)" data-icon="minimize"></button>
       <button class="icon-button" id="hide" type="button" aria-label="숨기기" title="숨기기 (작업 표시줄 오른쪽 아래 아이콘에서 다시 열어요)" data-icon="close"></button>
@@ -120,13 +121,26 @@
       </section>
       <section id="empty" class="empty" hidden>
         <h2>무엇을 해 드릴까요?</h2>
-        <p class="hint"><kbd data-text="hotkey"></kbd> 키를 누르고 말하거나 아래에 적은 뒤, <kbd>Enter</kbd>를 누르세요.</p>
+        <p class="hint" id="how-keys"><kbd data-text="hotkey"></kbd>로 말하거나 적은 뒤 <kbd>Enter</kbd></p>
+        <p class="hint" id="how-voice" hidden>“말로야” 하고 부른 뒤 할 일을 말하세요. 일하는 중에는 “어디까지 했어?”, “멈춰”라고 해도 돼요.</p>
         <ul class="examples">
-          <li><button type="button" data-example>메일함에 온 메일 중에 작성해야 할 문서들 작성해 줘</button></li>
-          <li><button type="button" data-example>카톡 나와의 채팅에 오늘 할 일 정리해 줘</button></li>
+          <li><button type="button" data-example>mallo가 할 수 있는 일을 쉬운 예로 설명해 줘</button></li>
+          <li><button type="button" data-example>회의를 짧게 끝내는 방법 세 가지를 알려 줘</button></li>
         </ul>
+        <p class="hint">누르면 입력 칸에 들어가고, Enter를 누르면 시작해요.</p>
+        <details class="more-examples">
+          <summary>컴퓨터에서 일하게 하는 예시</summary>
+          <ul class="examples">
+            <li><button type="button" data-example>메일함에 온 메일 중에 작성해야 할 문서들 작성해 줘</button></li>
+            <li><button type="button" data-example>카톡 나와의 채팅에 오늘 할 일 정리해 줘</button></li>
+          </ul>
+        </details>
       </section>
       <ol id="messages" class="messages" aria-live="polite"></ol>
+      <section id="progress" class="progress" aria-label="진행 상황" hidden>
+        <p class="progress-now"><span id="progress-step"></span><span id="progress-time" class="hint"></span></p>
+        <ol id="progress-steps" tabindex="0" aria-label="지금까지 한 일" hidden></ol>
+      </section>
 
       <section id="free-told" class="free-told" role="note" hidden>
         <p id="free-told-text"></p>
@@ -255,7 +269,7 @@
         <p class="hint error" id="hotkey-error" hidden>다른 프로그램이 이 단축키를 쓰고 있어요. 다른 것을 골라 주세요.</p>
         <label class="row">마이크<select id="microphone"></select></label>
         <label class="row">말로만 쓰기<input id="hands-free" type="checkbox" /></label>
-        <p class="hint">“말로야” 하고 부르면 깨어나 들어요. 말을 마치면 Enter 없이 시작하고, 답을 소리로 읽어 준 뒤 이어서 들어요. 허락도 “열어 줘”, “하지 마”처럼 말로 해요. 지우기·결제·명령 실행은 “지워 줘”처럼 무엇을 할지 말해야 해요. “멈춰”라고 하면 멈춰요. 켜 두면 마이크가 늘 열려 있지만, 소리는 이 컴퓨터 안에서만 글로 바꾸고 남기지 않아요.</p>
+        <p class="hint">“말로야” 하고 부르면 깨어나 들어요. 말을 마치면 Enter 없이 시작하고, 답을 소리로 읽어 준 뒤 이어서 들어요. 허락도 “붙여 줘”, “하지 마”처럼 말로 해요. 지우기·결제·명령 실행은 “응”만으로는 하지 않으니 “지워 줘”처럼 말해 주세요. “멈춰”, “어디까지 했어?”, “다시 말해 줘”, “계속 읽어 줘”, “펼쳐 줘”, “글씨 크게”도 알아들어요. 켜 두면 마이크가 늘 열려 있지만, 소리는 이 컴퓨터 안에서만 글로 바꾸고 남기지 않아요.</p>
         <label class="row">묻지 않고 바로 하기<input class="agent-free" type="checkbox" /></label>
         <p class="hint">켜면 폴더·문서 열기, 붙여 넣기, 이름 바꾸기처럼 되돌릴 수 있는 일은 묻지 않아요. 보내기·지우기·결제는 그래도 물어요. 위의 AI 탭에 있는 것과 같은 설정이에요.</p>
         <label class="row">답을 소리 내어 읽기<input id="speak" type="checkbox" /></label>
@@ -404,9 +418,11 @@
         <button class="icon-button mic" id="mic" type="button" aria-label="말하기" title="말하기" data-icon="mic">
         </button>
         <button class="icon-button send" id="send" type="submit" aria-label="부탁하기" title="부탁하기" data-icon="send"></button>
+        <button class="icon-button unfold" id="unfold" type="button" aria-label="진행 상황" aria-expanded="false" aria-controls="sheet" title="진행 상황 펼치기" hidden data-icon="minimize"></button>
         <button class="icon-button stop" id="stop" type="button" aria-label="멈추기" title="멈추기" hidden data-icon="stop"></button>
       </div>
     </form>
+    <p id="said" class="sr-only" role="status"></p>
     </div>
 
     <dialog id="welcome" class="welcome">

@@ -147,6 +147,8 @@ const riskOfLabel = (label) => {
 const allow = () => ({ verdict: "allow" });
 const deny = (reason) => ({ verdict: "deny", reason });
 const confirm = (kind, reason) => ({ verdict: "confirm", kind, reason });
+/** 이름은 다른 일이어도 프로그램이나 명령이 실행될 수 있는 것. 열기처럼 단추로만 허락받는다 */
+const confirmRun = (kind, reason) => ({ ...confirm(kind, reason), runs: true });
 
 /** 창을 보거나 만져도 되는지 */
 const checkWindow = (win, ownPids = []) => {
@@ -245,7 +247,7 @@ const checkFolderBar = (typed) => {
   const text = String(typed.value || typed.text || "").trim();
   if (farShare(text)) return deny(NO_REMOTE);
   const folder = /^([a-z]:|\\\\[^\\/]+)([\\/][^\\/:*?"<>|]+)*[\\/]?$/i.test(text) && !RUNS.test(text);
-  return folder ? confirm("open", `이 자리를 열어요: ${text}`) : deny("폴더 주소창은 명령을 실행할 수 있어서 폴더 자리만 넣을 수 있어요.");
+  return folder ? { ...confirm("open", `이 자리를 열어요: ${text}`), target: text } : deny("폴더 주소창은 명령을 실행할 수 있어서 폴더 자리만 넣을 수 있어요.");
 };
 /** 파일 탐색기 메뉴에서 묻지 않아도 되는 것 (이름 바꾸기는 새 이름을 정할 때 묻는다) */
 const EXPLORER_SAFE = /^(잘라내기|모두 선택|선택 안 ?함|선택 영역 반전|그룹화( 방법| 기준)?|텍스트 문서|압축\(zip\) (폴더|파일)|cut|select (all|none)|invert selection|text document|compressed \(zipped\) folder|보기|정렬( 기준)?|분류( 방법)?|새로 고침|속성|복사|경로로 복사|이름 바꾸기|새로 만들기|새 폴더|폴더|새 탭|추가 옵션 표시|더 많은 옵션 표시|(아주 큰|큰|보통|작은) 아이콘|목록|자세히|간단히|타일|내용|이름|수정한 날짜|유형|크기|오름차순|내림차순|view|sort( by)?|group by|refresh|properties|copy|copy as path|rename|new|new folder|folder|show more options|details|list|tiles|name|date modified|type|size)(\s*\([a-z]\))?(\s+((ctrl|shift|alt)\s*\+\s*)*(f?\d{1,2}|[a-z]|enter|delete|del))?$/i;
@@ -255,7 +257,7 @@ const checkExplorerEnter = (typed) => {
   if (typed?.text && FOLDER_BAR.test(typed.label || "")) return checkFolderBar(typed);
   if (typed?.fresh && !typed.label) return deny("글이 어느 칸에 들어갔는지 알 수 없어요. 칸을 element로 정해서 다시 넣으세요.");
   if (typed?.fresh && /(검색|search)/i.test(typed.label || "")) return allow();
-  return confirm(typed?.fresh ? "change" : "open", typed?.fresh ? "이름을 정하거나 고른 것을 열어요." : "고른 파일이나 폴더를 열어요. 프로그램이면 실행돼요.");
+  return confirmRun(typed?.fresh ? "change" : "open", typed?.fresh ? "이름을 정하거나 고른 것을 열어요." : "고른 파일이나 폴더를 열어요. 프로그램이면 실행돼요.");
 };
 
 /** 파일 고르기 창에서 고른 파일을 여는 것. 편집기에서는 여는 것뿐이지만, 대화방·메일·웹 페이지에서는 파일을 보내는 것이다 */
@@ -279,7 +281,7 @@ const checkEnter = ({ win, typed, tabbed, names, files, replacing, seen, spent =
   if (tabbed && !/^(excel|hcell|scalc)$/.test(exe)) return confirm("send", "Tab으로 옮겨 간 단추를 눌러요. 무엇인지 확인해 주세요.");
   // 메모장의 '열기' 창 같은 곳에도 명령을 실행하는 폴더 주소창이 있다
   if (!BROWSERS.has(exe) && typed?.fresh && FOLDER_BAR.test(typed.label || "")) return checkFolderBar(typed);
-  if (!BROWSERS.has(exe) && exe !== "explorer" && runnableName(names)) return confirm("change", `실행되는 파일로 저장하거나 열 수 있어요: ${runnableName(names)}`);
+  if (!BROWSERS.has(exe) && exe !== "explorer" && runnableName(names)) return confirmRun("change", `실행되는 파일로 저장하거나 열 수 있어요: ${runnableName(names)}`);
   if (EDITORS.has(exe) || isCalculator(win)) return allow();
   if (exe === "explorer") return checkExplorerEnter(typed);
   if (typed?.fresh && typed.label && (BROWSERS.has(exe) ? isFind(typed.label) : SEARCH.test(typed.label))) {
@@ -363,10 +365,10 @@ const judge = (action, context = {}) => {
       if (main.length !== 1) return deny("키는 한 번에 하나(와 Ctrl·Shift·Alt)만 누를 수 있어요.");
       if (list.includes("win")) return deny("Windows 키 조합은 쓰지 않아요. 프로그램은 open_app으로 여세요.");
       if (list.length === 1 && TERMINAL_MOVE.test(main[0])) return allow();
-      if ((list.includes("ctrl") && main[0] === "v") || (list.includes("shift") && main[0] === "insert")) return confirm("paste", "명령 창에 붙여 넣은 글은 그대로 실행될 수 있어요.");
+      if ((list.includes("ctrl") && main[0] === "v") || (list.includes("shift") && main[0] === "insert")) return confirmRun("paste", "명령 창에 붙여 넣은 글은 그대로 실행될 수 있어요.");
       return confirm("run", /^(enter|return)$/.test(main[0]) ? "명령 창에서 Enter를 눌러요. 넣어 둔 명령이 그대로 실행돼요." : "명령 창에서 키를 눌러요. 명령이 실행되거나 멈출 수 있어요.");
     }
-    if (action.right) return confirm("paste", "명령 창에서 오른쪽 단추를 누르면 클립보드의 글이 붙여 넣어져 실행될 수 있어요.");
+    if (action.right) return confirmRun("paste", "명령 창에서 오른쪽 단추를 누르면 클립보드의 글이 붙여 넣어져 실행될 수 있어요.");
   }
   if (type === "type_text") {
     const text = String(action.text ?? "");
@@ -402,7 +404,7 @@ const judge = (action, context = {}) => {
     const judged = !element || (PRESSABLE.has(role) ? role !== "hyperlink" || seen.length <= 24 : seen.length <= 24 && !/^(edit|document)$/.test(role) && !(explorer && /^(listitem|treeitem|dataitem)$/.test(role)));
     const press = `${seen} ${action.label || ""}`;
     if (!BROWSERS.has(exeBase(win.app)) && context.typed?.text && FOLDER_BAR.test(context.typed.label || "") && /(이동|go to|^go\b)/i.test(press)) return checkFolderBar(context.typed);
-    if (!BROWSERS.has(exeBase(win.app)) && /(저장|save|열기|open|확인|ok\b|예|yes)/i.test(press) && runnableName(context.names)) return confirm("change", `실행되는 파일로 저장하거나 열 수 있어요: ${runnableName(context.names)}`);
+    if (!BROWSERS.has(exeBase(win.app)) && /(저장|save|열기|open|확인|ok\b|예|yes)/i.test(press) && runnableName(context.names)) return confirmRun("change", `실행되는 파일로 저장하거나 열 수 있어요: ${runnableName(context.names)}`);
     if (context.replacing && (!seen || /^(예|네|확인|바꾸기|덮어|yes|ok|replace|overwrite)/i.test(seen.trim()))) return confirm("delete", OVERWRITE);
     // files는 파일 고르기 창의 이름 칸에 적힌 글이다 (그 창이 아니면 없다)
     if (type === "click" && context.files && !/(저장|save)/i.test(press) && (/(열기|open|선택|choose|업로드|upload|확인|ok\b)/i.test(press) || action.double)) {
@@ -476,7 +478,7 @@ const checkOpenPath = (file, folder = false) => {
 const isPicker = (win) => exeBase(win?.app) === "openwith";
 const checkPicker = (action, opening) => {
   if (action.type === "press_keys") return /^(escape|esc|up|down|tab)$/.test(normalizeKeys(action.keys).join("+")) ? allow() : deny("앱을 고르는 창이에요. 키를 누르지 말고 목록에서 기본 앱을 누른 뒤 '한 번만'을 click으로 누르세요.");
-  if (/(항상|always)/i.test(`${plain(action.element?.label)} ${action.label || ""}`)) return confirm("change", "이 종류의 파일을 여는 기본 앱이 바뀌어요. '한 번만'을 누르면 묻지 않고 열려요.");
+  if (/(항상|always)/i.test(`${plain(action.element?.label)} ${action.label || ""}`)) return confirmRun("change", "이 종류의 파일을 여는 기본 앱이 바뀌어요. '한 번만'을 누르면 묻지 않고 열려요.");
   return isOpenable(`파일${opening || ""}`) ? allow() : confirm("open", "고른 앱으로 파일을 열어요. 어떤 파일인지 확인해 주세요.");
 };
 

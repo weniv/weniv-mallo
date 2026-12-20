@@ -23,6 +23,7 @@ const { writeAtomic } = require("./atomic");
 const { installCrashGuard } = require("./crash");
 const { addMessage } = require("./messages");
 const { wordAsk } = require("./asks");
+const { createGate } = require("./approval");
 const { createEars } = require("./ears");
 const { startBridge } = require("./bridge");
 const { createChatGPT, USAGE_URL } = require("./ai/chatgpt");
@@ -75,6 +76,8 @@ const ASK_TIMEOUT_PHONE = 10 * 60_000;
 const WIDGET = { width: 480, height: 680, pad: PAD, pill: PILL };
 /** 설정의 창 크기. 화면이 낮으면 높이는 화면에 맞춰 줄인다 */
 const SIZES = { small: { width: 420, height: 560 }, medium: { width: 480, height: 680 }, large: { width: 600, height: 860 } };
+/** '크게 보기'를 켠 동안의 크기. 고른 창 크기는 그대로 두고, 끄면 돌아간다 */
+const READING = { width: 720, height: 860 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -333,7 +336,7 @@ function start() {
   let askOnTop = null;
   let byPhone = false; // 지금 하는 일을 휴대폰에서 부탁했다
   const askQueue = []; // 한 번에 하나만 보인다. 나머지는 차례를 기다린다
-  let askSeq = 0;
+  const gate = createGate({ shown: () => state.ask });
   /** '이 대화에서는 계속 허락'을 누른 종류. 그 주제에서 앱이 켜져 있는 동안 같은 종류는 다시 묻지 않는다 */
   const granted = new Map(); // 주제 → Set(종류)
   const GRANTABLE = new Set(["run", "peek", "change", "create", "url", "tool"]);
@@ -341,15 +344,17 @@ function start() {
   const showNextAsk = () => {
     if (state.ask || !askQueue.length) return;
     const item = askQueue.shift();
-    const id = (askSeq = Math.max(Date.now(), askSeq + 1));
-    const timer = setTimeout(() => answerAsk?.(id, false), item.byPhone ? ASK_TIMEOUT_PHONE : ASK_TIMEOUT);
-    answerAsk = (given, allowed) => {
-      if (given !== id) return;
+    const ttl = item.byPhone ? ASK_TIMEOUT_PHONE : ASK_TIMEOUT;
+    const timer = setTimeout(() => answerAsk?.(state.ask?.id, false, "timeout"), ttl);
+    /** source: 대답이 온 길 (approval.js) */
+    answerAsk = (id, value, source) => {
+      const allowed = gate.take({ id, value, source });
+      if (allowed === null) return;
       clearTimeout(timer);
       answerAsk = null;
       state.ask = null;
       stepAt = Date.now();
-      if (allowed === "always" && item.always && item.topic && GRANTABLE.has(item.kind)) {
+      if (allowed === "always" && item.always && !item.runs && item.topic && GRANTABLE.has(item.kind)) {
         if (!granted.has(item.topic)) granted.set(item.topic, new Set());
         granted.get(item.topic).add(item.kind);
       }
@@ -360,7 +365,8 @@ function start() {
     };
     const topic = item.topic;
     askAt = Date.now();
-    state.ask = { ...wordAsk({ id, kind: item.kind, reason: item.reason, rows: item.rows }), always: item.always ? ALWAYS_TEXT : "", topic: topic || 0, topicTitle: topic ? past.titleOf(topic) || titleFrom(state.run?.text) : "" };
+    const worded = wordAsk({ id: "", kind: item.kind, reason: item.reason, rows: item.rows, runs: item.runs });
+    state.ask = { ...gate.open(worded, ttl), always: item.always && !item.runs ? ALWAYS_TEXT : "", topic: topic || 0, topicTitle: topic ? past.titleOf(topic) || titleFrom(state.run?.text) : "" };
     cursors.finish(); // 묻는 글을 커서가 가리지 않게 들어가 있는다
     if (!state.talkOpen) showPanel({ focus: false });
     // 대화 창이 열려 있어도 다른 창에 가려졌으면 앞에 보이게 한다 (포커스는 뺏지 않는다)
@@ -379,19 +385,19 @@ function start() {
     if (!item.byPhone && state.ears) ears.asked(state.ask);
   };
   /** always: '계속 허락' 단추도 보인다. 그것을 누르면 "always"로 답한다 */
-  const ask = ({ kind, reason, rows, always = false }) =>
+  const ask = ({ kind, reason, rows, always = false, runs = false }) =>
     new Promise((resolve) => {
       const topic = state.run?.topic || 0;
       // 이 주제에서 계속 허락하기로 한 종류는 다시 묻지 않는다
-      if (always && topic && granted.get(topic)?.has(kind)) return resolve(true);
-      askQueue.push({ kind, reason, rows, always, topic, byPhone, resolve });
+      if (always && !runs && topic && granted.get(topic)?.has(kind)) return resolve(true);
+      askQueue.push({ kind, reason, rows, always, runs, topic, byPhone, resolve });
       showNextAsk();
     });
   /** 멈출 때: 보이는 물음과 기다리는 물음을 모두 '안 하기'로 닫는다 */
   const dropAsks = () => {
     // 기다리는 물음을 먼저 닫아야 보이는 물음을 닫을 때 다음 물음이 새로 뜨지 않는다
     while (askQueue.length) askQueue.shift().resolve(false);
-    if (state.ask) answerAsk?.(state.ask.id, false);
+    if (state.ask) answerAsk?.(state.ask.id, false, "stop");
   };
 
   // ── 행동 ──
@@ -980,7 +986,7 @@ function start() {
         say("note", "너무 늦게 도착한 부탁이라 하지 않았어요. 필요하면 다시 부탁해 주세요.");
       },
       tell: (text, role) => say(role, text),
-      answer: (id, allowed) => answerAsk?.(id, allowed),
+      answer: (id, allowed) => answerAsk?.(id, allowed, "phone"),
       stop: () => {
         fromPhone = [];
         stop();
@@ -1129,7 +1135,7 @@ function start() {
   /** 동그라미의 가운데 (화면 좌표). 펴고 접어도 동그라미는 이 자리에 있다. 끌어서 옮긴 자리를 기억한다 */
   let spot = { x: 0, y: 0 };
   const place = () => {
-    const size = SIZES[settings.get("size")] || SIZES.medium;
+    const size = settings.get("reading") ? READING : SIZES[settings.get("size")] || SIZES.medium;
     const [x, y] = settings.get("spot").split(",").map(Number);
     const saved = Number.isFinite(x) && Number.isFinite(y);
     const { workArea: area, bounds } = saved ? screen.getDisplayNearestPoint({ x, y }) : screen.getPrimaryDisplay();
@@ -1287,21 +1293,43 @@ function start() {
   // ── 듣기 ──
   let voiceTo = ""; // "talk"이면 알아들은 글을 대화 창의 입력 칸에 넣는다
   ears = createEars({
-    context: () => ({ on: settings.get("handsFree"), busy: state.busy || state.guest, guest: state.guest, ask: state.ask, askAt }),
+    context: () => ({ on: settings.get("handsFree"), busy: state.busy || state.guest, guest: state.guest, ask: state.ask, askAt, work: { step: state.step, at: state.run?.at || 0 } }),
     run: (text) => void run(text, { spoken: true, via: "widget" }),
     note: (text) => (state.run ? talkSend({ text, topic: state.run.topic }) : null),
     stop: () => stop(),
     answer: (id, value) => {
       log.add({ type: "voice-answer", answer: value === false ? "거절" : "허용" });
-      answerAsk?.(id, value);
+      answerAsk?.(id, value, "voice");
     },
     speak: speakOut,
+    view: (want) => {
+      if (want === "bigger" || want === "smaller") {
+        settings.set({ reading: want === "bigger" });
+        place();
+        push();
+      }
+      // 크게 보여 달라는 말은 읽겠다는 말이라 대화도 편다
+      if (want !== "smaller") {
+        showPanel({ focus: false });
+        panel.webContents.send("view", want === "fold" ? "fold" : "unfold");
+      }
+    },
+    renew: (ask) => {
+      const fresh = gate.renew(ask);
+      if (!fresh) return null;
+      state.ask = fresh;
+      askAt = Date.now();
+      push();
+      return fresh;
+    },
     changed: () => {
       if (ears.status().awake && !panel?.isVisible()) showPanel({ focus: false });
       push();
     },
   });
   const listen = () => {
+    // 말하는 중에 누르면 그만 읽고 바로 듣는다
+    if (settings.get("handsFree") && state.ears && ears.status().voicing) return panel.webContents.send("hush");
     // 말로만 쓰기를 켜 두었으면 받아 적지 않고 바로 듣는다
     if (settings.get("handsFree") && state.ears && !state.hearing) {
       showPanel({ focus: false });
@@ -1366,7 +1394,7 @@ function start() {
     return free;
   });
   on("stop", stop);
-  on("answer", (id, allowed) => answerAsk?.(id, allowed === "always" ? "always" : allowed === true));
+  on("answer", (id, allowed) => answerAsk?.(id, allowed === "always" ? "always" : allowed === true, "screen"));
   on("hide", () => panel.hide());
   on("hot", (value) => {
     hot = value === true;
@@ -1527,7 +1555,7 @@ function start() {
     if (settings.get("ai") === "local" && ["ai", "localModel", "localUrl"].some((key) => before[key] !== settings.get(key))) void findLocal();
     if (AGENTS.has(settings.get("ai")) && before.ai !== settings.get("ai")) void refreshAgent(settings.get("ai"));
     if (before.phoneAwake !== settings.get("phoneAwake")) applyAwake();
-    if (before.size !== settings.get("size") && panel && !panel.isDestroyed()) place();
+    if (["size", "reading"].some((key) => before[key] !== settings.get(key)) && panel && !panel.isDestroyed()) place();
     refreshJobs();
     push();
   });

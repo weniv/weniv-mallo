@@ -660,6 +660,109 @@ kbd {
   background: var(--grayLv1);
 }
 
+.empty {
+  min-height: 0;
+  overflow-y: auto;
+  justify-content: safe center;
+}
+.empty > * {
+  flex: none;
+}
+.more-examples .examples {
+  margin-top: 8px;
+}
+/* 화면을 읽어 주는 프로그램에만 들리는 글 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* 진행 상황: 일하는 동안 시트를 펴면 보인다 */
+.progress {
+  flex: none;
+  display: grid;
+  gap: 8px;
+  margin: 0 10px 10px;
+  padding: 12px 14px;
+  background: var(--grayLv1);
+  border-radius: 14px;
+  user-select: text;
+}
+.progress-now {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+#progress-step {
+  min-width: 0;
+}
+#progress-time {
+  flex: none;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+#progress-steps {
+  display: grid;
+  gap: 4px;
+  max-height: calc(var(--box) * 0.24);
+  padding-left: 20px;
+  overflow-y: auto;
+  color: var(--grayLv4);
+  list-style: decimal;
+}
+/* 펼치기: 시트가 열리는 쪽을 가리킨다 */
+.unfold svg {
+  transform: rotate(180deg);
+}
+.unfold[aria-expanded="true"] svg,
+.down .unfold svg {
+  transform: none;
+}
+.down .unfold[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.read {
+  font-size: 17px;
+  font-weight: 700;
+}
+.read[aria-pressed="true"] {
+  background: var(--grayLv2);
+}
+:is(.pill, .bar) .icon-button:focus-visible,
+.examples button:focus-visible,
+#progress-steps:focus-visible {
+  outline-color: var(--primaryA11y);
+}
+/* 크게 보기: 창은 본체가 넓히고, 글씨와 줄 사이를 여기서 키운다 */
+.reading .messages {
+  gap: 16px;
+  padding: 6px 24px 20px;
+  font-size: 17px;
+  line-height: 1.65;
+}
+.reading .md :is(h1, h2, h3, h4) {
+  font-size: 18px;
+}
+.reading .md :is(code, table),
+.reading .messages .note,
+.reading .hint,
+.reading .ask dl,
+.reading #progress-steps {
+  font-size: 15px;
+}
+.reading .progress-now,
+.reading .examples button,
+.reading .pill textarea,
+.reading .step {
+  font-size: 17px;
+}
+
 /* 대화 */
 .messages {
   display: flex;

@@ -457,8 +457,8 @@ const createWiki = ({ folder }) => {
   };
 };
 
-/** 첫 화면에 올리는 부탁. 처음에는 이 둘을 보여 주고, 쓰다 보면 자주 하는 일로 바뀐다 */
-const SAMPLES = ["메일함에 온 메일 중에 작성해야 할 문서들 작성해 줘", "카톡 나와의 채팅에 오늘 할 일 정리해 줘"];
+/** 첫 화면에 올리는 부탁. 처음에는 글로만 답하면 되는 이 둘을 보여 주고, 쓰다 보면 자주 하는 일로 바뀐다 */
+const SAMPLES = ["mallo가 할 수 있는 일을 쉬운 예로 설명해 줘", "회의를 짧게 끝내는 방법 세 가지를 알려 줘"];
 const JOBS = 3;
 /** AI가 적어 준 글에서 부탁만 세 줄까지 꺼낸다 */
 const jobLines = (text) => [...new Set(scrub(text).split(/\r?\n/).map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").replace(/^["'“]|["'”]$/g, "").trim()).filter((line) => line.length >= 4 && line.length <= 80))].slice(0, JOBS);

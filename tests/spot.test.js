@@ -35,3 +35,15 @@ test("배율이 다른 모니터에 더 걸치거나 큰 창을 못 만들면 �
   assert.notDeepEqual(at(400, 900, { displays: beside }).box, none);
   assert.deepEqual(at(400, 900, { tight: true }).box, none);
 });
+
+test("크게 보기처럼 넓은 칸도 좁은 화면에서는 화면 안에 들어오는 만큼만 편다", () => {
+  const wide = { width: 720, height: 860 };
+  for (const width of [800, 1024, 1280, 1366]) {
+    const small = { x: 0, y: 0, width, height: 600 };
+    for (let x = 40; x <= width - 40; x += 20) for (const y of [40, 560]) {
+      const box = boxOf(layout({ spot: { x, y }, size: wide, area: small, scale: 1, displays: [{ bounds: small, scaleFactor: 1 }] }));
+      assert.ok(box.left >= -PAD && box.right <= width + PAD && box.top >= -PAD && box.bottom <= small.height + PAD, `${width}: ${x},${y}`);
+      assert.ok(box.right - box.left >= Math.min(720, width / 2), `${width}: ${x} 너무 좁다`);
+    }
+  }
+});

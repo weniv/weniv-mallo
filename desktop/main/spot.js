@@ -16,10 +16,13 @@ const layout = ({ spot, size, area, scale, displays = [], tight = false }) => {
   const side = spot.y < area.y + area.height / 2 ? "down" : "up";
   const room = side === "up" ? spot.y + EDGE - area.y : area.y + area.height - spot.y + EDGE;
   const height = Math.round(Math.min(size.height, room));
-  // 동그라미 오른쪽으로 편다. 오른쪽에 자리가 없으면 왼쪽으로 편다 (어디에 두어도 펴면 다 보인다)
-  const flip = spot.x - EDGE + size.width - PAD > area.x + area.width;
+  // 동그라미 오른쪽으로 편다. 오른쪽에 자리가 없으면 왼쪽으로 편다. 어느 쪽도 모자라면 넓은 쪽으로, 화면 안에 들어오는 만큼만 편다
+  const right = area.x + area.width - spot.x + EDGE + PAD;
+  const left = spot.x - area.x + EDGE + PAD;
+  const flip = size.width > right && left > right;
+  const width = Math.round(Math.min(size.width, flip ? left : right));
   const [cx, cy] = [Math.round(spot.x), Math.round(spot.y)];
-  const inner = { width: size.width, height, x: flip ? cx + EDGE - size.width : cx - EDGE, y: side === "up" ? cy + EDGE - height : cy - EDGE };
+  const inner = { width, height, x: flip ? cx + EDGE - width : cx - EDGE, y: side === "up" ? cy + EDGE - height : cy - EDGE };
   const [w, h] = [size.width - EDGE, size.height - EDGE];
   const wide = { x: cx - w, y: cy - h, width: w * 2, height: h * 2 };
   // Windows는 창이 가장 많이 걸친 모니터의 배율을 쓴다. 배율이 다른 모니터에 더 걸칠 만하면 보이는 칸만큼만 잡는다

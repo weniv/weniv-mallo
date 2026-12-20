@@ -28,10 +28,10 @@ const ASKS = {
 };
 const CAREFUL = new Set(["delete", "pay", "grant", "run"]);
 
-/** 물음에 제목과 단추 글을 붙인다 */
-const wordAsk = ({ id, kind, reason, rows }) => {
+/** 물음에 제목과 단추 글을 붙인다. runs: 프로그램이나 명령이 실행될 수 있는 일 (safety.js) */
+const wordAsk = ({ id, kind, reason, rows, runs = false }) => {
   const [title, yes] = ASKS[kind] || ASKS.unknown;
-  return { id, kind, title, yes, say: wordFor(kind), careful: CAREFUL.has(kind), reason, rows };
+  return { id, kind, title, yes, say: wordFor(kind), runs: !!runs, careful: CAREFUL.has(kind), reason, rows };
 };
 
 module.exports = { ASKS, wordAsk };

@@ -743,7 +743,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     }
     const before = win ? stateOf(snaps.get(win.id)) : "";
     if (verdict.kind === "paste") action.clipboard = await readClipboard();
-    const answer = await ask({ kind: verdict.kind, reason: `${leaving.note}${verdict.reason}`, rows: approvalRows(action, verdict.kind) });
+    const answer = await ask({ kind: verdict.kind, reason: `${leaving.note}${verdict.reason}`, rows: approvalRows(action, verdict.kind), runs: verdict.runs });
     alive();
     log({ type: "ask", action: action.type, kind: verdict.kind, app: win?.app, answer: answer ? "허용" : "거절" });
     if (!answer) return { ok: false, refused: true, text: "사용자가 거절했어요. 같은 일을 다른 방법으로 다시 하지 말고, 거절했다고 짧게 말하고 끝내세요." };
@@ -1043,10 +1043,18 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       if (verdict.verdict === "deny") return { ok: false, text: `하지 않았어요. ${verdict.reason}` };
       const name = path.win32.basename(file) || file;
       if (verdict.verdict === "confirm") {
+        // 묻는 사이에 같은 이름의 다른 파일로 바뀌면 허락한 그 파일이 아니다
+        const markOf = async () => {
+          const stat = await Promise.race([fs.promises.stat(file, { bigint: true }).catch(() => null), nap(8000).then(() => null)]);
+          return stat?.isFile() ? [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":") : "";
+        };
+        const seen = await markOf();
         const answer = await ask({ kind: verdict.kind, reason: verdict.reason, rows: [{ name: "파일", value: shown(file) }] });
         alive();
         log({ type: "ask", action: "open_file", kind: verdict.kind, answer: answer ? "허용" : "거절" });
         if (!answer) return { ok: false, refused: true, text: "사용자가 거절했어요. 같은 일을 다른 방법으로 다시 하지 말고, 거절했다고 짧게 말하고 끝내세요." };
+        if (!seen || (await markOf()) !== seen) return { ok: false, text: "묻는 사이에 파일이 바뀌어서 열지 않았어요." };
+        alive();
       }
       onStep(`${clip(name, 40)} 여는 중이에요`);
       const before = new Map((await readWindows()).map((win) => [win.id, win.title]));

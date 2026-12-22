@@ -157,7 +157,7 @@ const createClaudeCodeAgent = ({ find, spawnClaude = spawn, replay }) => {
           return stop(`weniv mallo가 막았어요. ${verdict.why}`);
         }
         asked += 1;
-        const answer = await ask({ kind: verdict.kind, reason: `Claude Code가 ${step ? `'${clip(step, 50)}'을 하는데, ` : ""}${verdict.why}`, rows: verdict.rows, always: false }).catch(() => false);
+        const answer = await ask({ kind: verdict.kind, reason: `Claude Code가 ${step ? `'${clip(step, 50)}'을 하는데, ` : ""}${verdict.why}`, rows: verdict.rows, files: verdict.files, always: false }).catch(() => false);
         // 묻는 모드에서는 허락으로 돌려 보내, 같은 일을 can_use_tool로 또 묻지 않게 한다
         if (answer) return reply(free ? { continue: true } : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "사용자가 허락했어요" } });
         stop("사용자가 허락하지 않았어요. 다른 방법을 찾거나, 못 한다고 알려 주세요.");

@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { judge, outgoing, checkSendPath, isFolderBar, isOmnibox, isSettings, checkWindow, normalizeKeys, isSecretField, exeBase, checkOpenPath, isPicker, BROWSERS, EDITORS } = require("./safety");
 const { isEasy } = require("./ease");
+const { isMore, isOrdered, isOrderedFile, CHATS: ROOMS } = require("./orders");
 const { createPlaces } = require("./places");
 const { validate } = require("./tools");
 const { hintsFor } = require("./hints");
@@ -290,6 +291,9 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
   const limitNote = (host) => NOTES[limitOf(host)?.times > 1 ? "again" : "limit"];
   /** 이번 부탁에서 글을 넣어도 된다고 허용받은 창과 사이트 */
   const mayType = new Set();
+  /** 이번 부탁에서 보내기를 허락받은 대화방. 이어서 보내는 글은 다시 묻지 않는다 */
+  const agreed = new Set();
+  let began = 0; // 이번 부탁을 시작한 때
   let signal = null;
 
   const alive = () => {
@@ -743,11 +747,29 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     }
     const before = win ? stateOf(snaps.get(win.id)) : "";
     if (verdict.kind === "paste") action.clipboard = await readClipboard();
+    // '묻지 않고 바로 하기': 사용자가 직접 시킨 바로 그 일이면 부탁이 곧 허락이다
+    const snapNow = win && snaps.get(win.id);
+    const room = win && ROOMS.test(exeBase(win.app)) ? `${win.id}|${win.title}` : "";
+    const body = win ? composerText(snapNow, action.element) || note?.text || "" : "";
+    const ordered = free() && (isOrdered(verdict.kind, {
+      wish, short, note: leaving.note, action,
+      people: win ? recipients(win, snapNow) : null,
+      body,
+      files: win ? selectedNames(snapNow) : [],
+      toggles: !!win && isSettings(win) && !!action.element?.label && toggles(action.element.label, wish),
+    }) || (verdict.kind === "send" && action.type !== "type_text" && agreed.has(room) && isMore({ wish, note: leaving.note, body })));
+    if (ordered) {
+      log({ type: "ordered", action: action.type, kind: verdict.kind, app: win?.app });
+      if (verdict.kind === "send") sends += 1;
+      if (["send", "change"].includes(verdict.kind)) left += 1;
+      return { ok: true };
+    }
     const answer = await ask({ kind: verdict.kind, reason: `${leaving.note}${verdict.reason}`, rows: approvalRows(action, verdict.kind), runs: verdict.runs });
     alive();
     log({ type: "ask", action: action.type, kind: verdict.kind, app: win?.app, answer: answer ? "허용" : "거절" });
     if (!answer) return { ok: false, refused: true, text: "사용자가 거절했어요. 같은 일을 다른 방법으로 다시 하지 말고, 거절했다고 짧게 말하고 끝내세요." };
     if (verdict.kind === "send") sends += 1;
+    if (verdict.kind === "send" && room) agreed.add(room);
     if (["send", "file", "unknown", "change"].includes(verdict.kind)) left += 1;
     if (verdict.kind === "paste" && (await readClipboard()) !== action.clipboard) return { ok: false, text: "묻는 사이에 클립보드가 바뀌어서 하지 않았어요." };
     const problem = win ? await recheck(action, before) : null;
@@ -1404,7 +1426,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       const login = form.host && logins?.find(form.host);
       if (!login) return { text: `이 사이트(${form.host || "주소를 확인할 수 없음"})에 쓸 로그인 정보가 저장돼 있지 않아요. 사용자에게 직접 로그인하거나 weniv mallo 설정의 '로그인 정보'에 저장해 달라고 알리세요.` };
       alive();
-      const answer = await ask({ kind: "login", reason: "저장해 둔 아이디와 비밀번호를 이 사이트에 넣어요. 비밀번호는 AI에게 보내지 않아요.", rows: [{ name: "사이트", value: form.host }, { name: "아이디", value: login.id }] });
+      const answer = (free() && isOrdered("login", { wish, short })) || await ask({ kind: "login", reason: "저장해 둔 아이디와 비밀번호를 이 사이트에 넣어요. 비밀번호는 AI에게 보내지 않아요.", rows: [{ name: "사이트", value: form.host }, { name: "아이디", value: login.id }] });
       alive();
       log({ type: "ask", action: "log_in", kind: "login", app: win.app, answer: answer ? "허용" : "거절" });
       if (!answer) return { ok: false, refused: true, text: "사용자가 거절했어요. 다른 방법으로 로그인하지 말고, 거절했다고 짧게 말하고 끝내세요." };
@@ -1526,7 +1548,8 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
       alive();
       const leaving = checkWish(win);
       if (leaving.stop) return leaving.stop;
-      const answer = await ask({
+      const ordered = free() && !again && isOrderedFile({ wish, short, note: leaving.note, win, mailing: isMailing(win, snap), name, fresh: item.time >= began });
+      const answer = ordered || await ask({
         kind: "file",
         reason: `${leaving.note}${again ? "이미 한 번 붙인 파일이에요. " : ""}파일을 이 창에 붙여요. 붙이면 바로 보내질 수 있어요.`,
         rows: [
@@ -1537,7 +1560,7 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
         ],
       });
       alive();
-      log({ type: "ask", action: "attach_file", kind: "file", app: win.app, answer: answer ? "허용" : "거절" });
+      log(ordered ? { type: "ordered", action: "attach_file", kind: "file", app: win.app } : { type: "ask", action: "attach_file", kind: "file", app: win.app, answer: answer ? "허용" : "거절" });
       if (!answer) return { ok: false, refused: true, text: "사용자가 거절했어요. 같은 일을 다른 방법으로 다시 하지 말고, 거절했다고 짧게 말하고 끝내세요." };
       const problem = await recheck({ win }, before);
       if (problem) return { ok: false, text: problem };
@@ -1653,6 +1676,8 @@ const createDesk = ({ hand, hints = [], logins = null, places = {}, apps = null,
     /** 새 부탁을 시작할 때 */
     begin(nextSignal, request = "", { joined = false } = {}) {
       wish = request;
+      began = Date.now();
+      agreed.clear();
       short = joined;
       held = false;
       nameless = false;

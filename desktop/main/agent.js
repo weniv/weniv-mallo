@@ -2,6 +2,7 @@
 // 부탁마다 새 대화로 시작한다. 지난 부탁과 답만 앞에 넣고, 그때 읽은 화면 글은 다시 보내지 않는다.
 const { createCoach, createScout } = require("./coach");
 const { TOOLS, SYSTEM, validate } = require("./tools");
+const { withoutOffer, isUnfinished, PUSH, MAX_PUSH } = require("./ending");
 
 const MAX_STEPS = 60;
 const FULL = 160_000; // 한 부탁에서 읽은 글이 이만큼 쌓이면 여기까지를 메모로 줄인다
@@ -63,7 +64,8 @@ const today = (date = new Date()) => `${date.getFullYear()}년 ${date.getMonth()
  */
 const createAgent = ({ desk, createConversation, recall = () => ({ history: [], index: "", skills: "" }), onEvent = () => {}, maxSteps = MAX_STEPS, full = FULL }) => {
   let heardAll = [];
-  const finish = (text, steps) => {
+  const finish = (said, steps) => {
+    const text = withoutOffer(said);
     onEvent({ type: "done", text });
     return { text, steps, heard: heardAll };
   };
@@ -101,6 +103,7 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
       let stuck = false;
       const coach = createCoach(wish, request);
       const scout = createScout(wish);
+      let pushes = 0; // 하다 말고 허락을 구해 이어서 하게 한 횟수
       let acts = 0; // 읽기 말고 실제로 한 일의 수
       const record = []; // 이 부탁에서 부른 도구와 성공 여부. 작은 AI가 한 일을 말하면 이것과 견준다
       let wrote = false;
@@ -151,6 +154,12 @@ const createAgent = ({ desk, createConversation, recall = () => ({ history: [], 
         }
         // 끝내려는 사이에 사용자가 더 말했으면 그 말까지 하고 끝낸다
         if (!answer.calls.length && listen()) continue;
+        if (!answer.calls.length && !refused && pushes < MAX_PUSH && isUnfinished(answer.text, wish)) {
+          pushes += 1;
+          onEvent({ type: "redo" });
+          own.addUser(PUSH);
+          continue;
+        }
         if (!answer.calls.length) return finish(answer.text.trim() ? answer.text : "끝났어요.", step);
         if (answer.text) onEvent({ type: "note", text: answer.text });
         const results = [];

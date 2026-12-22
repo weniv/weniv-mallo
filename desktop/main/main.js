@@ -25,6 +25,9 @@ const { addMessage } = require("./messages");
 const { wordAsk } = require("./asks");
 const { createGate } = require("./approval");
 const { createEars } = require("./ears");
+const { isOrderedDelete } = require("./orders");
+const { withoutOffer, isUnfinished, PUSH, MAX_PUSH } = require("./ending");
+const { quickOf, isDone } = require("./quick");
 const { startBridge } = require("./bridge");
 const { createChatGPT, USAGE_URL } = require("./ai/chatgpt");
 const { keepClipboard } = require("./clipboard");
@@ -390,7 +393,11 @@ function start() {
       const topic = state.run?.topic || 0;
       // 이 주제에서 계속 허락하기로 한 종류는 다시 묻지 않는다
       if (always && !runs && topic && granted.get(topic)?.has(kind)) return resolve(true);
-      askQueue.push({ kind, reason, rows, always, runs, topic, byPhone, resolve });
+      const job = state.run;
+      askQueue.push({ kind, reason, rows, always, runs, topic, byPhone, resolve: (value) => {
+        if (!value && job) job.refused = true; // 거절한 일은 이어서 하라고 시키지 않는다
+        resolve(value);
+      } });
       showNextAsk();
     });
   /** 멈출 때: 보이는 물음과 기다리는 물음을 모두 '안 하기'로 닫는다 */
@@ -697,6 +704,19 @@ function start() {
   };
   const laterImages = new Map(); // 차례를 기다리는 부탁의 그림 (화면에 보내는 state에는 넣지 않는다)
 
+  /** "유튜브 열어 줘"처럼 뜻이 하나뿐인 부탁은 AI를 거치지 않고 바로 한다. 안 되면 null을 돌려 AI에게 맡긴다 */
+  const quickRun = async (text, images) => {
+    const quick = images.length ? null : quickOf(text);
+    if (!quick) return null;
+    const hands = newDesk();
+    hands.begin(stopper.signal, text);
+    const result = await hands.call(quick.tool, quick.args);
+    if (!isDone(result)) return null;
+    log.add({ type: "quick", tool: quick.tool });
+    say("ai", quick.say, { md: quick.say });
+    return { text: quick.say, steps: 1 };
+  };
+
   const run = async (request, from = {}) => {
     const text = String(request || "").trim().slice(0, 4000);
     if (!text) return;
@@ -752,7 +772,7 @@ function start() {
     used = [];
     log.add({ type: "request", length: text.length, ai: settings.get("ai"), phone: byPhone });
     try {
-      const result = AGENTS.has(runAi) ? await agentRun(text, { images, topic }) : await agent.run(text, stopper.signal, { images, inbox: () => state.run.pending.splice(0) });
+      const result = await quickRun(text, images) || (AGENTS.has(runAi) ? await agentRun(text, { images, topic }) : await agent.run(text, stopper.signal, { images, inbox: () => state.run.pending.splice(0) }));
       const answer = state.messages.findLast((message) => message.role === "ai");
       if (answer && used.length) answer.wiki = [...used];
       if (settings.get("handsFree") && !byPhone) ears.finished(result.text);
@@ -806,6 +826,8 @@ function start() {
 - 새로 만드는 파일은 따로 말이 없으면 이 폴더(문서\\weniv mallo)에 둔다.
 - 보내기·지우기·결제처럼 되돌리기 어려운 일은 weniv-mallo가 사용자에게 묻는다. 거절하면 다른 방법을 찾지 말고 멈춘다.
 - 파일을 지우거나 이 폴더 밖의 파일을 고치는 일은 사용자가 그렇게 부탁했을 때만 한다.
+- 허락을 구하려고 멈추지 않는다. "진행할까요?"라고 묻지 말고 시킨 일을 끝까지 한다. 고를 것이 있으면 가장 알맞은 쪽으로 정해서 하고, 무엇으로 정했는지 답에 적는다. 잘못하면 되돌리기 어렵고 찾아봐도 정할 수 없을 때만 묻는다.
+- 일을 마치면 한 일과 결과만 말하고 끝낸다. "더 도와드릴까요?"처럼 되묻는 말을 붙이지 않는다.
 - 답은 사용자의 말과 같은 언어로, 짧고 쉬운 말로 한다. 코드와 명령은 꼭 필요할 때만 보인다.${index ? `\n[위키 목차. 사용자에 대해 적어 둔 메모다. 필요하면 weniv-mallo의 read_wiki로 읽는다]\n${index}` : ""}${skillList ? `\n[스킬 목록. 부탁이 걸리면 weniv-mallo의 read_skill로 읽고 그대로 따른다]\n${skillList}` : ""}`;
   const agentRun = async (request, { images = [], topic }) => {
     const ai = runAi;
@@ -827,10 +849,10 @@ function start() {
         push();
       }
     }, 5000);
-    const attempt = (given) =>
+    const attempt = (given, more = "") =>
       engine.run({
-        text: given ? request : withPast,
-        images,
+        text: more || (given ? request : withPast),
+        images: more ? [] : images,
         session: given,
         model: settings.get(ai === "codex" ? "codexModel" : "claudeCodeModel"),
         cwd: workFolder(),
@@ -839,7 +861,8 @@ function start() {
         free: settings.get("agentFree"),
         signal: stopper.signal,
         onStep: setStep,
-        ask,
+        // 사용자가 이름을 대고 지워 달라고 한 파일이면 다시 묻지 않는다
+        ask: ({ files, ...question }) => (settings.get("agentFree") && wish === request && isOrderedDelete({ kind: question.kind, files }, wish) ? Promise.resolve(true) : ask(question)),
       });
     try {
       let result;
@@ -850,6 +873,18 @@ function start() {
         if (error.code !== "NO_SESSION" || !session) throw error;
         result = await attempt("");
       }
+      // 하다 말고 "진행할까요?"로 끝냈으면 같은 대화에서 이어서 하게 한다
+      for (let i = 0; i < MAX_PUSH && result.session && !result.lost && !state.run?.refused && !stopper.signal.aborted && isUnfinished(result.text, wish); i += 1) {
+        log.add({ type: "push" });
+        setStep("남은 일을 이어서 하고 있어요");
+        try {
+          result = await attempt(result.session, PUSH);
+        } catch (error) {
+          if (stopper.signal.aborted || error.code === "STOPPED") throw error;
+          break; // 이어서 하지 못했으면 앞의 답을 그대로 보인다
+        }
+      }
+      result = { ...result, text: withoutOffer(result.text) };
       if (state.run) state.run.thread = result.session;
       say("ai", plain(result.text), { md: result.text });
       // 일하는 중 더 적은 말을 Claude Code가 읽지 못한 채 끝났으면 다음 부탁으로 넘긴다

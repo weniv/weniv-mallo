@@ -262,7 +262,7 @@ const createCodex = ({ find = () => findCodex(), openBrowser, version = "0.0.0",
           onStep(`막았어요 · ${clip(verdict.why, 60)}`);
           return void s.respond(message.id, no);
         }
-        const answer = await ask({ kind: verdict.kind, reason: `Codex가 ${verdict.why}`, rows: verdict.rows, always: false }).catch(() => false);
+        const answer = await ask({ kind: verdict.kind, reason: `Codex가 ${verdict.why}`, rows: verdict.rows, files: verdict.files, always: false }).catch(() => false);
         s.respond(message.id, answer ? yes : no);
       };
       const decide = async (message, question, yes) => {

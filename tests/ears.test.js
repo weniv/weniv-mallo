@@ -170,7 +170,8 @@ test("일하는 중에 어디까지 했는지 물으면 지금 하는 일을 말
 test("긴 답은 나눠 읽고, 이어서 읽거나 다시 읽어 준다", () => {
   const { ears, acts, did, say } = setup();
   ears.finished(`${"앞부분을 정리했어요. ".repeat(14)}${"뒷부분이에요. ".repeat(5)}`);
-  assert.match(told(did).at(-1), /계속 읽어 줘/);
+  assert.match(told(did).at(-1), /나머지는 대화 창에 있어요\.$/);
+  assert.doesNotMatch(told(did).at(-1), /라고 해 주세요/);
   say("계속 읽어 줘");
   assert.match(told(did).at(-1), /뒷부분이에요/);
   say("다시 말해 줘");

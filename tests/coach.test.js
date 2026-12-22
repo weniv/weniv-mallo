@@ -35,11 +35,12 @@ test("하다 만 답과 하지 않은 일을 했다는 답은 되돌린다", () 
   assert.match(see("카톡 나와의 채팅에 오늘 할 일 정리해 줘", "오늘 할 일은 보고서 쓰기, 하늘상사 방문, 바다물산 견적 확인, 주간 회의 준비예요. 모두 네 가지이고 급한 것은 보고서예요.", { acts: 1, wrote: false }).again, /아직 글을 넣지 않았다/);
 });
 
-test("ChatGPT와 Claude의 답은 되돌리지 않는다", async () => {
+test("ChatGPT와 Claude가 시킨 일을 되묻기만 하면 두 번까지 이어서 하게 하고, 그래도 물으면 그 말을 전한다", async () => {
   const told = [];
   const agent = createAgent({ desk: { begin() {}, reset() {}, forget() {}, left: () => 0 }, createConversation: () => ({ addUser: (text) => told.push(text), next: async () => ({ text: "정리해 드릴까요?", calls: [] }) }) });
   assert.equal((await agent.run("메일 정리해 줘")).text, "정리해 드릴까요?");
-  assert.equal(told.length, 1);
+  assert.equal(told.length, 3);
+  assert.match(told.at(-1), /끝까지 한다/);
 });
 
 test("도움말은 새로 만드는 부탁에만 준다", async () => {

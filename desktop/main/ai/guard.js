@@ -109,14 +109,16 @@ const expand = (target, { home, tmp }) =>
     .replace(/\$env:(?:USERPROFILE|HOME)|%USERPROFILE%|\$HOME|\$\{HOME\}/gi, home)
     .replace(/\$env:(?:TEMP|TMP)|%TEMP%|%TMP%|\$TMPDIR/gi, tmp);
 
+const OUTSIDE_DELETE = "작업 폴더 밖의 파일이나 폴더를 지우려고 해요.";
 /** 지우는 명령 하나가 보통 일(작업 폴더 안의 파일, 빌드 폴더)인지. 아니면 까닭 */
-const deleteTrouble = (text, ctx) => {
+const deleteTrouble = (text, ctx, files = []) => {
   const hits = [...text.matchAll(DELETE_VERB)];
   for (const hit of hits) {
     const args = hit[2].trim();
     const head = text.slice(0, hit.index + hit[0].indexOf(hit[1]));
     const piped = /\|\s*$/.test(head);
-    const tokens = (args.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((t) => t.replace(/^["']|["']$/g, ""));
+    // PowerShell은 쉼표로도 여러 개를 준다: Remove-Item "a.txt","b.txt"
+    const tokens = (args.match(/"[^"]*"|'[^']*'|[^\s,]+/g) || []).map((t) => t.replace(/^["']|["']$/g, ""));
     let recursive = /^(?:rd|rmdir|rimraf)$/i.test(hit[1]) && /(?:^|\s)\/s\b/i.test(args);
     const targets = [];
     for (let i = 0; i < tokens.length; i += 1) {
@@ -128,20 +130,31 @@ const deleteTrouble = (text, ctx) => {
       if (/^-/.test(t) || /^\/[a-z]$/i.test(t)) continue;
       targets.push(t);
     }
-    if (!targets.length) return piped || recursive ? "무엇을 지우는지 알 수 없는 지우기예요." : "";
+    if (!targets.length) {
+      if (piped || recursive) return "무엇을 지우는지 알 수 없는 지우기예요.";
+      continue;
+    }
     for (const raw of targets) {
       const target = expand(raw, ctx);
       if (/[$%]|\.\.[\\/]|[\\/]\.\.(?:[\\/]|$)/.test(target)) return "지우는 자리를 알 수 없는 지우기예요.";
       const full = path.win32.resolve(ctx.cwd, target);
       const here = inside(full, ctx.cwd) || inside(full, ctx.tmp);
-      if (!here) return "작업 폴더 밖의 파일이나 폴더를 지우려고 해요.";
+      if (!here) {
+        // 이름을 하나씩 댄 파일은 모아 두었다가, 사용자가 지워 달라고 한 것인지 orders.js가 견준다
+        if (recursive || /[*?]/.test(target) || SYSTEM_DIR.test(full) || !path.win32.extname(full)) {
+          files.length = 0;
+          return OUTSIDE_DELETE;
+        }
+        files.push(path.win32.basename(full));
+        continue;
+      }
       const name = path.win32.basename(full);
       if (/[*?]/.test(target)) {
         if (recursive || !/^\*\.[a-z0-9]{1,6}$/i.test(name)) return "여러 파일을 한꺼번에 지우려고 해요.";
       } else if (recursive && !ORDINARY_DIRS.test(name)) return "폴더째 지우려고 해요.";
     }
   }
-  return "";
+  return files.length ? OUTSIDE_DELETE : "";
 };
 
 // ── 시작 프로그램·AI 설정 ──
@@ -185,8 +198,9 @@ const judgeCommand = (command, given) => {
   if (STARTUP.test(text) || (PROFILE.test(text) && WRITES_TEXT.test(text))) return ask("run", "컴퓨터를 켜거나 창을 열 때마다 저절로 돌아가는 설정을 바꾸려고 해요.", rows);
   if (CREDENTIAL_TOOLS.test(text) || DEFENSE_OFF.test(text)) return ask("run", "저장된 계정 정보를 꺼내거나 보안 기능을 끄려고 해요.", rows);
   if (DISK_LOSS.test(text) || GIT_LOSS.test(text) || CODE_DELETE.test(text)) return ask("delete", "되돌리기 어려운 지우기나 덮어쓰기를 하려고 해요.", rows);
-  const trouble = deleteTrouble(text, ctx);
-  if (trouble) return ask("delete", trouble, rows);
+  const files = [];
+  const trouble = deleteTrouble(text, ctx, files);
+  if (trouble) return { ...ask("delete", trouble, rows), files: trouble === OUTSIDE_DELETE ? files : [] };
   return ALLOW;
 };
 

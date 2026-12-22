@@ -34,10 +34,10 @@ const createEars = ({ context, run, note, stop, answer, speak, view = () => {}, 
   let nudge = null;
   let newsStep = "";
 
-  /** 답을 읽을 만큼 읽고, 남으면 이어 들을 수 있다고 알린다 */
+  /** 답을 읽을 만큼만 읽는다. 무엇을 더 할지 되묻지 않는다 ("계속 읽어 줘"라고 하면 이어서 읽는다) */
   const read = (text) => {
     told = portion(text);
-    if (told.now) speak(told.later ? `${told.now} 더 들으려면 계속 읽어 줘 라고 해 주세요.` : told.now);
+    if (told.now) speak(told.later ? `${told.now} 나머지는 대화 창에 있어요.` : told.now);
   };
   /** 말로 시킨 일이 오래 걸리면 화면을 보지 않아도 알게 소리로 알린다 */
   const tellNews = (wait) => {
